@@ -16,7 +16,7 @@ from click.testing import CliRunner
 from conftest import FakeClock
 from desman.core import db, filelock
 from desman.net import sign
-from desman.registry import admin, store, update
+from desman.registry import admin, server, store, update
 from desman.registry.cli import cli
 from test_registry_ops import ready as ready  # shared isolated signing fixture
 
@@ -175,7 +175,7 @@ def test_apply_order_and_journal(
     start = runner.calls.index(["systemctl", "--user", "stop", *update.TIMERS])
     assert runner.calls[start:] == [
         ["systemctl", "--user", "stop", *update.TIMERS],
-        ["systemctl", "--user", "stop", "desman-registry.service"],
+        ["systemctl", "--user", "stop", "desman-registry.service", "desman-registry-daily.service"],
         ["backup"],
         ["git", "checkout", "--detach", NEW_COMMIT],
         [str(runner.app / ".venv/bin/python"), "-m", "pip", "install", "-e", "."],
@@ -261,6 +261,34 @@ def test_schema_guard_refuses_pending_migration(setup: tuple[Path, FakeRunner]) 
 
 def test_schema_with_additional_assignment_is_unknown() -> None:
     assert update._candidate_schema("MIGRATIONS: tuple = ('one',)\nMIGRATIONS += ('two',)") is None
+    assert (
+        update._candidate_schema("MIGRATIONS: tuple = ('one',)\nfrom other import x as MIGRATIONS")
+        is None
+    )
+
+
+def test_rollback_accepts_database_and_listener_with_maintenance_failure(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    directory, fake = setup
+    fake.health_fails = True
+
+    def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        if args[-2:] == ["health", "--json"]:
+            return subprocess.CompletedProcess(
+                args,
+                1,
+                '{"checks":[{"name":"database","level":"ok"},{"name":"server","level":"ok"},'
+                '{"name":"backup","level":"fail"}]}',
+                "",
+            )
+        return fake(args, cwd=cwd)
+
+    assert not update.update(
+        directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock()
+    )[1]
+    assert entries(directory)[-1].details["rolled_back"]
+    assert not (directory / store.UPDATE_MARKER).exists()
 
 
 @pytest.mark.parametrize("consent", ["no-schema", "allow-schema"])
@@ -273,6 +301,20 @@ def test_interrupted_update_cannot_report_current(
     with pytest.raises(admin.AdminError, match="needs manual recovery"):
         execute(directory, runner, clock, check=True)
     assert not runner.calls
+
+
+def test_registry_serves_only_health_until_update_is_verified(
+    setup: tuple[Path, FakeRunner],
+) -> None:
+    directory, _ = setup
+    path = directory / store.DB_NAME
+    marker = directory / store.UPDATE_MARKER
+    marker.touch()
+    registry = server.Registry(path)
+    assert registry.handle("GET", "/healthz", [], b"").status == 200
+    assert registry.handle("GET", "/missing", [], b"").status == 503
+    marker.unlink()
+    assert registry.handle("GET", "/missing", [], b"").status == 404
 
 
 @pytest.mark.parametrize("schema", [False, True])

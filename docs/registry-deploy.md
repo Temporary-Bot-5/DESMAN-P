@@ -352,7 +352,8 @@ The updater stops the service and maintenance timers, saves an integrity-checked
 `backups/registry-preupdate-*.db` (keeps the latest 14), installs the release and restarts
 the server. The `update-in-progress` marker in the registry data directory records whether
 the owner gave schema consent. Without consent, the service requires an exact schema
-match before listening. The updater clears the marker after a healthy installation
+match before listening. While the marker exists, the service answers only health checks.
+The updater clears the marker after a healthy installation
 or a verified rollback. An update failure triggers restoration of the previous code
 and, if the database version changed, the backup. Timers are started again even on failure. Inspect
 `desman-registry log` and `journalctl --user -u desman-registry-update` for the outcome;

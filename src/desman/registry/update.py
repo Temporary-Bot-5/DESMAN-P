@@ -122,6 +122,8 @@ def _candidate_schema(source: str) -> int | None:
         and node.id == "MIGRATIONS"
         and not isinstance(node.ctx, ast.Load)
         and node is not declaration.target
+        or isinstance(node, ast.alias)
+        and (node.asname or node.name.split(".")[0]) in {"MIGRATIONS", "*"}
         for node in ast.walk(tree)
     ):
         return None
@@ -169,14 +171,39 @@ def _restore(directory: Path, backup: Path) -> None:
 
 
 def _wait_health(
-    app: Path, runner: Runner, sleep: Callable[[float], None], command: list[str]
+    app: Path,
+    runner: Runner,
+    sleep: Callable[[float], None],
+    command: list[str],
+    *,
+    rollback: bool = False,
 ) -> None:
+    if rollback:
+        command = [*command, "--json"]
     for attempt in range(30):
-        if runner(command, cwd=app).returncode == 0:
+        result = runner(command, cwd=app)
+        if result.returncode == 0 or (rollback and _registry_ready(result.stdout)):
             return
         if attempt < 29:
             sleep(2)
     raise RuntimeError("health failed")
+
+
+def _registry_ready(output: str) -> bool:
+    try:
+        value = json.loads(output)
+    except ValueError:
+        return False
+    checks = value.get("checks") if isinstance(value, dict) else None
+    if not isinstance(checks, list):
+        return False
+    return {
+        check["name"]
+        for check in checks
+        if isinstance(check, dict)
+        and check.get("name") in ("database", "server")
+        and check.get("level") == "ok"
+    } == {"database", "server"}
 
 
 def update(
@@ -335,7 +362,9 @@ def _update(
     try:
         _command(runner, app, ["systemctl", "--user", "stop", *TIMERS])
         step = "backup"
-        _command(runner, app, ["systemctl", "--user", "stop", service])
+        _command(
+            runner, app, ["systemctl", "--user", "stop", service, "desman-registry-daily.service"]
+        )
         backup = _backup(directory, now)
         step = "checkout"
         changed = True  # checkout may partially succeed before reporting failure
@@ -382,7 +411,7 @@ def _update(
             rolled_back = False
         if rolled_back:
             try:
-                _wait_health(app, runner, sleep, health_command)
+                _wait_health(app, runner, sleep, health_command, rollback=True)
             except (OSError, subprocess.SubprocessError, RuntimeError) as e:
                 rollback_errors.append({"step": "health", "reason": str(e)[:500]})
                 rolled_back = False
