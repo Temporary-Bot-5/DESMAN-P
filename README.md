@@ -88,4 +88,4 @@ ruff check . && ruff format --check . && mypy && pytest
 - `ROADMAP.md` - audit of the first prototype and the ordered task chain
 - `docs/adr/` - architecture decisions
 - `docs/demo-d9.md` - the chat demo, checked by hand on real providers
-- `CLAUDE.md` - guidance for AI assistants
+- `AGENTS.md` - guidance for the coding agent (Codex); `CLAUDE.md` links to it

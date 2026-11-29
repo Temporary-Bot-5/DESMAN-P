@@ -1,34 +1,52 @@
-# AGENTS.md - Guidance for coding agents (Claude Code, Codex) on DESMAN(P)
+# AGENTS.md - Guidance for the coding agent (Codex) on DESMAN(P)
 
-`CLAUDE.md` is a symlink to this file: Claude Code and Codex read the same rules.
+`CLAUDE.md` is a symlink to this file (kept for history and for any other agent that reads it).
 
-## Two agents, one repository
+## One agent: Codex does the whole cycle
 
-**Claude Code plans and reviews; Codex writes the code; Devin reviews the PR.**
+Since 2026-11-29 Codex works on the project alone (the owner's Claude Code subscription ended;
+until then Claude Code planned and reviewed and Codex wrote the code). Codex now plans, writes,
+reviews, pushes and merges. The owner writes in Russian: answer in Russian; code, comments,
+commits and docs stay in English (ROADMAP is in Russian).
 
-- One flow: a branch per ROADMAP task (`task/<id>-<name>`), one PR into `master`. Never
-  commit to `master` directly.
-- Claude Code reads the task, decides the design (ADR when needed) and writes Codex a brief:
-  files, contracts, tests, the rules of this file that matter. It runs Codex itself
-  (`codex exec -C <checkout>`), reads the diff, runs the checks below and sends fixes back.
-  Codex works only on the branch it was given and does not push, open or merge PRs.
-- After a push: wait for Devin Review, read every finding, fix the real ones (through Codex),
-  re-check. Claude Code then merges the PR itself (the owner allowed it, 2026-11-04): only with
-  the local checks green (ruff, format, mypy normal and `--platform win32`, the full pytest; see
-  below) and Devin's review present and handled, never before Devin has posted.
+- **One flow:** a branch per ROADMAP task (`task/<id>-<name>`), one PR into `master`. Never
+  commit to `master` directly. Delete no branches. Keep few PRs open (ideally one).
+- **Plan first:** read the task in `ROADMAP.md`, the ADRs it touches and `HANDOFF.md`. A
+  non-trivial design gets an ADR in `docs/adr/` (next number) before the code. A change to a
+  security rule, permissions, evaluation, protected files or this file's rules needs the
+  owner's explicit yes: ask, do not decide.
+- **Write** code + tests on the task branch (a git worktree `../wt-<id>` when the main checkout
+  is busy; run tests there with `PYTHONPATH=src`, else the main checkout's code runs).
+- **Check locally** (all green before a PR is merged): `ruff check .`, `ruff format --check .`,
+  `mypy`, `mypy --platform win32`, the full `pytest`. A change to the coordinator or the store:
+  also `DESMAN_FAULT_SEEDS=100 pytest tests/test_faults.py` (500 for a big change).
+- **Review yourself** before merging, as a separate step with fresh eyes:
+  `codex review --base master` on the branch (no Devin, no Claude any more). Read every
+  finding, fix the real ones, re-run the checks, review again until a round finds nothing
+  real. Then also read the whole diff against the rules of this file (i18n of every
+  human-facing string, protected hashes, migrations appended only, manual.py updated,
+  catalog entry for a new command, no key in logs).
+- **Push and PR:** `git push -u origin BRANCH`, `gh pr create --base master`. `gh pr edit`
+  always fails here (Projects classic error): change a title/body/base with
+  `gh api -X PATCH repos/Temporary-Bot-5/DESMAN-P/pulls/N -f title=... -F body=@file`.
+- **Merge** the PR yourself (the owner allowed merging on these conditions, 2026-11-04 and
+  2026-11-29): local checks green and the self-review handled. Tick the ROADMAP box on the
+  branch before merging, not on master afterwards.
 - CI (GitHub Actions: Python 3.11–3.13 and Windows) runs only before a release — a `v*` tag —
-  or by hand (`gh workflow run ci.yml --ref BRANCH`), not on every PR (owner, 2026-11-07). Run
-  it by hand when a change touches platform code (paths, processes, signals, files, encodings):
-  Windows is tested nowhere else.
-  It tells the owner what was merged and what they must do after (e.g.
-  `desman protected approve`).
+  or by hand (`gh workflow run ci.yml --ref BRANCH`, then `gh run watch ID --exit-status`), not
+  on every PR (owner, 2026-11-07). Run it by hand when a change touches platform code (paths,
+  processes, signals, files, encodings): Windows is tested nowhere else. A tag only on the
+  owner's go.
+- **Report** to the owner what was merged (PR number, branch) and what they must do after (e.g.
+  `desman protected approve` when a protected file changed). The owner reads the working copy
+  and does not track branches: always say where a change lives.
 
-Claude Code and Codex do not remember each other's sessions. They talk
-through `HANDOFF.md` in the project root (not in git, so it survives branch switches; from a
-worktree use the main checkout's copy). Read it at the start of every session, claim your
-area there before working, and update it (state, claim removed, one log line) before you stop.
-Uncommitted changes that `HANDOFF.md` does not explain are someone else's: leave them alone
-and ask the owner. The rules of the file are at its top.
+Codex does not remember its earlier sessions. Its memory between sessions is `HANDOFF.md` in
+the project root (not in git, so it survives branch switches; from a worktree use the main
+checkout's copy). Read it at the start of every session, write what you are working on there
+before working, and update it (state, one log line) before you stop. Uncommitted changes that
+`HANDOFF.md` does not explain are the owner's: leave them alone and ask. Its "Shared knowledge"
+section holds facts about this machine and the live services that are not in git.
 
 ## Project Context
 
