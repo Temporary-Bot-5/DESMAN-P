@@ -14,6 +14,9 @@ or release tag alone cannot authorize installation.
 3. Read the registry migration tuple from the signed commit as source and
    count its entries with Python's AST parser. An unrecognized format waits
    for explicit schema consent. Checking a release never imports candidate code.
+   For an unattended install, the registry startup path requires an exact
+   schema match before opening the HTTP listener. Stop the service before
+   taking the backup so it contains all acknowledged writes up to shutdown.
 4. The owner installs the first version with this verifier through the
    existing manual deployment procedure before enabling the timer again.
    The published signature is public. Only the owner uses the private key.

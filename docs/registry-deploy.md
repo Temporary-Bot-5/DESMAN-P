@@ -348,9 +348,13 @@ owner. A failed probe is reported as an unknown schema, separately from a known 
 ~/desman-registry-app/.venv/bin/desman-registry update --app ~/desman-registry-app --allow-schema
 ```
 
-The updater stops maintenance timers, saves an integrity-checked pre-update backup in
+The updater stops the service and maintenance timers, saves an integrity-checked pre-update backup in
 `backups/registry-preupdate-*.db` (keeps the latest 14), installs the release and restarts
-the server. The new code's health command is retried for up to about one minute. A failure restores
+the server. Without schema consent, a temporary `update-no-schema` marker in the registry
+data directory tells the service to require an exact schema match at startup. If the updater
+is interrupted, leave this guard in place until you have checked the installed version and
+schema. A subsequent update clears it after a healthy start or replaces it during an approved
+schema update. The new code's health command is retried for up to about one minute. A failure restores
 the previous code; if an allowed migration changed the database version, it stops the
 service and restores the backup too. Timers are started again even on failure. Inspect
 `desman-registry log` and `journalctl --user -u desman-registry-update` for the outcome;

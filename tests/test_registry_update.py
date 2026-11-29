@@ -14,7 +14,7 @@ import pytest
 from click.testing import CliRunner
 
 from conftest import FakeClock
-from desman.core import filelock
+from desman.core import db, filelock
 from desman.net import sign
 from desman.registry import admin, store, update
 from desman.registry.cli import cli
@@ -172,6 +172,7 @@ def test_apply_order_and_journal(
     start = runner.calls.index(["systemctl", "--user", "stop", *update.TIMERS])
     assert runner.calls[start:] == [
         ["systemctl", "--user", "stop", *update.TIMERS],
+        ["systemctl", "--user", "stop", "desman-registry.service"],
         ["backup"],
         ["git", "checkout", "--detach", NEW_COMMIT],
         [str(runner.app / ".venv/bin/python"), "-m", "pip", "install", "-e", "."],
@@ -241,6 +242,22 @@ def test_unexpected_schema_change_rolls_back(
     assert not execute(directory, runner, clock)[1]
     assert update._schema(directory / store.DB_NAME) == len(store.MIGRATIONS)
     assert entries(directory)[-1].details["rolled_back"]
+
+
+def test_schema_guard_refuses_pending_migration(setup: tuple[Path, FakeRunner]) -> None:
+    directory, _ = setup
+    path = directory / store.DB_NAME
+    with store.connection(path) as conn:
+        conn.execute(f"PRAGMA user_version = {len(store.MIGRATIONS) - 1}")
+    guard = directory / store.NO_SCHEMA_UPDATE
+    guard.touch()
+    with pytest.raises(db.SchemaVersionError, match="during update"):
+        store.open_registry(path)
+    assert update._schema(path) == len(store.MIGRATIONS) - 1
+
+
+def test_schema_with_additional_assignment_is_unknown() -> None:
+    assert update._candidate_schema("MIGRATIONS: tuple = ('one',)\nMIGRATIONS += ('two',)") is None
 
 
 @pytest.mark.parametrize("schema", [False, True])

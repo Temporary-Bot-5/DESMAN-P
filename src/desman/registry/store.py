@@ -51,6 +51,7 @@ from desman.net.protocol import Capability
 
 DIR_ENV: Final = "DESMAN_REGISTRY_DIR"
 DB_NAME: Final = "registry.db"
+NO_SCHEMA_UPDATE: Final = "update-no-schema"
 ROOT_KEY: Final = "root.key"
 OPERATOR_KEY: Final = "operator.key"
 APPOINTER_KEY: Final = "appointer.key"
@@ -476,7 +477,14 @@ def open_registry(path: Path) -> sqlite3.Connection:
     """Connect, bring the schema up to date and check it."""
     conn = db.connect(path)
     try:
-        db.migrate(conn, MIGRATIONS)
+        if path.with_name(NO_SCHEMA_UPDATE).exists():
+            current = db.schema_version(conn)
+            if current != len(MIGRATIONS):
+                raise db.SchemaVersionError(
+                    f"registry schema v{current} differs from v{len(MIGRATIONS)} during update"
+                )
+        else:
+            db.migrate(conn, MIGRATIONS)
         db.verify_schema(conn, MIGRATIONS, fresh=FRESH)
     except BaseException:
         conn.close()

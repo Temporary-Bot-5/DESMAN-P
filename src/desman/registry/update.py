@@ -116,7 +116,16 @@ def _candidate_schema(source: str) -> int | None:
     ]
     if len(declarations) != 1:
         return None
-    value = declarations[0].value
+    declaration = declarations[0]
+    if any(
+        isinstance(node, ast.Name)
+        and node.id == "MIGRATIONS"
+        and not isinstance(node.ctx, ast.Load)
+        and node is not declaration.target
+        for node in ast.walk(tree)
+    ):
+        return None
+    value = declaration.value
     if isinstance(value, ast.Tuple) and all(
         isinstance(item, ast.JoinedStr)
         or (isinstance(item, ast.Constant) and isinstance(item.value, str))
@@ -306,17 +315,24 @@ def _update(
     backup: Path | None = None
     changed = False
     timers_started = False
+    service = "desman-registry.service"
+    schema_guard = directory / store.NO_SCHEMA_UPDATE
     try:
         _command(runner, app, ["systemctl", "--user", "stop", *TIMERS])
         step = "backup"
+        _command(runner, app, ["systemctl", "--user", "stop", service])
         backup = _backup(directory, now)
+        if allow_schema:
+            schema_guard.unlink(missing_ok=True)
+        else:
+            schema_guard.touch()
         step = "checkout"
         changed = True  # checkout may partially succeed before reporting failure
         git("checkout", "--detach", commit)
         step = "pip"
         _command(runner, app, installer)
         step = "restart"
-        _command(runner, app, ["systemctl", "--user", "restart", "desman-registry.service"])
+        _command(runner, app, ["systemctl", "--user", "restart", service])
         step = "health"
         for attempt in range(30):
             health = runner(
@@ -332,6 +348,7 @@ def _update(
         step = "start timers"
         _command(runner, app, ["systemctl", "--user", "start", *TIMERS])
         timers_started = True
+        schema_guard.unlink(missing_ok=True)
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, sqlite3.Error) as e:
         failure = e
         rolled_back = True
@@ -350,13 +367,14 @@ def _update(
                 rolled_back = False
         try:
             if backup is not None and _changed_schema(directory / store.DB_NAME, current):
-                _command(runner, app, ["systemctl", "--user", "stop", "desman-registry.service"])
+                _command(runner, app, ["systemctl", "--user", "stop", service])
                 _restore(directory, backup)
         except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, sqlite3.Error) as e:
             rollback_errors.append({"step": "restore database", "reason": str(e)[:500]})
             rolled_back = False
         try:
-            _command(runner, app, ["systemctl", "--user", "restart", "desman-registry.service"])
+            _command(runner, app, ["systemctl", "--user", "restart", service])
+            schema_guard.unlink(missing_ok=True)
         except (OSError, subprocess.SubprocessError, RuntimeError) as e:
             rollback_errors.append({"step": "restart", "reason": str(e)[:500]})
             rolled_back = False
