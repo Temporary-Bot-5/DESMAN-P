@@ -352,7 +352,8 @@ The updater stops the service and maintenance timers, saves an integrity-checked
 `backups/registry-preupdate-*.db` (keeps the latest 14), installs the release and restarts
 the server. The `update-in-progress` marker in the registry data directory records whether
 the owner gave schema consent (its text is `allow-schema` or `no-schema`; health says
-"running" while the updater holds `update.lock` and "manual recovery" otherwise). Without consent, the service requires an exact schema
+"running" (a warning) while the updater holds `update.lock`, and "manual recovery" (a failure,
+so `health` exits non-zero) otherwise; an update that changed nothing never leaves the marker). Without consent, the service requires an exact schema
 match before listening. While the marker exists, the service answers only health checks.
 The updater clears the marker after a healthy installation
 or a verified rollback. An update failure triggers restoration of the previous code

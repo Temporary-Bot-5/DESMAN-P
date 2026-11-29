@@ -103,6 +103,17 @@ def _verify_release(git: Callable[..., str], tag: str, commit: str) -> None:
         raise RuntimeError(t("The release tag has no valid registry root signature.")) from e
 
 
+def _binds(node: ast.AST) -> str | None:
+    """A name bound by a definition, handler or match pattern."""
+    named = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.ExceptHandler
+    if isinstance(node, named | ast.MatchAs | ast.MatchStar):
+        name = node.name
+        return name if isinstance(name, str) else None
+    if isinstance(node, ast.MatchMapping):
+        return node.rest
+    return None
+
+
 def _candidate_schema(source: str) -> int | None:
     """Recognize the registry's annotated tuple without evaluating any expression."""
     try:
@@ -126,6 +137,9 @@ def _candidate_schema(source: str) -> int | None:
         and node is not declaration.target
         or isinstance(node, ast.alias)
         and (node.asname or node.name.split(".")[0]) in {"MIGRATIONS", "*"}
+        or _binds(node) == "MIGRATIONS"
+        or isinstance(node, ast.Name)
+        and node.id in {"globals", "vars", "setattr", "exec", "eval", "__import__"}
         for node in ast.walk(tree)
     ):
         return None
@@ -199,13 +213,10 @@ def _registry_ready(output: str) -> bool:
     checks = value.get("checks") if isinstance(value, dict) else None
     if not isinstance(checks, list):
         return False
-    return {
-        check["name"]
-        for check in checks
-        if isinstance(check, dict)
-        and check.get("name") in ("database", "server")
-        and check.get("level") == "ok"
-    } == {"database", "server"}
+    core = [c for c in checks if isinstance(c, dict) and c.get("name") in ("database", "server")]
+    return {c["name"] for c in core if c.get("level") == "ok"} == {"database", "server"} and all(
+        c.get("level") == "ok" for c in core
+    )
 
 
 def update(
@@ -272,15 +283,18 @@ def _update(
     def git(*args: str) -> str:
         return _command(runner, app, ["git", *args])
 
-    if not check and _timers_pending(directory):
-        # An earlier run left maintenance stopped (only the timers failed to start): retry
-        # before anything else, without touching the registry service. A later refusal or
-        # wait must not hide this, nor may "current" clear it.
+    pending = None if check else _timers_pending(directory)
+    if pending is not None:
+        # An earlier run left maintenance stopped: retry before anything else, without
+        # touching the registry service. A later refusal or wait must not hide this, nor may
+        # "current" clear it. Only a timers-only failure is cleared here; any other failure
+        # keeps its warning until a later update run journals its own outcome.
         try:
             _command(runner, app, ["systemctl", "--user", "start", *TIMERS])
         except (OSError, subprocess.SubprocessError, RuntimeError):
             return t("Registry update failed at {step}.", step=step_message("start timers")), False
-        _log(directory, "update_timers_started", {})
+        if pending.get("step") == "start timers":
+            _log(directory, "update_timers_started", {})
 
     git("fetch", "--tags", "origin")
     tags = git(
@@ -441,10 +455,14 @@ def _update(
         except (OSError, subprocess.SubprocessError, RuntimeError) as e:
             rollback_errors.append({"step": "restart", "reason": str(e)[:500]})
             rolled_back = False
+        if not changed:
+            # Code and database are untouched: the marker would only quarantine the old
+            # release (503 to nodes, no maintenance) with nothing to recover.
+            marker.unlink(missing_ok=True)
         if rolled_back:
             try:
                 _wait_health(app, runner, sleep, health_command, rollback=True)
-                marker.unlink()
+                marker.unlink(missing_ok=True)
             except (OSError, subprocess.SubprocessError, RuntimeError) as e:
                 rollback_errors.append({"step": "health", "reason": str(e)[:500]})
                 rolled_back = False
@@ -488,8 +506,8 @@ def _update(
     return t("Registry updated to {tag}.", tag=tag), True
 
 
-def _timers_pending(directory: Path) -> bool:
-    """Whether the newest run that touched the timers left them stopped."""
+def _timers_pending(directory: Path) -> dict[str, Any] | None:
+    """The newest failure that left the timers stopped, if no later run started them."""
     conn = sqlite3.connect((directory / store.DB_NAME).resolve().as_uri() + "?mode=ro", uri=True)
     try:
         rows = conn.execute(
@@ -499,8 +517,9 @@ def _timers_pending(directory: Path) -> bool:
         for action, raw in rows:
             if action in ("update_refused", "update_waiting", "update_current"):
                 continue  # these runs never stop or start the timers
-            return action == "update_failed" and _timers_failed(_details(raw))
-        return False
+            details = _details(raw)
+            return details if action == "update_failed" and _timers_failed(details) else None
+        return None
     finally:
         conn.close()
 

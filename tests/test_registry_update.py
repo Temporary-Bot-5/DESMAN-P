@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import configparser
+import json
 import shlex
 import sqlite3
 import subprocess
 import sys
 from contextlib import closing
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -325,7 +325,7 @@ def test_interrupted_update_cannot_report_current(
     assert not runner.calls
     checks = admin.health(directory, now=clock(), url="", root_pub=sign.ROOT_PUB)
     status = next(c for c in checks if c.name == "update")
-    assert status.level == "warn"
+    assert status.level == "fail"
     assert "manual recovery" in update.health_message(status.message)
 
 
@@ -927,12 +927,14 @@ def test_timers_only_failure_says_release_installed(
     assert entries(directory)[-1].details["installed"] == "v2"
 
 
-def test_health_tells_running_update_from_recovery(setup: tuple[Path, FakeRunner]) -> None:
+def test_health_tells_running_update_from_recovery(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
     directory, _ = setup
     (directory / store.UPDATE_MARKER).write_text("no-schema", encoding="ascii")
 
     def status() -> str:
-        checks = admin.health(directory, now=datetime.now(UTC), url="", root_pub=sign.ROOT_PUB)
+        checks = admin.health(directory, now=clock(), url="", root_pub=sign.ROOT_PUB)
         return next(c for c in checks if c.name == "update").message
 
     assert status() == "recovery needed"
@@ -988,3 +990,81 @@ def test_refused_signature_stays_visible_in_health(
     fake.tags = "v1"
     assert update.update(directory, app=fake.app, runner=fake, now=clock())[1]
     assert entries(directory)[-1].action == "update_current"
+
+
+def test_untouched_registry_never_quarantined(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    directory, fake = setup
+
+    def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        result = fake(args, cwd=cwd)
+        if args[:3] in (["systemctl", "--user", "stop"], ["systemctl", "--user", "restart"]):
+            return subprocess.CompletedProcess(args, 1, "", "")
+        return result
+
+    message, ok = update.update(
+        directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock()
+    )
+    assert not ok
+    assert not (directory / store.UPDATE_MARKER).exists()
+    assert not any(c[:2] == ["git", "checkout"] for c in fake.calls)
+    assert fake.calls[-1] == ["systemctl", "--user", "start", *update.TIMERS]
+
+
+def test_timer_retry_keeps_an_install_failure_visible(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    directory, fake = setup
+    with store.connection(directory / store.DB_NAME) as conn:
+        store.log(
+            conn,
+            "update_failed",
+            details={"step": "health", "rollback_errors": [{"step": "start timers"}]},
+        )
+    fake.fail = "fetch"  # the run stops right after the retry
+    with pytest.raises(admin.AdminError):
+        update.update(directory, app=fake.app, runner=fake, now=clock())
+    assert ["systemctl", "--user", "start", *update.TIMERS] in fake.calls
+    assert entries(directory)[-1].action == "update_failed"
+    with store.connection(directory / store.DB_NAME) as conn:
+        assert update.update_health(conn).level == "warn"
+
+
+@pytest.mark.parametrize(
+    "rebinding",
+    [
+        "def MIGRATIONS(): pass",
+        "class MIGRATIONS: pass",
+        "try:\n    pass\nexcept E as MIGRATIONS:\n    pass",
+        "match x:\n    case MIGRATIONS:\n        pass",
+        "globals()['MIGRATIONS'] = ()",
+    ],
+)
+def test_candidate_schema_refuses_other_rebindings(rebinding: str) -> None:
+    source = "MIGRATIONS: tuple[str, ...] = ('a', 'b')\n" + rebinding + "\n"
+    assert update._candidate_schema(source) is None
+
+
+def test_rollback_readiness_refuses_a_failing_database() -> None:
+    checks = [
+        {"name": "database", "level": "ok"},
+        {"name": "server", "level": "ok"},
+        {"name": "database", "level": "fail"},
+    ]
+    assert not update._registry_ready(json.dumps({"checks": checks}))
+    assert update._registry_ready(json.dumps({"checks": checks[:2]}))
+
+
+def test_daily_says_update_running(setup: tuple[Path, FakeRunner], clock: FakeClock) -> None:
+    directory, _ = setup
+    (directory / store.UPDATE_MARKER).write_text("no-schema", encoding="ascii")
+    with (directory / "update.lock").open("a+b") as lock:
+        filelock.lock(lock.fileno(), blocking=False)
+        try:
+            with pytest.raises(admin.AdminError, match="update is running"):
+                admin.daily(directory, days=7, keep=14, now=clock())
+        finally:
+            filelock.unlock(lock.fileno())
+    with pytest.raises(admin.AdminError, match="manual recovery"):
+        admin.daily(directory, days=7, keep=14, now=clock())

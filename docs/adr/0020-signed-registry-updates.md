@@ -29,4 +29,4 @@ or release tag alone cannot authorize installation.
 | Verify the installation | Serve health checks while the update marker exists | Migrate only with consent |
 | Verify rollback | Stop the candidate before restoring. Start the previous release after restoring it | Restore the backup if the schema changed |
 | Verified installation or rollback | Clear the marker and resume normal traffic | Start maintenance timers. Report timer failures separately; later runs retry them before the warning clears |
-| Interrupted update or failed rollback | Keep the marker and report manual recovery | Leave daily maintenance paused |
+| Interrupted update or failed rollback | Keep the marker and report manual recovery as a health failure (a running update, holding `update.lock`, is only a warning) | Leave daily maintenance paused. An update that changed nothing removes the marker |

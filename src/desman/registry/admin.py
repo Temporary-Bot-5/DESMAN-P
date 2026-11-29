@@ -596,6 +596,12 @@ def daily(
 ) -> Daily:
     """Signing failure must not prevent the independent backup."""
     if (directory / store.UPDATE_MARKER).exists():
+        try:
+            running = store.update_running(directory)
+        except OSError:
+            running = False
+        if running:
+            raise AdminError(t("A registry update is running."))
         raise AdminError(t("A previous registry update needs manual recovery."))
     if not 1 <= keep <= 365:
         raise ValueError("keep must be between 1 and 365")
@@ -764,9 +770,15 @@ def health(
     except (sqlite3.Error, OSError, ValueError) as e:
         result.append(HealthCheck("database", "fail", str(e)))
     if recovery_needed:
-        running = store.update_running(directory)
+        try:
+            running = store.update_running(directory)
+        except OSError:
+            running = False
+        # Recovery = nodes get only 503: a failure, so monitoring on the exit status sees it.
         result.append(
-            HealthCheck("update", "warn", "in progress" if running else "recovery needed")
+            HealthCheck("update", "warn", "in progress")
+            if running
+            else HealthCheck("update", "fail", "recovery needed")
         )
     try:
         stamps = [
