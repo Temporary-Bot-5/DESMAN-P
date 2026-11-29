@@ -411,7 +411,7 @@ def _update(
             rollback_errors.append({"step": "restore database", "reason": str(e)[:500]})
             rolled_back = False
         try:
-            if service_stopped:
+            if rolled_back:
                 _command(runner, app, ["systemctl", "--user", "restart", service])
         except (OSError, subprocess.SubprocessError, RuntimeError) as e:
             rollback_errors.append({"step": "restart", "reason": str(e)[:500]})
@@ -514,9 +514,7 @@ def health_message(code: str) -> str:
     return t("Registry update failed at {step}.", step=step_message(code.removeprefix("failed ")))
 
 
-def update_health(conn: sqlite3.Connection, directory: Path | None = None) -> admin.HealthCheck:
-    if directory is not None and (directory / store.UPDATE_MARKER).exists():
-        return admin.HealthCheck("update", "warn", "recovery needed")
+def update_health(conn: sqlite3.Connection) -> admin.HealthCheck:
     row = conn.execute(
         "SELECT action, details_json FROM registry_log WHERE action GLOB 'update_*' "
         "ORDER BY seq DESC LIMIT 1"

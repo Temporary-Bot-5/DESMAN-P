@@ -322,11 +322,10 @@ def test_interrupted_update_cannot_report_current(
     with pytest.raises(admin.AdminError, match="needs manual recovery"):
         execute(directory, runner, clock, check=True)
     assert not runner.calls
-    with store.connection(directory / store.DB_NAME) as conn:
-        assert update.update_health(conn, directory).level == "warn"
-        assert "manual recovery" in update.health_message(
-            update.update_health(conn, directory).message
-        )
+    checks = admin.health(directory, now=clock(), url="", root_pub=sign.ROOT_PUB)
+    status = next(c for c in checks if c.name == "update")
+    assert status.level == "warn"
+    assert "manual recovery" in update.health_message(status.message)
 
 
 def test_registry_serves_only_health_until_update_is_verified(
@@ -665,7 +664,7 @@ def test_installer_preflight(
 
 
 @pytest.mark.parametrize("schema", [False, True])
-def test_failed_rollback_install_still_restarts_service(
+def test_failed_rollback_install_keeps_service_stopped(
     setup: tuple[Path, FakeRunner], clock: FakeClock, schema: bool
 ) -> None:
     directory, fake = setup
@@ -687,9 +686,7 @@ def test_failed_rollback_install_still_restarts_service(
     )[1]
     rollback = fake.calls.index(["git", "checkout", "--detach", "old"])
     assert fake.calls[rollback - 1] == ["systemctl", "--user", "stop", "desman-registry.service"]
-    assert fake.calls[rollback + 2 :] == [
-        ["systemctl", "--user", "restart", "desman-registry.service"],
-    ]
+    assert len(fake.calls) == rollback + 2
     assert entries(directory)[-1].details["rolled_back"] is False
 
     assert update._schema(directory / store.DB_NAME) == len(store.MIGRATIONS)
@@ -795,12 +792,15 @@ def test_health_schema_failure_skips_update(
     with closing(sqlite3.connect(directory / store.DB_NAME)) as conn, conn:
         conn.execute("PRAGMA user_version=1")
 
-    def forbidden(conn: sqlite3.Connection, directory: Path) -> admin.HealthCheck:
+    (directory / store.UPDATE_MARKER).touch()
+
+    def forbidden(conn: sqlite3.Connection) -> admin.HealthCheck:
         pytest.fail("update health must not run on an incompatible database")
 
     monkeypatch.setattr(update, "update_health", forbidden)
     found = admin.health(directory, now=clock(), url="", root_pub=sign.ROOT_PUB)
     assert next(c for c in found if c.name == "database").level == "fail"
+    assert next(c for c in found if c.name == "update").message == "recovery needed"
 
 
 def test_health_retries_for_a_minute(setup: tuple[Path, FakeRunner], clock: FakeClock) -> None:
@@ -853,4 +853,4 @@ def test_restore_failure_detail_is_journaled(
     assert details["rollback_errors"] == [
         {"step": "restore database", "reason": "restore test failure"}
     ]
-    assert fake.calls[-1] == ["systemctl", "--user", "restart", "desman-registry.service"]
+    assert fake.calls.count(["systemctl", "--user", "restart", "desman-registry.service"]) == 1

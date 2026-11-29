@@ -670,6 +670,7 @@ def health(
     """Inspect only: no schema migration, key creation, expiry sweep or journal writes."""
     result: list[HealthCheck] = []
     path = directory / store.DB_NAME
+    recovery_needed = (directory / store.UPDATE_MARKER).exists()
     try:
         conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
         conn.row_factory = sqlite3.Row
@@ -756,11 +757,14 @@ def health(
                     clusters.cluster_tasks(conn, "operator")
                 )
                 result.append(HealthCheck("inbox", "warn" if count else "ok", str(count)))
-                result.append(update_health(conn, directory))
+                if not recovery_needed:
+                    result.append(update_health(conn))
         finally:
             conn.close()
     except (sqlite3.Error, OSError, ValueError) as e:
         result.append(HealthCheck("database", "fail", str(e)))
+    if recovery_needed:
+        result.append(HealthCheck("update", "warn", "recovery needed"))
     try:
         stamps = [
             stamp
