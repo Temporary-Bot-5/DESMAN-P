@@ -2299,6 +2299,8 @@ MESSAGES.update(
         "health": "verificar estado",
         "start timers": "iniciar temporizadores",
         "Release {tag} was refused: it has no valid registry root signature.": "A versão {tag} foi recusada: não tem uma assinatura raiz válida do registro.",
+        "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.": "Registro atualizado para {tag}, mas seus temporizadores de manutenção não iniciaram; a próxima atualização tentará de novo.",
+        "A registry update is running.": "Uma atualização do registro está em andamento.",
     }
 )
 

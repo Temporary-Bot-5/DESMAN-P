@@ -272,6 +272,16 @@ def _update(
     def git(*args: str) -> str:
         return _command(runner, app, ["git", *args])
 
+    if not check and _timers_pending(directory):
+        # An earlier run left maintenance stopped (only the timers failed to start): retry
+        # before anything else, without touching the registry service. A later refusal or
+        # wait must not hide this, nor may "current" clear it.
+        try:
+            _command(runner, app, ["systemctl", "--user", "start", *TIMERS])
+        except (OSError, subprocess.SubprocessError, RuntimeError):
+            return t("Registry update failed at {step}.", step=step_message("start timers")), False
+        _log(directory, "update_timers_started", {})
+
     git("fetch", "--tags", "origin")
     tags = git(
         "-c", "versionsort.suffix=-", "tag", "--merged", "origin/master", "--sort=-v:refname", "v*"
@@ -294,15 +304,6 @@ def _update(
             ), False
         if not check:
             row = _latest(directory)
-            if row is not None and row[0] == "update_failed" and _timers_failed(_details(row[1])):
-                # The release is installed but maintenance never resumed: retry before the
-                # warning may clear, without touching the healthy registry service.
-                try:
-                    _command(runner, app, ["systemctl", "--user", "start", *TIMERS])
-                except (OSError, subprocess.SubprocessError, RuntimeError):
-                    return t(
-                        "Registry update failed at {step}.", step=step_message("start timers")
-                    ), False
             if row is not None and row[0] in WARNINGS:
                 _log(directory, "update_current", {"tag": tag, "commit": old})
         if to is not None:
@@ -457,6 +458,7 @@ def _update(
                 failure = e
                 step = "start timers"
     if failure is not None:
+        installed = step == "start timers"  # only the timers failed: the release serves
         _log(
             directory,
             "update_failed",
@@ -465,8 +467,14 @@ def _update(
                 "reason": str(failure)[:500],
                 "rolled_back": rolled_back,
                 "rollback_errors": rollback_errors,
+                **({"installed": tag} if installed else {}),
             },
         )
+        if installed:
+            return t(
+                "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.",
+                tag=tag,
+            ), False
         return t(
             "Registry update failed at {step}; rolled back: {rollback}.",
             step=step_message(step),
@@ -478,6 +486,23 @@ def _update(
         {"from": old, "to": tag, "backup": backup.name if backup else None},
     )
     return t("Registry updated to {tag}.", tag=tag), True
+
+
+def _timers_pending(directory: Path) -> bool:
+    """Whether the newest run that touched the timers left them stopped."""
+    conn = sqlite3.connect((directory / store.DB_NAME).resolve().as_uri() + "?mode=ro", uri=True)
+    try:
+        rows = conn.execute(
+            "SELECT action, details_json FROM registry_log WHERE action GLOB 'update_*' "
+            "ORDER BY seq DESC"
+        )
+        for action, raw in rows:
+            if action in ("update_refused", "update_waiting", "update_current"):
+                continue  # these runs never stop or start the timers
+            return action == "update_failed" and _timers_failed(_details(raw))
+        return False
+    finally:
+        conn.close()
 
 
 def _timers_failed(details: dict[str, Any]) -> bool:
@@ -537,6 +562,8 @@ def step_message(step: str) -> str:
 def health_message(code: str) -> str:
     if code == "current":
         return t("Current.")
+    if code == "in progress":
+        return t("A registry update is running.")
     if code == "recovery needed":
         return t("A previous registry update needs manual recovery.")
     if code.startswith("refused "):

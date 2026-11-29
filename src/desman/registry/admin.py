@@ -764,7 +764,10 @@ def health(
     except (sqlite3.Error, OSError, ValueError) as e:
         result.append(HealthCheck("database", "fail", str(e)))
     if recovery_needed:
-        result.append(HealthCheck("update", "warn", "recovery needed"))
+        running = store.update_running(directory)
+        result.append(
+            HealthCheck("update", "warn", "in progress" if running else "recovery needed")
+        )
     try:
         stamps = [
             stamp

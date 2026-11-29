@@ -2169,6 +2169,8 @@ MESSAGES.update(
         "health": "상태 확인",
         "start timers": "타이머 시작",
         "Release {tag} was refused: it has no valid registry root signature.": "릴리스 {tag}이(가) 거부되었습니다: 유효한 레지스트리 루트 서명이 없습니다.",
+        "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.": "레지스트리를 {tag}(으)로 업데이트했지만 유지 관리 타이머가 시작되지 않았습니다. 다음 업데이트 실행 때 다시 시도합니다.",
+        "A registry update is running.": "레지스트리 업데이트가 진행 중입니다.",
     }
 )
 

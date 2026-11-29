@@ -2201,6 +2201,8 @@ MESSAGES.update(
         "health": "sağlık denetimi",
         "start timers": "zamanlayıcıları başlatma",
         "Release {tag} was refused: it has no valid registry root signature.": "{tag} sürümü reddedildi: geçerli bir kayıt kök imzası yok.",
+        "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.": "Kayıt {tag} sürümüne güncellendi, ancak bakım zamanlayıcıları başlamadı; sonraki güncelleme çalışması yeniden deneyecek.",
+        "A registry update is running.": "Bir kayıt güncellemesi çalışıyor.",
     }
 )
 

@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -886,9 +887,73 @@ def test_timer_restart_retried_before_warning_clears(
         assert update.update_health(conn).level == "warn"
     timers_fail = False
     assert run_update()[1]
-    assert entries(directory)[-1].action == "update_current"
+    assert entries(directory)[-1].action == "update_timers_started"
     with store.connection(directory / store.DB_NAME) as conn:
         assert update.update_health(conn).message == "current"
+    fake.calls.clear()
+    assert run_update()[1]
+    assert start not in fake.calls  # retried once, not on every run
+
+
+@pytest.mark.parametrize("later", ["update_refused", "update_waiting", "update_current"])
+def test_timer_retry_not_hidden_by_later_entries(
+    setup: tuple[Path, FakeRunner], clock: FakeClock, later: str
+) -> None:
+    directory, fake = setup
+    fake.head = NEW_COMMIT
+    with store.connection(directory / store.DB_NAME) as conn:
+        store.log(conn, "update_failed", details={"step": "start timers", "installed": "v2"})
+        store.log(conn, later, details={"tag": "v3"})
+    assert update.update(directory, app=fake.app, runner=fake, now=clock())[1]
+    assert ["systemctl", "--user", "start", *update.TIMERS] in fake.calls
+    assert entries(directory)[-1].action == "update_timers_started"
+
+
+def test_timers_only_failure_says_release_installed(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    directory, fake = setup
+
+    def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        result = fake(args, cwd=cwd)
+        if args == ["systemctl", "--user", "start", *update.TIMERS]:
+            return subprocess.CompletedProcess(args, 1, "", "")
+        return result
+
+    message, ok = update.update(
+        directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock()
+    )
+    assert not ok and "updated to v2" in message and "timers did not start" in message
+    assert entries(directory)[-1].details["installed"] == "v2"
+
+
+def test_health_tells_running_update_from_recovery(setup: tuple[Path, FakeRunner]) -> None:
+    directory, _ = setup
+    (directory / store.UPDATE_MARKER).write_text("no-schema", encoding="ascii")
+
+    def status() -> str:
+        checks = admin.health(directory, now=datetime.now(UTC), url="", root_pub=sign.ROOT_PUB)
+        return next(c for c in checks if c.name == "update").message
+
+    assert status() == "recovery needed"
+    assert not (directory / "update.lock").exists()  # health only inspects
+    with (directory / "update.lock").open("a+b") as lock:
+        filelock.lock(lock.fileno(), blocking=False)
+        try:
+            assert status() == "in progress"
+            assert "running" in update.health_message(status())
+        finally:
+            filelock.unlock(lock.fileno())
+    assert status() == "recovery needed"
+
+
+def test_marker_consent_ignores_trailing_newline(tmp_path: Path) -> None:
+    path = tmp_path / store.DB_NAME
+    with closing(db.connect(path)) as conn:
+        db.migrate(conn, store.MIGRATIONS[:-1])
+    (tmp_path / store.UPDATE_MARKER).write_text("allow-schema\n", encoding="ascii")
+    with closing(store.open_registry(path)) as conn:
+        assert db.schema_version(conn) == len(store.MIGRATIONS)
 
 
 def test_refused_signature_stays_visible_in_health(
