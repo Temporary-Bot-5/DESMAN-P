@@ -461,6 +461,7 @@ MESSAGES: dict[str, Forms] = {
     "The database is newer than the release schema.": "Die Datenbank ist neuer als das Release-Schema.",
     "The registry checkout has uncommitted changes.": "Die Registry-Arbeitskopie enthält nicht gespeicherte Git-Änderungen.",
     "The registry git checkout (default: installed source).": "Git-Arbeitskopie der Registry (Standard: installierter Quellcode).",
+    "A previous registry update needs manual recovery.": "Ein früheres Registry-Update muss manuell wiederhergestellt werden.",
     "The release tag has no valid registry root signature.": "Das Release-Tag hat keine gültige Signatur des Registry-Root-Schlüssels.",
     "The release tag must be on origin/master.": "Das Release-Tag muss auf origin/master liegen.",
     "Update": "Aktualisierung",

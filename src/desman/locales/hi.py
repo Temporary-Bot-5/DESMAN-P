@@ -458,6 +458,7 @@ MESSAGES: dict[str, Forms] = {
     "The database is newer than the release schema.": "डेटाबेस रिलीज़ की संरचना से नया है।",
     "The registry checkout has uncommitted changes.": "रजिस्ट्री की कार्य प्रति में कमिट न किए गए बदलाव हैं।",
     "The registry git checkout (default: installed source).": "रजिस्ट्री की git कार्य प्रति (डिफ़ॉल्ट: स्थापित स्रोत)।",
+    "A previous registry update needs manual recovery.": "रजिस्ट्री के पिछले अपडेट को मैन्युअल रूप से बहाल करना होगा।",
     "The release tag has no valid registry root signature.": "रिलीज़ टैग में रजिस्ट्री का मान्य रूट हस्ताक्षर नहीं है।",
     "The release tag must be on origin/master.": "रिलीज़ टैग origin/master पर होना चाहिए।",
     "Update": "अपडेट",

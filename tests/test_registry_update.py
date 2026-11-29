@@ -35,6 +35,7 @@ class FakeRunner:
         self.dirty = False
         self.schema: int | None = len(store.MIGRATIONS)
         self.health_fails = False
+        self.checked_out = self.head
         self.bump = False
         self.fail: str | None = None
 
@@ -70,8 +71,10 @@ class FakeRunner:
         elif args[:2] == ["git", "show"]:
             if self.schema is not None:
                 out = "MIGRATIONS: tuple = (" + "'sql'," * self.schema + ")"
+        elif args[:3] == ["git", "checkout", "--detach"]:
+            self.checked_out = args[-1]
         elif Path(args[0]).name == "desman-registry":
-            code = 1 if self.health_fails else 0
+            code = 1 if self.health_fails and self.checked_out == NEW_COMMIT else 0
         elif args[:3] == ["systemctl", "--user", "restart"] and self.bump:
             self.bump = False
             with closing(sqlite3.connect(self.directory / store.DB_NAME)) as conn, conn:
@@ -249,7 +252,7 @@ def test_schema_guard_refuses_pending_migration(setup: tuple[Path, FakeRunner]) 
     path = directory / store.DB_NAME
     with store.connection(path) as conn:
         conn.execute(f"PRAGMA user_version = {len(store.MIGRATIONS) - 1}")
-    guard = directory / store.NO_SCHEMA_UPDATE
+    guard = directory / store.UPDATE_MARKER
     guard.touch()
     with pytest.raises(db.SchemaVersionError, match="during update"):
         store.open_registry(path)
@@ -258,6 +261,18 @@ def test_schema_guard_refuses_pending_migration(setup: tuple[Path, FakeRunner]) 
 
 def test_schema_with_additional_assignment_is_unknown() -> None:
     assert update._candidate_schema("MIGRATIONS: tuple = ('one',)\nMIGRATIONS += ('two',)") is None
+
+
+@pytest.mark.parametrize("consent", ["no-schema", "allow-schema"])
+def test_interrupted_update_cannot_report_current(
+    setup: tuple[Path, FakeRunner], clock: FakeClock, consent: str
+) -> None:
+    directory, runner = setup
+    runner.head = NEW_COMMIT
+    (directory / store.UPDATE_MARKER).write_text(consent, encoding="ascii")
+    with pytest.raises(admin.AdminError, match="needs manual recovery"):
+        execute(directory, runner, clock, check=True)
+    assert not runner.calls
 
 
 @pytest.mark.parametrize("schema", [False, True])
@@ -275,7 +290,7 @@ def test_health_failure_rolls_back(
     failed = entries(directory)[-1]
     assert failed.action == "update_failed" and failed.details["rolled_back"]
     assert failed.details["step"] == "health"
-    assert len([c for c in runner.calls if Path(c[0]).name == "desman-registry"]) == 30
+    assert len([c for c in runner.calls if Path(c[0]).name == "desman-registry"]) == 31
     assert update._schema(directory / store.DB_NAME) == len(store.MIGRATIONS)
     with store.connection(directory / store.DB_NAME) as conn:
         assert update.update_health(conn).level == "warn"
@@ -473,6 +488,7 @@ def test_rollback_failure_is_journaled(setup: tuple[Path, FakeRunner], clock: Fa
         directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock()
     )[1]
     assert entries(directory)[-1].details["rolled_back"] is False
+    assert (directory / store.UPDATE_MARKER).read_text(encoding="ascii") == "no-schema"
     assert fake.calls[-1] == ["systemctl", "--user", "start", *update.TIMERS]
 
 

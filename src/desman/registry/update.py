@@ -168,6 +168,17 @@ def _restore(directory: Path, backup: Path) -> None:
     path.chmod(0o600)
 
 
+def _wait_health(
+    app: Path, runner: Runner, sleep: Callable[[float], None], command: list[str]
+) -> None:
+    for attempt in range(30):
+        if runner(command, cwd=app).returncode == 0:
+            return
+        if attempt < 29:
+            sleep(2)
+    raise RuntimeError("health failed")
+
+
 def update(
     directory: Path,
     *,
@@ -223,6 +234,9 @@ def _update(
     now: datetime,
     which: Callable[[str], str | None],
 ) -> tuple[str, bool]:
+    marker = directory / store.UPDATE_MARKER
+    if marker.exists():
+        raise RuntimeError(t("A previous registry update needs manual recovery."))
     source = Path(__file__).resolve().parent if app is None else app.resolve()
     app = Path(_command(runner, source, ["git", "rev-parse", "--show-toplevel"]))
 
@@ -316,16 +330,13 @@ def _update(
     changed = False
     timers_started = False
     service = "desman-registry.service"
-    schema_guard = directory / store.NO_SCHEMA_UPDATE
+    health_command = [str(app / ".venv/bin/desman-registry"), "--dir", str(directory), "health"]
+    marker.write_text("allow-schema" if allow_schema else "no-schema", encoding="ascii")
     try:
         _command(runner, app, ["systemctl", "--user", "stop", *TIMERS])
         step = "backup"
         _command(runner, app, ["systemctl", "--user", "stop", service])
         backup = _backup(directory, now)
-        if allow_schema:
-            schema_guard.unlink(missing_ok=True)
-        else:
-            schema_guard.touch()
         step = "checkout"
         changed = True  # checkout may partially succeed before reporting failure
         git("checkout", "--detach", commit)
@@ -334,21 +345,13 @@ def _update(
         step = "restart"
         _command(runner, app, ["systemctl", "--user", "restart", service])
         step = "health"
-        for attempt in range(30):
-            health = runner(
-                [str(app / ".venv/bin/desman-registry"), "--dir", str(directory), "health"], cwd=app
-            )
-            if health.returncode == 0:
-                if not allow_schema and _changed_schema(directory / store.DB_NAME, current):
-                    raise RuntimeError("database schema changed without consent")
-                break
-            if attempt == 29:
-                raise RuntimeError("health failed")
-            sleep(2)
+        _wait_health(app, runner, sleep, health_command)
+        if not allow_schema and _changed_schema(directory / store.DB_NAME, current):
+            raise RuntimeError("database schema changed without consent")
         step = "start timers"
         _command(runner, app, ["systemctl", "--user", "start", *TIMERS])
         timers_started = True
-        schema_guard.unlink(missing_ok=True)
+        marker.unlink()
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, sqlite3.Error) as e:
         failure = e
         rolled_back = True
@@ -374,10 +377,15 @@ def _update(
             rolled_back = False
         try:
             _command(runner, app, ["systemctl", "--user", "restart", service])
-            schema_guard.unlink(missing_ok=True)
         except (OSError, subprocess.SubprocessError, RuntimeError) as e:
             rollback_errors.append({"step": "restart", "reason": str(e)[:500]})
             rolled_back = False
+        if rolled_back:
+            try:
+                _wait_health(app, runner, sleep, health_command)
+            except (OSError, subprocess.SubprocessError, RuntimeError) as e:
+                rollback_errors.append({"step": "health", "reason": str(e)[:500]})
+                rolled_back = False
     finally:
         try:
             if not timers_started:
@@ -388,6 +396,12 @@ def _update(
             if failure is None:
                 failure = e
                 step = "start timers"
+    if failure is not None and rolled_back:
+        try:
+            marker.unlink()
+        except (OSError, subprocess.SubprocessError, RuntimeError) as e:
+            rollback_errors.append({"step": "update marker", "reason": str(e)[:500]})
+            rolled_back = False
     if failure is not None:
         _log(
             directory,

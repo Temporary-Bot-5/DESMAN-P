@@ -471,6 +471,7 @@ MESSAGES: dict[str, Forms] = {
     "The database is newer than the release schema.": "База даних новіша за схему випуску.",
     "The registry checkout has uncommitted changes.": "У робочій копії реєстру є незакомічені зміни.",
     "The registry git checkout (default: installed source).": "Робоча копія git реєстру (типово: встановлені джерела).",
+    "A previous registry update needs manual recovery.": "Попереднє оновлення реєстру потребує ручного відновлення.",
     "The release tag has no valid registry root signature.": "Тег випуску не має дійсного підпису кореневого ключа реєстру.",
     "The release tag must be on origin/master.": "Тег випуску має бути в origin/master.",
     "Update": "Оновлення",

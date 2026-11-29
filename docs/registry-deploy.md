@@ -350,18 +350,23 @@ owner. A failed probe is reported as an unknown schema, separately from a known 
 
 The updater stops the service and maintenance timers, saves an integrity-checked pre-update backup in
 `backups/registry-preupdate-*.db` (keeps the latest 14), installs the release and restarts
-the server. Without schema consent, a temporary `update-no-schema` marker in the registry
-data directory tells the service to require an exact schema match at startup. If the updater
-is interrupted, leave this guard in place until you have checked the installed version and
-schema. A subsequent update clears it after a healthy start or replaces it during an approved
-schema update. The new code's health command is retried for up to about one minute. A failure restores
-the previous code; if an allowed migration changed the database version, it stops the
-service and restores the backup too. Timers are started again even on failure. Inspect
+the server. The `update-in-progress` marker in the registry data directory records whether
+the owner gave schema consent. Without consent, the service requires an exact schema
+match before listening. The updater clears the marker after a healthy installation
+or a verified rollback. An update failure triggers restoration of the previous code
+and, if the database version changed, the backup. Timers are started again even on failure. Inspect
 `desman-registry log` and `journalctl --user -u desman-registry-update` for the outcome;
 an Update warning remains after failure until a later update succeeds or confirms the checkout is current. The update runs
 in its own oneshot service, so restarting the registry does not kill the updater. A file
 lock prevents overlapping updates. The unit intentionally omits `NoNewPrivileges` because
 it controls other user units through `systemctl --user`.
+
+If an interrupted update leaves the marker, automatic updates report that manual
+recovery is needed. Inspect the updater journal and registry checkout. With the
+service stopped, finish installing the verified release or restore the previous
+checkout and its matching database backup if the schema changed. Start the service
+with the marker still in place and run the health check. After it passes, remove
+the marker and restart the maintenance timers.
 
 The manual fallback follows. Stop the update timer first to avoid competing with it:
 

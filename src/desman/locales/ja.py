@@ -458,6 +458,7 @@ MESSAGES: dict[str, Forms] = {
     "The database is newer than the release schema.": "データベースがリリースの構造より新しいです。",
     "The registry checkout has uncommitted changes.": "レジストリの作業コピーに未コミットの変更があります。",
     "The registry git checkout (default: installed source).": "レジストリの git 作業コピー（既定：インストール済みのソース）。",
+    "A previous registry update needs manual recovery.": "以前のレジストリ更新には手動での復旧が必要です。",
     "The release tag has no valid registry root signature.": "リリースタグにレジストリの有効なルート署名がありません。",
     "The release tag must be on origin/master.": "リリースタグは origin/master 上にある必要があります。",
     "Update": "更新",
