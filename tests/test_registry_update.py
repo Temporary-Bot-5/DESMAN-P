@@ -665,7 +665,7 @@ def test_installer_preflight(
 
 
 @pytest.mark.parametrize("schema", [False, True])
-def test_failed_rollback_install_keeps_service_stopped(
+def test_failed_rollback_reinstall_still_restarts_old_code(
     setup: tuple[Path, FakeRunner], clock: FakeClock, schema: bool
 ) -> None:
     directory, fake = setup
@@ -678,7 +678,7 @@ def test_failed_rollback_install_keeps_service_stopped(
         result = fake(args, cwd=cwd)
         if "install" in args:
             installs += 1
-            if installs == 2:
+            if installs == 2:  # PyPI unreachable on the way back
                 return subprocess.CompletedProcess(args, 1, "", "")
         return result
 
@@ -687,10 +687,12 @@ def test_failed_rollback_install_keeps_service_stopped(
     )[1]
     rollback = fake.calls.index(["git", "checkout", "--detach", "old"])
     assert fake.calls[rollback - 1] == ["systemctl", "--user", "stop", "desman-registry.service"]
-    # Only the health timer restarts: the daily writer stays paused with the marker.
-    assert fake.calls[rollback + 2 :] == [["systemctl", "--user", "start", update.HEALTH_TIMER]]
-    assert entries(directory)[-1].details["rolled_back"] is False
-
+    assert ["systemctl", "--user", "restart", "desman-registry.service"] in fake.calls[rollback:]
+    failure = entries(directory)[-1].details
+    assert failure["rolled_back"] is True
+    assert [e["step"] for e in failure["rollback_errors"]] == ["reinstall"]
+    assert not (directory / store.UPDATE_MARKER).exists()
+    assert fake.calls[-1] == ["systemctl", "--user", "start", *update.TIMERS]
     assert update._schema(directory / store.DB_NAME) == len(store.MIGRATIONS)
 
 
@@ -1136,3 +1138,44 @@ def test_candidate_schema_refuses_attribute_rebinding() -> None:
         "sys.modules[__name__].MIGRATIONS = ('a', 'b')\n"
     )
     assert update._candidate_schema(source) is None
+
+
+def test_timer_stop_failure_leaves_service_alone(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    directory, fake = setup
+    fake.fail = update.DAILY_TIMER  # the first stop fails
+    assert not update.update(directory, app=fake.app, runner=fake, sleep=clock.sleep, now=clock())[
+        1
+    ]
+    assert not any("desman-registry.service" in c for c in fake.calls)
+    assert not any(Path(c[0]).name == "desman-registry" for c in fake.calls)
+    assert not (directory / store.UPDATE_MARKER).exists()
+
+
+def test_marker_written_only_once_backup_is_done(
+    setup: tuple[Path, FakeRunner], clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory, fake = setup
+    seen: list[bool] = []
+
+    def backup(directory: Path, now: object) -> Path:
+        seen.append((directory / store.UPDATE_MARKER).exists())
+        raise OSError("disk full")
+
+    monkeypatch.setattr(update, "_backup", backup)
+    assert not update.update(directory, app=fake.app, runner=fake, sleep=clock.sleep, now=clock())[
+        1
+    ]
+    assert seen == [False]
+    assert not (directory / store.UPDATE_MARKER).exists()
+
+
+def test_health_shows_stopped_timers_over_later_entries(setup: tuple[Path, FakeRunner]) -> None:
+    directory, _ = setup
+    with store.connection(directory / store.DB_NAME) as conn:
+        store.log(conn, "update_failed", details={"step": "start timers"})
+        store.log(conn, "update_waiting", details={"tag": "v3", "to_schema": 99})
+        assert update.update_health(conn).message == "failed start timers"
+        store.log(conn, "update_timers_started", details={})
+        assert update.update_health(conn).message == "waiting v3"

@@ -405,16 +405,20 @@ def _update(
     changed = False
     service = "desman-registry.service"
     health_command = [str(app / ".venv/bin/desman-registry"), "--dir", str(directory), "health"]
-    marker.write_text("allow-schema" if allow_schema else "no-schema", encoding="ascii")
+    touched = False  # the service was stopped: a failure must start it again
     try:
         _command(runner, app, ["systemctl", "--user", "stop", *TIMERS])
         step = "stop service"
+        touched = True
         _command(
             runner, app, ["systemctl", "--user", "stop", service, "desman-registry-daily.service"]
         )
         step = "backup"
         backup = _backup(directory, now)
         step = "checkout"
+        # The marker goes down only now: an interruption before this point leaves the old
+        # code and database untouched, so the next start must not be quarantined.
+        marker.write_text("allow-schema" if allow_schema else "no-schema", encoding="ascii")
         changed = True  # checkout may partially succeed before reporting failure
         git("checkout", "--detach", commit)
         step = "pip"
@@ -439,16 +443,16 @@ def _update(
         if changed and service_stopped:
             try:
                 git("checkout", "--detach", old)
-                _command(runner, app, installer)
-            except (
-                OSError,
-                subprocess.SubprocessError,
-                RuntimeError,
-                ValueError,
-                sqlite3.Error,
-            ) as e:
-                rollback_errors.append({"step": "checkout/install", "reason": str(e)[:500]})
+            except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as e:
+                rollback_errors.append({"step": "checkout", "reason": str(e)[:500]})
                 rolled_back = False
+            if rolled_back:
+                try:
+                    _command(runner, app, installer)
+                except (OSError, subprocess.SubprocessError, RuntimeError) as e:
+                    # The install is editable: the old checkout's code runs anyway (e.g. PyPI
+                    # unreachable). The rollback health check below decides.
+                    rollback_errors.append({"step": "reinstall", "reason": str(e)[:500]})
         try:
             if (
                 service_stopped
@@ -460,16 +464,12 @@ def _update(
             rollback_errors.append({"step": "restore database", "reason": str(e)[:500]})
             rolled_back = False
         try:
-            if rolled_back:
+            if rolled_back and touched:
                 _command(runner, app, ["systemctl", "--user", "restart", service])
         except (OSError, subprocess.SubprocessError, RuntimeError) as e:
             rollback_errors.append({"step": "restart", "reason": str(e)[:500]})
             rolled_back = False
-        if not changed:
-            # Code and database are untouched: the marker would only quarantine the old
-            # release (503 to nodes, no maintenance) with nothing to recover.
-            marker.unlink(missing_ok=True)
-        if rolled_back:
+        if rolled_back and touched:
             try:
                 _wait_health(app, runner, sleep, health_command, rollback=True)
                 marker.unlink(missing_ok=True)
@@ -522,17 +522,21 @@ def _timers_pending(directory: Path) -> bool:
     """Whether the newest run that touched the timers left them stopped."""
     conn = sqlite3.connect((directory / store.DB_NAME).resolve().as_uri() + "?mode=ro", uri=True)
     try:
-        rows = conn.execute(
-            "SELECT action, details_json FROM registry_log WHERE action GLOB 'update_*' "
-            "ORDER BY seq DESC"
-        )
-        for action, raw in rows:
-            if action in ("update_refused", "update_waiting", "update_current"):
-                continue  # these runs never stop or start the timers
-            return action == "update_failed" and _timers_failed(_details(raw))
-        return False
+        return _timers_down(conn)
     finally:
         conn.close()
+
+
+def _timers_down(conn: sqlite3.Connection) -> bool:
+    rows = conn.execute(
+        "SELECT action, details_json FROM registry_log WHERE action GLOB 'update_*' "
+        "ORDER BY seq DESC"
+    )
+    for action, raw in rows:
+        if action in ("update_refused", "update_waiting", "update_current"):
+            continue  # these runs never stop or start the timers
+        return bool(action == "update_failed" and _timers_failed(_details(raw)))
+    return False
 
 
 def _timers_failed(details: dict[str, Any]) -> bool:
@@ -610,6 +614,9 @@ def health_message(code: str) -> str:
 
 
 def update_health(conn: sqlite3.Connection) -> admin.HealthCheck:
+    if _timers_down(conn):
+        # Stopped maintenance outranks a later wait or refusal: no backups, no trust list.
+        return admin.HealthCheck("update", "warn", "failed start timers")
     row = conn.execute(
         "SELECT action, details_json FROM registry_log WHERE action GLOB 'update_*' "
         "AND action != 'update_timers_started' ORDER BY seq DESC LIMIT 1"

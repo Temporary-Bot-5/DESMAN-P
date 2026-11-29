@@ -25,8 +25,8 @@ or release tag alone cannot authorize installation.
 | --- | --- | --- |
 | Check or wait for consent | Continues serving | Read the schema version and signed source |
 | Release signature refused | Continues serving | Nothing changes. A real attempt journals the refusal once per tag, so health warns |
-| Prepare installation | Stop it before taking the backup | Stop timers and the active daily writer |
+| Prepare installation | Stop it before taking the backup; write the update marker only after the backup, so an interruption before that leaves nothing to recover | Stop timers and the active daily writer |
 | Verify the installation | Serve health checks while the update marker exists | Migrate only with consent |
-| Verify rollback | Stop the candidate before restoring. Start the previous release after restoring it | Restore the backup if the schema changed |
+| Verify rollback | Stop the candidate before restoring. Start the previous release after restoring it, even if reinstalling its packages failed (editable install; its health check decides) | Restore the backup if the schema changed |
 | Verified installation or rollback | Clear the marker and resume normal traffic | Start maintenance timers. A timer failure keeps the warning; every later run retries them without blocking the update |
-| Interrupted update or failed rollback | Keep the marker and report manual recovery as a health failure (a running update, holding `update.lock`, is only a warning) | Leave daily maintenance paused; the health timer keeps running. An update that changed nothing removes the marker |
+| Interrupted update or failed rollback | Keep the marker and report manual recovery as a health failure (a running update, holding `update.lock`, is only a warning) | Leave daily maintenance paused; the health timer keeps running |
