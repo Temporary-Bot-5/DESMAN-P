@@ -20,3 +20,12 @@ or release tag alone cannot authorize installation.
 4. The owner installs the first version with this verifier through the
    existing manual deployment procedure before enabling the timer again.
    The published signature is public. Only the owner uses the private key.
+
+| State | Registry service | Database and maintenance |
+| --- | --- | --- |
+| Check or wait for consent | Continues serving | Read the schema version and signed source |
+| Prepare installation | Stop it before taking the backup | Stop timers and the active daily writer |
+| Verify the installation | Serve health checks while the update marker exists | Migrate only with consent |
+| Verify rollback | Stop the candidate before restoring. Start the previous release after restoring it | Restore the backup if the schema changed |
+| Verified installation or rollback | Clear the marker and resume normal traffic | Start maintenance timers. Report timer failures separately |
+| Interrupted update or failed rollback | Keep the marker and report manual recovery | Leave daily maintenance paused |
