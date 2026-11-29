@@ -2288,6 +2288,7 @@ MESSAGES.update(
         "restart": "पुनः आरंभ",
         "health": "स्वास्थ्य जाँच",
         "start timers": "टाइमर शुरू करना",
+        "Release {tag} was refused: it has no valid registry root signature.": "रिलीज़ {tag} अस्वीकार की गई: इसमें रजिस्ट्री का मान्य रूट हस्ताक्षर नहीं है।",
     }
 )
 

@@ -28,6 +28,8 @@ from desman.net import sign
 from desman.registry import admin, store
 
 TIMERS = ["desman-registry-daily.timer", "desman-registry-health.timer"]
+# Journal entries that leave an Update warning in health until a later run clears them.
+WARNINGS = ("update_waiting", "update_failed", "update_refused")
 
 
 class Runner(Protocol):
@@ -292,12 +294,34 @@ def _update(
             ), False
         if not check:
             row = _latest(directory)
-            if row is not None and row[0] in ("update_waiting", "update_failed"):
+            if row is not None and row[0] == "update_failed" and _timers_failed(_details(row[1])):
+                # The release is installed but maintenance never resumed: retry before the
+                # warning may clear, without touching the healthy registry service.
+                try:
+                    _command(runner, app, ["systemctl", "--user", "start", *TIMERS])
+                except (OSError, subprocess.SubprocessError, RuntimeError):
+                    return t(
+                        "Registry update failed at {step}.", step=step_message("start timers")
+                    ), False
+            if row is not None and row[0] in WARNINGS:
                 _log(directory, "update_current", {"tag": tag, "commit": old})
         if to is not None:
             return t("Registry is already at release {tag}.", tag=tag), True
         return t("Registry is up to date."), True
-    _verify_release(git, tag, commit)
+    try:
+        _verify_release(git, tag, commit)
+    except RuntimeError:
+        if not check:
+            row = _latest(directory)
+            details = _details(row[1]) if row is not None else {}
+            if not (
+                row is not None
+                and row[0] == "update_refused"
+                and details.get("tag") == tag
+                and details.get("commit") == commit
+            ):
+                _log(directory, "update_refused", {"tag": tag, "commit": commit})
+        raise
     if git("status", "--porcelain"):
         raise RuntimeError(t("The registry checkout has uncommitted changes."))
     current = _schema(directory / store.DB_NAME)
@@ -456,6 +480,14 @@ def _update(
     return t("Registry updated to {tag}.", tag=tag), True
 
 
+def _timers_failed(details: dict[str, Any]) -> bool:
+    errors = details.get("rollback_errors")
+    return details.get("step") == "start timers" or (
+        isinstance(errors, list)
+        and any(isinstance(e, dict) and e.get("step") == "start timers" for e in errors)
+    )
+
+
 def _details(raw: object) -> dict[str, Any]:
     if not isinstance(raw, str):
         return {}
@@ -507,6 +539,11 @@ def health_message(code: str) -> str:
         return t("Current.")
     if code == "recovery needed":
         return t("A previous registry update needs manual recovery.")
+    if code.startswith("refused "):
+        return t(
+            "Release {tag} was refused: it has no valid registry root signature.",
+            tag=code.removeprefix("refused "),
+        )
     if code.startswith("waiting unknown schema "):
         return waiting_message(code.removeprefix("waiting unknown schema "), unknown=True)
     if code.startswith("waiting "):
@@ -519,10 +556,12 @@ def update_health(conn: sqlite3.Connection) -> admin.HealthCheck:
         "SELECT action, details_json FROM registry_log WHERE action GLOB 'update_*' "
         "ORDER BY seq DESC LIMIT 1"
     ).fetchone()
-    if row is None or row[0] not in ("update_waiting", "update_failed"):
+    if row is None or row[0] not in WARNINGS:
         return admin.HealthCheck("update", "ok", "current")
     details = _details(row[1])
-    if row[0] == "update_waiting":
+    if row[0] == "update_refused":
+        message = f"refused {details.get('tag') or '?'}"
+    elif row[0] == "update_waiting":
         prefix = "waiting unknown schema" if details.get("to_schema") is None else "waiting"
         message = f"{prefix} {details.get('tag') or '?'}"
     else:

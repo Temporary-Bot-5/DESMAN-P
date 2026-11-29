@@ -2300,6 +2300,7 @@ MESSAGES.update(
         "restart": "Neustart",
         "health": "Zustandsprüfung",
         "start timers": "Timer starten",
+        "Release {tag} was refused: it has no valid registry root signature.": "Release {tag} wurde abgelehnt: Es hat keine gültige Root-Signatur der Registry.",
     }
 )
 

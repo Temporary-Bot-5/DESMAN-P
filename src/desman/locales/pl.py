@@ -2345,6 +2345,7 @@ MESSAGES.update(
         "restart": "ponowne uruchomienie",
         "health": "kontrola stanu",
         "start timers": "uruchomienie timerów",
+        "Release {tag} was refused: it has no valid registry root signature.": "Wydanie {tag} odrzucono: nie ma ważnego podpisu głównego rejestru.",
     }
 )
 

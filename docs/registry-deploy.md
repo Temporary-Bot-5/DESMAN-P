@@ -358,7 +358,7 @@ or a verified rollback. An update failure triggers restoration of the previous c
 and, if the database version changed, the backup. Maintenance resumes after a healthy
 installation or verified rollback. Inspect
 `desman-registry log` and `journalctl --user -u desman-registry-update` for the outcome;
-an Update warning remains after failure until a later update succeeds or confirms the checkout is current. The update runs
+an Update warning remains after a failure, or after a release tag without a valid root signature was refused, until a later update succeeds or confirms the checkout is current; when only the maintenance timers failed to start, each later run retries them before clearing it. The update runs
 in its own oneshot service, so restarting the registry does not kill the updater. A file
 lock prevents overlapping updates. The unit intentionally omits `NoNewPrivileges` because
 it controls other user units through `systemctl --user`.

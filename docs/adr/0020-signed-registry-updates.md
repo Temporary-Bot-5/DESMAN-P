@@ -24,8 +24,9 @@ or release tag alone cannot authorize installation.
 | State | Registry service | Database and maintenance |
 | --- | --- | --- |
 | Check or wait for consent | Continues serving | Read the schema version and signed source |
+| Release signature refused | Continues serving | Nothing changes. A real attempt journals the refusal once per tag, so health warns |
 | Prepare installation | Stop it before taking the backup | Stop timers and the active daily writer |
 | Verify the installation | Serve health checks while the update marker exists | Migrate only with consent |
 | Verify rollback | Stop the candidate before restoring. Start the previous release after restoring it | Restore the backup if the schema changed |
-| Verified installation or rollback | Clear the marker and resume normal traffic | Start maintenance timers. Report timer failures separately |
+| Verified installation or rollback | Clear the marker and resume normal traffic | Start maintenance timers. Report timer failures separately; later runs retry them before the warning clears |
 | Interrupted update or failed rollback | Keep the marker and report manual recovery | Leave daily maintenance paused |

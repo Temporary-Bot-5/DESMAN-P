@@ -2307,6 +2307,7 @@ MESSAGES.update(
         "restart": "redémarrage",
         "health": "vérification de santé",
         "start timers": "démarrage des minuteurs",
+        "Release {tag} was refused: it has no valid registry root signature.": "La version {tag} a été refusée : elle n’a pas de signature racine valide du registre.",
     }
 )
 

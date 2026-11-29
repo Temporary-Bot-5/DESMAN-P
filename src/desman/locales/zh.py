@@ -2127,6 +2127,7 @@ MESSAGES.update(
         "restart": "重启",
         "health": "健康检查",
         "start timers": "启动计时器",
+        "Release {tag} was refused: it has no valid registry root signature.": "版本 {tag} 已被拒绝：它没有有效的注册中心根签名。",
     }
 )
 

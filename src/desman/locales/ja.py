@@ -2156,6 +2156,7 @@ MESSAGES.update(
         "restart": "再起動",
         "health": "正常性確認",
         "start timers": "タイマー開始",
+        "Release {tag} was refused: it has no valid registry root signature.": "リリース {tag} は拒否されました: レジストリのルート署名が有効ではありません。",
     }
 )
 

@@ -692,7 +692,7 @@ def test_failed_rollback_install_keeps_service_stopped(
     assert update._schema(directory / store.DB_NAME) == len(store.MIGRATIONS)
 
 
-@pytest.mark.parametrize("action", ["update_waiting", "update_failed"])
+@pytest.mark.parametrize("action", ["update_waiting", "update_failed", "update_refused"])
 @pytest.mark.parametrize("ancestor", [False, True])
 def test_current_clears_warning(
     setup: tuple[Path, FakeRunner], clock: FakeClock, action: str, ancestor: bool
@@ -854,3 +854,72 @@ def test_restore_failure_detail_is_journaled(
         {"step": "restore database", "reason": "restore test failure"}
     ]
     assert fake.calls.count(["systemctl", "--user", "restart", "desman-registry.service"]) == 1
+
+
+def test_timer_restart_retried_before_warning_clears(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    directory, fake = setup
+    timers_fail = True
+    start = ["systemctl", "--user", "start", *update.TIMERS]
+
+    def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        result = fake(args, cwd=cwd)
+        if args == start and timers_fail:
+            return subprocess.CompletedProcess(args, 1, "", "")
+        return result
+
+    def run_update() -> tuple[str, bool]:
+        return update.update(directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock())
+
+    assert not run_update()[1]
+    assert entries(directory)[-1].details["step"] == "start timers"
+    assert not (directory / store.UPDATE_MARKER).exists()
+    fake.head = NEW_COMMIT  # the release stayed installed and healthy
+    fake.calls.clear()
+    message, ok = run_update()
+    assert not ok and "start timers" in message
+    assert start in fake.calls
+    assert not any(c[:3] == ["systemctl", "--user", "restart"] for c in fake.calls)
+    assert entries(directory)[-1].action == "update_failed"
+    with store.connection(directory / store.DB_NAME) as conn:
+        assert update.update_health(conn).level == "warn"
+    timers_fail = False
+    assert run_update()[1]
+    assert entries(directory)[-1].action == "update_current"
+    with store.connection(directory / store.DB_NAME) as conn:
+        assert update.update_health(conn).message == "current"
+
+
+def test_refused_signature_stays_visible_in_health(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    directory, fake = setup
+
+    def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        if args[:3] == ["git", "cat-file", "tag"]:
+            return subprocess.CompletedProcess(args, 1, "", "")
+        return fake(args, cwd=cwd)
+
+    def run_update(check: bool) -> None:
+        with pytest.raises(admin.AdminError, match="no valid registry root signature"):
+            update.update(directory, app=fake.app, runner=runner, check=check, now=clock())
+
+    run_update(check=True)
+    assert not entries(directory)
+    run_update(check=False)
+    run_update(check=False)
+    refused = entries(directory)
+    assert [e.action for e in refused] == ["update_refused"]
+    assert refused[0].details == {"tag": "v2", "commit": NEW_COMMIT}
+    assert not (directory / store.UPDATE_MARKER).exists()
+    assert not any(args[0] == "systemctl" for args in fake.calls)
+    with store.connection(directory / store.DB_NAME) as conn:
+        status = update.update_health(conn)
+    assert status.level == "warn"
+    assert "v2" in update.health_message(status.message)
+    assert "refused" in update.health_message(status.message)
+    # The bad tag goes away: the installed release is current and the warning clears.
+    fake.tags = "v1"
+    assert update.update(directory, app=fake.app, runner=fake, now=clock())[1]
+    assert entries(directory)[-1].action == "update_current"

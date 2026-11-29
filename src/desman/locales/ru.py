@@ -2578,6 +2578,7 @@ MESSAGES.update(
         "restart": "перезапуск",
         "health": "проверка состояния",
         "start timers": "запуск таймеров",
+        "Release {tag} was refused: it has no valid registry root signature.": "Релиз {tag} отклонён: у него нет действительной корневой подписи реестра.",
     }
 )
 

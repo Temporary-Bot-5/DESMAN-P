@@ -2200,6 +2200,7 @@ MESSAGES.update(
         "restart": "yeniden başlatma",
         "health": "sağlık denetimi",
         "start timers": "zamanlayıcıları başlatma",
+        "Release {tag} was refused: it has no valid registry root signature.": "{tag} sürümü reddedildi: geçerli bir kayıt kök imzası yok.",
     }
 )
 

@@ -2168,6 +2168,7 @@ MESSAGES.update(
         "restart": "다시 시작",
         "health": "상태 확인",
         "start timers": "타이머 시작",
+        "Release {tag} was refused: it has no valid registry root signature.": "릴리스 {tag}이(가) 거부되었습니다: 유효한 레지스트리 루트 서명이 없습니다.",
     }
 )
 

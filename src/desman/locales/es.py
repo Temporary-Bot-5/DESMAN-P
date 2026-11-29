@@ -2303,6 +2303,7 @@ MESSAGES.update(
         "restart": "reiniciar",
         "health": "comprobar estado",
         "start timers": "iniciar temporizadores",
+        "Release {tag} was refused: it has no valid registry root signature.": "La versión {tag} fue rechazada: no tiene una firma raíz válida del registro.",
     }
 )
 
