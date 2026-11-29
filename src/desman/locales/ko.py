@@ -458,6 +458,7 @@ MESSAGES: dict[str, Forms] = {
     "The database is newer than the release schema.": "데이터베이스가 릴리스 구조보다 새롭습니다.",
     "The registry checkout has uncommitted changes.": "레지스트리 작업 사본에 커밋되지 않은 변경 사항이 있습니다.",
     "The registry git checkout (default: installed source).": "레지스트리 git 작업 사본(기본값: 설치된 소스).",
+    "The release tag has no valid registry root signature.": "릴리스 태그에 유효한 레지스트리 루트 서명이 없습니다.",
     "The release tag must be on origin/master.": "릴리스 태그는 origin/master에 있어야 합니다.",
     "Update": "업데이트",
     "Update the registry to the newest release tag, with rollback on failure.": "레지스트리를 최신 릴리스 태그로 업데이트하며 실패 시 롤백합니다.",

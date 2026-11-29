@@ -6,13 +6,13 @@ are injectable; importing this module never contacts git, systemd or the live re
 
 from __future__ import annotations
 
+import ast
 import json
+import os
 import re
 import shutil
 import sqlite3
 import subprocess
-import sys
-import tempfile
 import time
 from collections.abc import Callable
 from contextlib import closing
@@ -20,8 +20,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
+from cryptography.exceptions import InvalidSignature
+
 from desman.core import filelock
 from desman.i18n import t
+from desman.net import sign
 from desman.registry import admin, store
 
 TIMERS = ["desman-registry-daily.timer", "desman-registry-health.timer"]
@@ -32,6 +35,8 @@ class Runner(Protocol):
 
 
 def run(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+    if args[0] == "git":
+        args = ["git", "--no-replace-objects", "-c", f"core.hooksPath={os.devnull}", *args[1:]]
     return subprocess.run(
         args,
         cwd=cwd,
@@ -77,26 +82,48 @@ def _log(directory: Path, action: str, details: dict[str, Any]) -> None:
         conn.close()
 
 
-def _probe(app: Path, commit: str, runner: Runner) -> int | None:
-    with tempfile.TemporaryDirectory(prefix="desman-registry-update-") as temp:
-        tree = Path(temp) / "candidate"
-        value = None
-        try:
-            _command(runner, app, ["git", "worktree", "add", "--detach", str(tree), commit])
-            script = (
-                f"import sys; sys.path.insert(0, {str(tree / 'src')!r}); "
-                "from desman.registry.store import MIGRATIONS; print(len(MIGRATIONS))"
-            )
-            parsed = int(_command(runner, app, [sys.executable, "-I", "-c", script]))
-            value = parsed if parsed >= 0 else None
-        except (OSError, subprocess.SubprocessError, RuntimeError, ValueError):
-            pass
-        finally:
-            try:
-                _command(runner, app, ["git", "worktree", "remove", "--force", str(tree)])
-            except (OSError, subprocess.SubprocessError, RuntimeError):
-                value = None
-        return value
+def release_message(tag: str, commit: str) -> bytes:
+    """Signed bytes for the owner and verifier of an annotated registry tag."""
+    if not re.fullmatch(r"v[0-9A-Za-z._+-]+", tag) or not re.fullmatch(
+        r"[0-9a-f]{40}|[0-9a-f]{64}", commit
+    ):
+        raise ValueError("Expected a release tag and a full commit ID.")
+    return f"DESMAN-REGISTRY-UPDATE-v1\n{tag}\n{commit}\n".encode("ascii")
+
+
+def _verify_release(git: Callable[..., str], tag: str, commit: str) -> None:
+    try:
+        _, _, signature = git("cat-file", "tag", f"refs/tags/{tag}").partition("\n\n")
+        if not re.fullmatch(r"[0-9a-f]{128}", signature):
+            raise ValueError("expected a hexadecimal signature")
+        sign.load_root(sign.ROOT_PUB).verify(bytes.fromhex(signature), release_message(tag, commit))
+    except (InvalidSignature, RuntimeError, ValueError) as e:
+        raise RuntimeError(t("The release tag has no valid registry root signature.")) from e
+
+
+def _candidate_schema(source: str) -> int | None:
+    """Recognize the registry's annotated tuple without evaluating any expression."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+    declarations = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id == "MIGRATIONS"
+    ]
+    if len(declarations) != 1:
+        return None
+    value = declarations[0].value
+    if isinstance(value, ast.Tuple) and all(
+        isinstance(item, ast.JoinedStr)
+        or (isinstance(item, ast.Constant) and isinstance(item.value, str))
+        for item in value.elts
+    ):
+        return len(value.elts)
+    return None
 
 
 def _backup(directory: Path, now: datetime) -> Path:
@@ -220,11 +247,12 @@ def _update(
         if to is not None:
             return t("Registry is already at release {tag}.", tag=tag), True
         return t("Registry is up to date."), True
+    _verify_release(git, tag, commit)
     if git("status", "--porcelain"):
         raise RuntimeError(t("The registry checkout has uncommitted changes."))
     current = _schema(directory / store.DB_NAME)
     try:
-        target = _probe(app, commit, runner)
+        target = _candidate_schema(git("show", f"{commit}:src/desman/registry/store.py"))
     except (OSError, subprocess.SubprocessError, RuntimeError):
         target = None
     if target is not None and target < current:
@@ -295,6 +323,8 @@ def _update(
                 [str(app / ".venv/bin/desman-registry"), "--dir", str(directory), "health"], cwd=app
             )
             if health.returncode == 0:
+                if not allow_schema and _changed_schema(directory / store.DB_NAME, current):
+                    raise RuntimeError("database schema changed without consent")
                 break
             if attempt == 29:
                 raise RuntimeError("health failed")
@@ -319,11 +349,7 @@ def _update(
                 rollback_errors.append({"step": "checkout/install", "reason": str(e)[:500]})
                 rolled_back = False
         try:
-            if (
-                allow_schema
-                and backup is not None
-                and _changed_schema(directory / store.DB_NAME, current)
-            ):
+            if backup is not None and _changed_schema(directory / store.DB_NAME, current):
                 _command(runner, app, ["systemctl", "--user", "stop", "desman-registry.service"])
                 _restore(directory, backup)
         except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, sqlite3.Error) as e:

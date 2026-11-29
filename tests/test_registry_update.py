@@ -20,9 +20,12 @@ from desman.registry import admin, store, update
 from desman.registry.cli import cli
 from test_registry_ops import ready as ready  # shared isolated signing fixture
 
+NEW_COMMIT = "b" * 40
+
 
 class FakeRunner:
     def __init__(self, app: Path, directory: Path) -> None:
+        self.root = sign.NodeKey.generate()
         self.app = app
         self.directory = directory
         self.calls: list[list[str]] = []
@@ -55,14 +58,18 @@ class FakeRunner:
         elif args == ["git", "rev-parse", "HEAD"]:
             out = self.head
         elif args[:2] == ["git", "rev-parse"]:
-            out = "old" if "v1" in args[2] else "new"
+            out = "old" if "v1" in args[2] else NEW_COMMIT
         elif args[:2] == ["git", "merge-base"]:
             code = 0 if self.ancestor else 1
         elif args == ["git", "status", "--porcelain"]:
             out = " M file" if self.dirty else ""
-        elif args[:3] == [sys.executable, "-I", "-c"]:
-            out = str(self.schema)
-            code = 1 if self.schema is None else 0
+        elif args[:3] == ["git", "cat-file", "tag"]:
+            tag = args[-1].removeprefix("refs/tags/")
+            signature = self.root.sign(update.release_message(tag, NEW_COMMIT)).hex()
+            out = f"header\n\n{signature}"
+        elif args[:2] == ["git", "show"]:
+            if self.schema is not None:
+                out = "MIGRATIONS: tuple = (" + "'sql'," * self.schema + ")"
         elif Path(args[0]).name == "desman-registry":
             code = 1 if self.health_fails else 0
         elif args[:3] == ["systemctl", "--user", "restart"] and self.bump:
@@ -77,17 +84,47 @@ class FakeRunner:
 
 
 @pytest.fixture
-def setup(tmp_path: Path) -> tuple[Path, FakeRunner]:
+def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, FakeRunner]:
     directory = tmp_path / "data"
     store.open_registry(directory / store.DB_NAME).close()
     app = tmp_path / "app"
     app.mkdir()
-    return directory, FakeRunner(app, directory)
+    runner = FakeRunner(app, directory)
+    root = tmp_path / "root.pub"
+    root.write_bytes(sign.public_pem(runner.root.public))
+    monkeypatch.setattr(sign, "ROOT_PUB", root)
+    return directory, runner
 
 
 def entries(directory: Path) -> list[store.LogEntry]:
     with store.connection(directory / store.DB_NAME) as conn:
         return [e for e in store.entries(conn) if e.action.startswith("update_")]
+
+
+@pytest.mark.parametrize("invalid", ["unsigned", "wrong key", "wrong tag", "wrong commit"])
+def test_refuses_unverified_release_before_reading_candidate(
+    setup: tuple[Path, FakeRunner], invalid: str
+) -> None:
+    directory, fake = setup
+    calls: list[list[str]] = []
+
+    def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        if args[:3] == ["git", "cat-file", "tag"]:
+            if invalid == "unsigned":
+                return subprocess.CompletedProcess(args, 1, "", "")
+            key = sign.NodeKey.generate() if invalid == "wrong key" else fake.root
+            tag = "v3" if invalid == "wrong tag" else "v2"
+            commit = "c" * 40 if invalid == "wrong commit" else NEW_COMMIT
+            signature = key.sign(update.release_message(tag, commit)).hex()
+            return subprocess.CompletedProcess(args, 0, f"header\n\n{signature}", "")
+        return fake(args, cwd=cwd)
+
+    with pytest.raises(admin.AdminError, match="no valid registry root signature"):
+        update.update(directory, app=fake.app, runner=runner, check=True, allow_schema=True)
+    assert not any(args[:2] == ["git", "show"] for args in calls)
+    assert all(args[0] == "git" for args in calls)
+    assert not entries(directory)
 
 
 def execute(
@@ -110,7 +147,7 @@ def execute(
 def test_up_to_date(setup: tuple[Path, FakeRunner], clock: FakeClock, mode: str) -> None:
     directory, runner = setup
     if mode == "same":
-        runner.head = "new"
+        runner.head = NEW_COMMIT
     elif mode == "downgrade":
         runner.ancestor = False
     else:
@@ -136,7 +173,7 @@ def test_apply_order_and_journal(
     assert runner.calls[start:] == [
         ["systemctl", "--user", "stop", *update.TIMERS],
         ["backup"],
-        ["git", "checkout", "--detach", "new"],
+        ["git", "checkout", "--detach", NEW_COMMIT],
         [str(runner.app / ".venv/bin/python"), "-m", "pip", "install", "-e", "."],
         ["systemctl", "--user", "restart", "desman-registry.service"],
         [str(runner.app / ".venv/bin/desman-registry"), "--dir", str(directory), "health"],
@@ -173,17 +210,15 @@ def test_refusals(setup: tuple[Path, FakeRunner], clock: FakeClock, mode: str) -
     assert not any(c[0] == "systemctl" for c in runner.calls)
 
 
-@pytest.mark.parametrize("probe", ["bump", "failure", "cleanup failure"])
+@pytest.mark.parametrize("probe", ["bump", "unknown"])
 def test_schema_waits(setup: tuple[Path, FakeRunner], clock: FakeClock, probe: str) -> None:
     directory, runner = setup
-    runner.schema = None if probe == "failure" else len(store.MIGRATIONS) + 1
-    if probe == "cleanup failure":
-        runner.fail = "remove"
+    runner.schema = None if probe == "unknown" else len(store.MIGRATIONS) + 1
     message, ok = execute(directory, runner, clock)
     assert ok and "--allow-schema" in message
     assert entries(directory)[-1].action == "update_waiting"
     assert not any(c[0] == "systemctl" for c in runner.calls)
-    assert any(c[:3] == ["git", "worktree", "remove"] for c in runner.calls)
+    assert not any(c[:2] == ["git", "worktree"] for c in runner.calls)
     with store.connection(directory / store.DB_NAME) as conn:
         check = update.update_health(conn)
         assert check.level == "warn" and "v2" in check.message
@@ -196,6 +231,16 @@ def test_allow_schema(setup: tuple[Path, FakeRunner], clock: FakeClock) -> None:
     assert execute(directory, runner, clock, allow_schema=True)[1]
     assert update._schema(directory / store.DB_NAME) == len(store.MIGRATIONS) + 1
     assert entries(directory)[-1].action == "update_applied"
+
+
+def test_unexpected_schema_change_rolls_back(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    directory, runner = setup
+    runner.bump = True
+    assert not execute(directory, runner, clock)[1]
+    assert update._schema(directory / store.DB_NAME) == len(store.MIGRATIONS)
+    assert entries(directory)[-1].details["rolled_back"]
 
 
 @pytest.mark.parametrize("schema", [False, True])
@@ -300,7 +345,9 @@ def test_update_units() -> None:
     assert "NoNewPrivileges" not in config["Service"]
 
 
-def test_local_git_selects_only_merged_releases(tmp_path: Path, clock: FakeClock) -> None:
+def test_local_git_selects_only_merged_releases(
+    tmp_path: Path, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
     origin = tmp_path / "origin.git"
     app = tmp_path / "checkout"
     directory = tmp_path / "data"
@@ -333,9 +380,22 @@ def test_local_git_selects_only_merged_releases(tmp_path: Path, clock: FakeClock
     git("tag", "v0.2.1-test1", cwd=app)
     prerelease = git("rev-parse", "HEAD", cwd=app)
     (app / "file").write_text("release", encoding="utf-8")
-    git("commit", "-am", "release", cwd=app)
-    git("tag", "-a", "v0.2.1", "-m", "release", cwd=app)
+    candidate = app / "src/desman/registry/store.py"
+    candidate.parent.mkdir(parents=True)
+    candidate.write_text(
+        "raise RuntimeError('candidate must not be imported')\n"
+        "MIGRATIONS: tuple = (" + "'sql'," * len(store.MIGRATIONS) + ")\n",
+        encoding="utf-8",
+    )
+    git("add", ".", cwd=app)
+    git("commit", "-m", "release", cwd=app)
     new = git("rev-parse", "HEAD", cwd=app)
+    root_key = sign.NodeKey.generate()
+    root = tmp_path / "root.pub"
+    root.write_bytes(sign.public_pem(root_key.public))
+    monkeypatch.setattr(sign, "ROOT_PUB", root)
+    signature = root_key.sign(update.release_message("v0.2.1", new)).hex()
+    git("tag", "-a", "v0.2.1", "-m", signature, cwd=app)
     git("push", "origin", "master", "--tags", cwd=app)
     git("checkout", "-b", "side", cwd=app)
     (app / "file").write_text("side", encoding="utf-8")
@@ -349,10 +409,12 @@ def test_local_git_selects_only_merged_releases(tmp_path: Path, clock: FakeClock
         calls.append(args)
         if args[0] == "git":
             return update.run(args, cwd=cwd)
-        if args[0] == sys.executable:
-            return subprocess.CompletedProcess(args, 0, str(len(store.MIGRATIONS)), "")
         return subprocess.CompletedProcess(args, 0, "", "")
 
+    message, ok = update.update(directory, app=app, runner=runner, check=True)
+    assert ok and "would apply" in message
+    assert all(args[0] == "git" for args in calls)
+    assert not entries(directory)
     message, ok = update.update(directory, app=app, runner=runner, sleep=clock.sleep, now=clock())
     assert ok and "v0.2.1" in message
     assert git("rev-parse", "HEAD", cwd=app) == new
@@ -542,7 +604,7 @@ def test_current_clears_warning(
     directory, runner = setup
     with store.connection(directory / store.DB_NAME) as conn:
         store.log(conn, action, details={"tag": "v2"})
-    runner.head = "new" if ancestor else "old"
+    runner.head = NEW_COMMIT if ancestor else "old"
     runner.ancestor = ancestor
     execute(directory, runner, clock, check=True)
     assert entries(directory)[-1].action == action
@@ -565,18 +627,18 @@ def test_waiting_deduplicated(
         assert ("could not be checked" in message) == (target is None)
     assert len(entries(directory)) == 1
     assert entries(directory)[0].details["to_schema"] == target
-    assert sum(c[:3] == ["git", "worktree", "add"] for c in runner.calls) == 2
+    assert sum(c[:2] == ["git", "show"] for c in runner.calls) == 2
     runner.schema = len(store.MIGRATIONS) + 2
     execute(directory, runner, clock)
     assert len(entries(directory)) == 2
 
 
-def test_failed_add_and_cleanup_waits(setup: tuple[Path, FakeRunner], clock: FakeClock) -> None:
+def test_unreadable_schema_source_waits(setup: tuple[Path, FakeRunner], clock: FakeClock) -> None:
     directory, fake = setup
 
     def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
         result = fake(args, cwd=cwd)
-        if args[:2] == ["git", "worktree"]:
+        if args[:2] == ["git", "show"]:
             return subprocess.CompletedProcess(args, 1, "", "")
         return result
 
@@ -609,7 +671,7 @@ def test_check_explains_action(
 @pytest.mark.parametrize("same", [False, True])
 def test_explicit_non_new_tag(setup: tuple[Path, FakeRunner], clock: FakeClock, same: bool) -> None:
     directory, runner = setup
-    runner.head = "new" if same else "old"
+    runner.head = NEW_COMMIT if same else "old"
     runner.ancestor = same
     message, ok = execute(directory, runner, clock, to="v2")
     assert ok == same

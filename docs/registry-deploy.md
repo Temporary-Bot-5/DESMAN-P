@@ -303,8 +303,8 @@ the restored registry hands out every record a list still names.
 
 ## Updating the server
 
-For the user service, install the automatic release updater (after installing a version
-that includes `update`):
+For the user service, install the automatic release updater after manually deploying
+a reviewed version that verifies root-signed registry tags:
 
 ```bash
 cp ~/desman-registry-app/docs/systemd/desman-registry-update.* ~/.config/systemd/user/
@@ -314,10 +314,32 @@ systemctl --user enable --now desman-registry-update.timer
 ```
 
 At 03:30 (server time, plus up to ten minutes), it fetches release tags and chooses the
-newest `v*` tag merged into `origin/master`. It requires a clean checkout and advances only
-from an ancestor of that release. Tags are published after full CI. `--to TAG` selects an
-eligible tag explicitly. `--check` fetches tags and probes the candidate in a temporary
-worktree, but does not apply it or write the registry journal.
+newest `v*` tag merged into `origin/master`. To advance, the registry requires a valid root
+signature binding the selected tag name to its full commit ID, a clean checkout and
+forward ancestry. `--to TAG` selects an eligible tag explicitly. `--check` reads the
+migration declaration from the signed commit as source. It leaves the checkout and
+registry journal untouched.
+
+The root owner can publish a new annotated tag after full CI for the reviewed commit.
+Run this from a trusted installation that includes the registry verifier. Set
+`tag` to the release name, `commit` to its full reviewed commit ID and `root_key` to
+the path to the owner's root key:
+
+```bash
+signature=$(.venv/bin/python -c '
+import sys
+from pathlib import Path
+from desman.registry.admin import load_root_key
+from desman.registry.update import release_message
+tag, commit, root_key = sys.argv[1:]
+print(load_root_key(Path(root_key)).sign(release_message(tag, commit)).hex())
+' "$tag" "$commit" "$root_key") &&
+git -c tag.gpgSign=false tag --annotate --message "$signature" "$tag" "$commit" &&
+git push origin "refs/tags/$tag"
+```
+
+Publish a new tag for a signed release when an earlier tag already exists.
+The registry updater refuses unsigned tags that would advance its checkout.
 
 A release that adds database migrations, or whose schema cannot be probed, waits for the
 owner. A failed probe is reported as an unknown schema, separately from a known schema change. Repeated checks of the same waiting release do not duplicate the journal entry. `update --check` reports whether it would apply or wait and whether `--allow-schema` is needed. An explicit `--to` refuses older or sideways releases and identifies an already installed release. `desman-registry health` shows an Update warning with the command:

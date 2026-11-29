@@ -458,6 +458,7 @@ MESSAGES: dict[str, Forms] = {
     "The database is newer than the release schema.": "数据库比该版本的结构更新。",
     "The registry checkout has uncommitted changes.": "注册表工作副本中有未提交的更改。",
     "The registry git checkout (default: installed source).": "注册表的 git 工作副本（默认：已安装的源代码）。",
+    "The release tag has no valid registry root signature.": "版本标签没有有效的注册表根签名。",
     "The release tag must be on origin/master.": "版本标签必须位于 origin/master 上。",
     "Update": "更新",
     "Update the registry to the newest release tag, with rollback on failure.": "将注册表更新至最新版本标签，失败时回滚。",

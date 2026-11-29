@@ -458,6 +458,7 @@ MESSAGES: dict[str, Forms] = {
     "The database is newer than the release schema.": "Veritabanı sürümün şemasından daha yeni.",
     "The registry checkout has uncommitted changes.": "Kayıt sunucusunun çalışma kopyasında kaydedilmemiş değişiklikler var.",
     "The registry git checkout (default: installed source).": "Kayıt sunucusunun git çalışma kopyası (varsayılan: kurulu kaynak).",
+    "The release tag has no valid registry root signature.": "Sürüm etiketinde geçerli bir kayıt sunucusu kök imzası yok.",
     "The release tag must be on origin/master.": "Sürüm etiketi origin/master üzerinde olmalıdır.",
     "Update": "Güncelleme",
     "Update the registry to the newest release tag, with rollback on failure.": "Kayıt sunucusunu en yeni sürüm etiketine güncelle; başarısızlıkta geri al.",

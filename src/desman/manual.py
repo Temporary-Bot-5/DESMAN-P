@@ -345,7 +345,8 @@ _TOPICS = (
         "`/global update --show N` inspects a root-signed release (omit N for latest). "
         "--apply N installs it. --revert undoes it if HEAD and schema match. "
         "Restart workers/chats, approve protected changes, reinstall updated dependencies. "
-        "Chat changes need confirmation.",
+        "Chat changes need confirmation. Automatic updates of the registry itself require "
+        "a Git release tag signed by the network root owner.",
     ),
     Topic(
         "operator",
