@@ -384,7 +384,14 @@ def _update(
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, sqlite3.Error) as e:
         failure = e
         rolled_back = True
+        service_stopped = True
         if changed:
+            try:
+                _command(runner, app, ["systemctl", "--user", "stop", service])
+            except (OSError, subprocess.SubprocessError, RuntimeError) as e:
+                rollback_errors.append({"step": "stop candidate", "reason": str(e)[:500]})
+                rolled_back = service_stopped = False
+        if changed and service_stopped:
             try:
                 git("checkout", "--detach", old)
                 _command(runner, app, installer)
@@ -398,14 +405,18 @@ def _update(
                 rollback_errors.append({"step": "checkout/install", "reason": str(e)[:500]})
                 rolled_back = False
         try:
-            if backup is not None and _changed_schema(directory / store.DB_NAME, current):
-                _command(runner, app, ["systemctl", "--user", "stop", service])
+            if (
+                service_stopped
+                and backup is not None
+                and _changed_schema(directory / store.DB_NAME, current)
+            ):
                 _restore(directory, backup)
         except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, sqlite3.Error) as e:
             rollback_errors.append({"step": "restore database", "reason": str(e)[:500]})
             rolled_back = False
         try:
-            _command(runner, app, ["systemctl", "--user", "restart", service])
+            if service_stopped:
+                _command(runner, app, ["systemctl", "--user", "restart", service])
         except (OSError, subprocess.SubprocessError, RuntimeError) as e:
             rollback_errors.append({"step": "restart", "reason": str(e)[:500]})
             rolled_back = False
@@ -420,7 +431,6 @@ def _update(
             if not timers_started:
                 _command(runner, app, ["systemctl", "--user", "start", *TIMERS])
         except (OSError, subprocess.SubprocessError, RuntimeError) as e:
-            rolled_back = False
             rollback_errors.append({"step": "start timers", "reason": str(e)[:500]})
             if failure is None:
                 failure = e
@@ -504,6 +514,8 @@ def step_message(step: str) -> str:
 def health_message(code: str) -> str:
     if code == "current":
         return t("Current.")
+    if code == "recovery needed":
+        return t("A previous registry update needs manual recovery.")
     if code.startswith("waiting unknown schema "):
         return waiting_message(code.removeprefix("waiting unknown schema "), unknown=True)
     if code.startswith("waiting "):
@@ -511,7 +523,9 @@ def health_message(code: str) -> str:
     return t("Registry update failed at {step}.", step=step_message(code.removeprefix("failed ")))
 
 
-def update_health(conn: sqlite3.Connection) -> admin.HealthCheck:
+def update_health(conn: sqlite3.Connection, directory: Path | None = None) -> admin.HealthCheck:
+    if directory is not None and (directory / store.UPDATE_MARKER).exists():
+        return admin.HealthCheck("update", "warn", "recovery needed")
     row = conn.execute(
         "SELECT action, details_json FROM registry_log WHERE action GLOB 'update_*' "
         "ORDER BY seq DESC LIMIT 1"

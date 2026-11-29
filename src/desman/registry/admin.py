@@ -754,7 +754,7 @@ def health(
                     clusters.cluster_tasks(conn, "operator")
                 )
                 result.append(HealthCheck("inbox", "warn" if count else "ok", str(count)))
-                result.append(update_health(conn))
+                result.append(update_health(conn, directory))
         finally:
             conn.close()
     except (sqlite3.Error, OSError, ValueError) as e:
