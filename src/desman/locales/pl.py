@@ -2345,6 +2345,7 @@ MESSAGES.update(
         "restart": "ponowne uruchomienie",
         "health": "kontrola stanu",
         "start timers": "uruchomienie timerów",
+        "stop service": "zatrzymanie usługi",
         "Release {tag} was refused: it has no valid registry root signature.": "Wydanie {tag} odrzucono: nie ma ważnego podpisu głównego rejestru.",
         "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.": "Rejestr zaktualizowano do {tag}, ale jego timery konserwacji nie wystartowały; następne uruchomienie aktualizacji spróbuje ponownie.",
         "A registry update is running.": "Trwa aktualizacja rejestru.",

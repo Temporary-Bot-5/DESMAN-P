@@ -2300,6 +2300,7 @@ MESSAGES.update(
         "restart": "Neustart",
         "health": "Zustandsprüfung",
         "start timers": "Timer starten",
+        "stop service": "Dienst stoppen",
         "Release {tag} was refused: it has no valid registry root signature.": "Release {tag} wurde abgelehnt: Es hat keine gültige Root-Signatur der Registry.",
         "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.": "Registry auf {tag} aktualisiert, aber ihre Wartungs-Timer starteten nicht; der nächste Update-Lauf versucht es erneut.",
         "A registry update is running.": "Ein Registry-Update läuft.",

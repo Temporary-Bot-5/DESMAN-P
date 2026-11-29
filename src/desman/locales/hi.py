@@ -2288,6 +2288,7 @@ MESSAGES.update(
         "restart": "पुनः आरंभ",
         "health": "स्वास्थ्य जाँच",
         "start timers": "टाइमर शुरू करना",
+        "stop service": "सेवा रोकना",
         "Release {tag} was refused: it has no valid registry root signature.": "रिलीज़ {tag} अस्वीकार की गई: इसमें रजिस्ट्री का मान्य रूट हस्ताक्षर नहीं है।",
         "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.": "रजिस्ट्री {tag} पर अपडेट हुई, पर उसके रखरखाव टाइमर शुरू नहीं हुए; अगली अपडेट रन फिर कोशिश करेगी।",
         "A registry update is running.": "रजिस्ट्री अपडेट चल रहा है।",

@@ -2303,6 +2303,7 @@ MESSAGES.update(
         "restart": "reiniciar",
         "health": "comprobar estado",
         "start timers": "iniciar temporizadores",
+        "stop service": "detener el servicio",
         "Release {tag} was refused: it has no valid registry root signature.": "La versión {tag} fue rechazada: no tiene una firma raíz válida del registro.",
         "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.": "Registro actualizado a {tag}, pero sus temporizadores de mantenimiento no se iniciaron; la próxima actualización lo reintentará.",
         "A registry update is running.": "Se está actualizando el registro.",

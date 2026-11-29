@@ -360,7 +360,7 @@ or a verified rollback. An update failure triggers restoration of the previous c
 and, if the database version changed, the backup. Maintenance resumes after a healthy
 installation or verified rollback. Inspect
 `desman-registry log` and `journalctl --user -u desman-registry-update` for the outcome;
-an Update warning remains after a failure, or after a release tag without a valid root signature was refused, until a later update succeeds or confirms the checkout is current; when only the maintenance timers failed to start, each later run retries them before clearing it. The update runs
+an Update warning remains after a failure, or after a release tag without a valid root signature was refused, until a later update succeeds or confirms the checkout is current; when the maintenance timers failed to start, each later run retries them without blocking the update, and the warning stays while they fail. The update runs
 in its own oneshot service, so restarting the registry does not kill the updater. A file
 lock prevents overlapping updates. The unit intentionally omits `NoNewPrivileges` because
 it controls other user units through `systemctl --user`.
@@ -369,8 +369,10 @@ If an interrupted update leaves the marker, automatic updates report that manual
 recovery is needed. Inspect the updater journal and registry checkout. With the
 service stopped, finish installing the verified release or restore the previous
 checkout and its matching database backup if the schema changed. Start the service
-with the marker still in place and run the health check. After it passes, remove
-the marker and restart the maintenance timers.
+with the marker still in place and run `desman-registry health --json`: the `database` and
+`server` checks must be `ok` (the `update` check stays a failure while the marker exists).
+Then remove the marker, run `desman-registry health` again (it must pass), and start
+`desman-registry-daily.timer` (the health timer keeps running during recovery).
 
 The manual fallback follows. Stop the update timer first to avoid competing with it:
 

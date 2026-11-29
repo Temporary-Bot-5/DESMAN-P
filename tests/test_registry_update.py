@@ -687,7 +687,8 @@ def test_failed_rollback_install_keeps_service_stopped(
     )[1]
     rollback = fake.calls.index(["git", "checkout", "--detach", "old"])
     assert fake.calls[rollback - 1] == ["systemctl", "--user", "stop", "desman-registry.service"]
-    assert len(fake.calls) == rollback + 2
+    # Only the health timer restarts: the daily writer stays paused with the marker.
+    assert fake.calls[rollback + 2 :] == [["systemctl", "--user", "start", update.HEALTH_TIMER]]
     assert entries(directory)[-1].details["rolled_back"] is False
 
     assert update._schema(directory / store.DB_NAME) == len(store.MIGRATIONS)
@@ -887,7 +888,10 @@ def test_timer_restart_retried_before_warning_clears(
         assert update.update_health(conn).level == "warn"
     timers_fail = False
     assert run_update()[1]
-    assert entries(directory)[-1].action == "update_timers_started"
+    assert [e.action for e in entries(directory)][-2:] == [
+        "update_timers_started",
+        "update_current",
+    ]
     with store.connection(directory / store.DB_NAME) as conn:
         assert update.update_health(conn).message == "current"
     fake.calls.clear()
@@ -906,7 +910,7 @@ def test_timer_retry_not_hidden_by_later_entries(
         store.log(conn, later, details={"tag": "v3"})
     assert update.update(directory, app=fake.app, runner=fake, now=clock())[1]
     assert ["systemctl", "--user", "start", *update.TIMERS] in fake.calls
-    assert entries(directory)[-1].action == "update_timers_started"
+    assert "update_timers_started" in [e.action for e in entries(directory)]
 
 
 def test_timers_only_failure_says_release_installed(
@@ -1026,9 +1030,9 @@ def test_timer_retry_keeps_an_install_failure_visible(
     with pytest.raises(admin.AdminError):
         update.update(directory, app=fake.app, runner=fake, now=clock())
     assert ["systemctl", "--user", "start", *update.TIMERS] in fake.calls
-    assert entries(directory)[-1].action == "update_failed"
+    assert [e.action for e in entries(directory)] == ["update_failed", "update_timers_started"]
     with store.connection(directory / store.DB_NAME) as conn:
-        assert update.update_health(conn).level == "warn"
+        assert update.update_health(conn).message == "failed health"
 
 
 @pytest.mark.parametrize(
@@ -1068,3 +1072,67 @@ def test_daily_says_update_running(setup: tuple[Path, FakeRunner], clock: FakeCl
             filelock.unlock(lock.fileno())
     with pytest.raises(admin.AdminError, match="manual recovery"):
         admin.daily(directory, days=7, keep=14, now=clock())
+
+
+def test_failed_timer_retry_never_blocks_an_update(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    directory, fake = setup
+    with store.connection(directory / store.DB_NAME) as conn:
+        store.log(conn, "update_failed", details={"step": "start timers", "installed": "v1"})
+    start = ["systemctl", "--user", "start", *update.TIMERS]
+    attempts = 0
+
+    def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        nonlocal attempts
+        result = fake(args, cwd=cwd)
+        if args == start and attempts == 0:
+            attempts += 1
+            return subprocess.CompletedProcess(args, 1, "", "")
+        return result
+
+    message, ok = update.update(
+        directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock()
+    )
+    assert ok and "v2" in message
+    assert ["git", "fetch", "--tags", "origin"] in fake.calls
+    assert entries(directory)[-1].action == "update_applied"
+
+
+def test_failed_rollback_keeps_health_timer_running(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    directory, fake = setup
+    fake.health_fails = True
+
+    def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        if args == ["git", "checkout", "--detach", "old"]:
+            return subprocess.CompletedProcess(args, 1, "", "")
+        return fake(args, cwd=cwd)
+
+    assert not update.update(
+        directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock()
+    )[1]
+    assert (directory / store.UPDATE_MARKER).exists()
+    starts = [c for c in fake.calls if c[:3] == ["systemctl", "--user", "start"]]
+    assert starts == [["systemctl", "--user", "start", update.HEALTH_TIMER]]
+
+
+def test_service_stop_failure_names_its_step(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    directory, fake = setup
+    fake.fail = "desman-registry-daily.service"
+    message, ok = update.update(
+        directory, app=fake.app, runner=fake, sleep=clock.sleep, now=clock()
+    )
+    assert not ok and "stop service" in message
+    assert entries(directory)[-1].details["step"] == "stop service"
+
+
+def test_candidate_schema_refuses_attribute_rebinding() -> None:
+    source = (
+        "import sys\nMIGRATIONS: tuple[str, ...] = ('a',)\n"
+        "sys.modules[__name__].MIGRATIONS = ('a', 'b')\n"
+    )
+    assert update._candidate_schema(source) is None

@@ -2307,6 +2307,7 @@ MESSAGES.update(
         "restart": "redémarrage",
         "health": "vérification de santé",
         "start timers": "démarrage des minuteurs",
+        "stop service": "arrêt du service",
         "Release {tag} was refused: it has no valid registry root signature.": "La version {tag} a été refusée : elle n’a pas de signature racine valide du registre.",
         "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.": "Registre mis à jour vers {tag}, mais ses minuteurs de maintenance n’ont pas démarré ; la prochaine mise à jour réessaiera.",
         "A registry update is running.": "Une mise à jour du registre est en cours.",

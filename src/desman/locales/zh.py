@@ -2127,6 +2127,7 @@ MESSAGES.update(
         "restart": "重启",
         "health": "健康检查",
         "start timers": "启动计时器",
+        "stop service": "停止服务",
         "Release {tag} was refused: it has no valid registry root signature.": "版本 {tag} 已被拒绝：它没有有效的注册中心根签名。",
         "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.": "注册中心已更新到 {tag}，但其维护计时器未能启动；下次更新运行时会重试。",
         "A registry update is running.": "注册中心正在更新。",

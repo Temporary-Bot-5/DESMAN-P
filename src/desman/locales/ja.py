@@ -2156,6 +2156,7 @@ MESSAGES.update(
         "restart": "再起動",
         "health": "正常性確認",
         "start timers": "タイマー開始",
+        "stop service": "サービス停止",
         "Release {tag} was refused: it has no valid registry root signature.": "リリース {tag} は拒否されました: レジストリのルート署名が有効ではありません。",
         "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.": "レジストリを {tag} に更新しましたが、保守タイマーが起動しませんでした。次回の更新で再試行します。",
         "A registry update is running.": "レジストリの更新を実行中です。",

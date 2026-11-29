@@ -27,7 +27,9 @@ from desman.i18n import t
 from desman.net import sign
 from desman.registry import admin, store
 
-TIMERS = ["desman-registry-daily.timer", "desman-registry-health.timer"]
+DAILY_TIMER = "desman-registry-daily.timer"
+HEALTH_TIMER = "desman-registry-health.timer"
+TIMERS = [DAILY_TIMER, HEALTH_TIMER]
 # Journal entries that leave an Update warning in health until a later run clears them.
 WARNINGS = ("update_waiting", "update_failed", "update_refused")
 
@@ -99,7 +101,7 @@ def _verify_release(git: Callable[..., str], tag: str, commit: str) -> None:
         if not re.fullmatch(r"[0-9a-f]{128}", signature):
             raise ValueError("expected a hexadecimal signature")
         sign.load_root(sign.ROOT_PUB).verify(bytes.fromhex(signature), release_message(tag, commit))
-    except (InvalidSignature, RuntimeError, ValueError) as e:
+    except (InvalidSignature, OSError, RuntimeError, ValueError) as e:
         raise RuntimeError(t("The release tag has no valid registry root signature.")) from e
 
 
@@ -138,6 +140,12 @@ def _candidate_schema(source: str) -> int | None:
         or isinstance(node, ast.alias)
         and (node.asname or node.name.split(".")[0]) in {"MIGRATIONS", "*"}
         or _binds(node) == "MIGRATIONS"
+        or isinstance(node, ast.Attribute)
+        and (
+            node.attr == "modules"
+            or node.attr == "MIGRATIONS"
+            and not isinstance(node.ctx, ast.Load)
+        )
         or isinstance(node, ast.Name)
         and node.id in {"globals", "vars", "setattr", "exec", "eval", "__import__"}
         for node in ast.walk(tree)
@@ -283,18 +291,17 @@ def _update(
     def git(*args: str) -> str:
         return _command(runner, app, ["git", *args])
 
-    pending = None if check else _timers_pending(directory)
-    if pending is not None:
-        # An earlier run left maintenance stopped: retry before anything else, without
-        # touching the registry service. A later refusal or wait must not hide this, nor may
-        # "current" clear it. Only a timers-only failure is cleared here; any other failure
-        # keeps its warning until a later update run journals its own outcome.
+    # Timers rule: an earlier run that left the maintenance timers stopped is retried on every
+    # real run until a start succeeds (journaled once as update_timers_started, which health
+    # and the warning logic skip). A failed retry never blocks the update itself and keeps
+    # "current" from clearing the warning.
+    timers_down = False
+    if not check and _timers_pending(directory):
         try:
             _command(runner, app, ["systemctl", "--user", "start", *TIMERS])
-        except (OSError, subprocess.SubprocessError, RuntimeError):
-            return t("Registry update failed at {step}.", step=step_message("start timers")), False
-        if pending.get("step") == "start timers":
             _log(directory, "update_timers_started", {})
+        except (OSError, subprocess.SubprocessError, RuntimeError):
+            timers_down = True
 
     git("fetch", "--tags", "origin")
     tags = git(
@@ -316,6 +323,8 @@ def _update(
                 "Release {tag} is older than the installed version or on another branch: refused.",
                 tag=tag,
             ), False
+        if timers_down:
+            return t("Registry update failed at {step}.", step=step_message("start timers")), False
         if not check:
             row = _latest(directory)
             if row is not None and row[0] in WARNINGS:
@@ -399,10 +408,11 @@ def _update(
     marker.write_text("allow-schema" if allow_schema else "no-schema", encoding="ascii")
     try:
         _command(runner, app, ["systemctl", "--user", "stop", *TIMERS])
-        step = "backup"
+        step = "stop service"
         _command(
             runner, app, ["systemctl", "--user", "stop", service, "desman-registry-daily.service"]
         )
+        step = "backup"
         backup = _backup(directory, now)
         step = "checkout"
         changed = True  # checkout may partially succeed before reporting failure
@@ -468,8 +478,10 @@ def _update(
                 rolled_back = False
     finally:
         try:
-            if not marker.exists():
-                _command(runner, app, ["systemctl", "--user", "start", *TIMERS])
+            # Health keeps running so monitoring sees a pending recovery; the daily writer
+            # stays paused while the marker exists.
+            timers = [HEALTH_TIMER] if marker.exists() else TIMERS
+            _command(runner, app, ["systemctl", "--user", "start", *timers])
         except (OSError, subprocess.SubprocessError, RuntimeError) as e:
             rollback_errors.append({"step": "start timers", "reason": str(e)[:500]})
             if failure is None:
@@ -506,8 +518,8 @@ def _update(
     return t("Registry updated to {tag}.", tag=tag), True
 
 
-def _timers_pending(directory: Path) -> dict[str, Any] | None:
-    """The newest failure that left the timers stopped, if no later run started them."""
+def _timers_pending(directory: Path) -> bool:
+    """Whether the newest run that touched the timers left them stopped."""
     conn = sqlite3.connect((directory / store.DB_NAME).resolve().as_uri() + "?mode=ro", uri=True)
     try:
         rows = conn.execute(
@@ -517,9 +529,8 @@ def _timers_pending(directory: Path) -> dict[str, Any] | None:
         for action, raw in rows:
             if action in ("update_refused", "update_waiting", "update_current"):
                 continue  # these runs never stop or start the timers
-            details = _details(raw)
-            return details if action == "update_failed" and _timers_failed(details) else None
-        return None
+            return action == "update_failed" and _timers_failed(_details(raw))
+        return False
     finally:
         conn.close()
 
@@ -547,7 +558,7 @@ def _latest(directory: Path) -> tuple[str, object] | None:
     try:
         row = conn.execute(
             "SELECT action, details_json FROM registry_log WHERE action GLOB 'update_*' "
-            "ORDER BY seq DESC LIMIT 1"
+            "AND action != 'update_timers_started' ORDER BY seq DESC LIMIT 1"
         ).fetchone()
         return None if row is None else (str(row[0]), row[1])
     finally:
@@ -569,6 +580,7 @@ def waiting_message(tag: str, *, unknown: bool) -> str:
 def step_message(step: str) -> str:
     return {
         "stop timers": t("stop timers"),
+        "stop service": t("stop service"),
         "backup": t("backup"),
         "checkout": t("checkout"),
         "pip": t("install packages"),
@@ -600,7 +612,7 @@ def health_message(code: str) -> str:
 def update_health(conn: sqlite3.Connection) -> admin.HealthCheck:
     row = conn.execute(
         "SELECT action, details_json FROM registry_log WHERE action GLOB 'update_*' "
-        "ORDER BY seq DESC LIMIT 1"
+        "AND action != 'update_timers_started' ORDER BY seq DESC LIMIT 1"
     ).fetchone()
     if row is None or row[0] not in WARNINGS:
         return admin.HealthCheck("update", "ok", "current")

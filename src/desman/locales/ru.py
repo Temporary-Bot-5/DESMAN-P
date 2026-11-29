@@ -2578,6 +2578,7 @@ MESSAGES.update(
         "restart": "перезапуск",
         "health": "проверка состояния",
         "start timers": "запуск таймеров",
+        "stop service": "остановка службы",
         "Release {tag} was refused: it has no valid registry root signature.": "Релиз {tag} отклонён: у него нет действительной корневой подписи реестра.",
         "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.": "Реестр обновлён до {tag}, но его таймеры обслуживания не запустились; следующий запуск обновления попробует снова.",
         "A registry update is running.": "Идёт обновление реестра.",
