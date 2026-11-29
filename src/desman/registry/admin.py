@@ -595,6 +595,8 @@ def daily(
     directory: Path, *, days: int, keep: int, now: datetime, root_key: Path | None = None
 ) -> Daily:
     """Signing failure must not prevent the independent backup."""
+    if (directory / store.UPDATE_MARKER).exists():
+        raise AdminError(t("A previous registry update needs manual recovery."))
     if not 1 <= keep <= 365:
         raise ValueError("keep must be between 1 and 365")
     signed = None

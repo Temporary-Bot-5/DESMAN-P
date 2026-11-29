@@ -355,7 +355,6 @@ def _update(
     rollback_errors: list[dict[str, str]] = []
     backup: Path | None = None
     changed = False
-    timers_started = False
     service = "desman-registry.service"
     health_command = [str(app / ".venv/bin/desman-registry"), "--dir", str(directory), "health"]
     marker.write_text("allow-schema" if allow_schema else "no-schema", encoding="ascii")
@@ -377,9 +376,6 @@ def _update(
         _wait_health(app, runner, sleep, health_command)
         if not allow_schema and _changed_schema(directory / store.DB_NAME, current):
             raise RuntimeError("database schema changed without consent")
-        step = "start timers"
-        _command(runner, app, ["systemctl", "--user", "start", *TIMERS])
-        timers_started = True
         marker.unlink()
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, sqlite3.Error) as e:
         failure = e
@@ -423,24 +419,19 @@ def _update(
         if rolled_back:
             try:
                 _wait_health(app, runner, sleep, health_command, rollback=True)
+                marker.unlink()
             except (OSError, subprocess.SubprocessError, RuntimeError) as e:
                 rollback_errors.append({"step": "health", "reason": str(e)[:500]})
                 rolled_back = False
     finally:
         try:
-            if not timers_started:
+            if not marker.exists():
                 _command(runner, app, ["systemctl", "--user", "start", *TIMERS])
         except (OSError, subprocess.SubprocessError, RuntimeError) as e:
             rollback_errors.append({"step": "start timers", "reason": str(e)[:500]})
             if failure is None:
                 failure = e
                 step = "start timers"
-    if failure is not None and rolled_back:
-        try:
-            marker.unlink()
-        except (OSError, subprocess.SubprocessError, RuntimeError) as e:
-            rollback_errors.append({"step": "update marker", "reason": str(e)[:500]})
-            rolled_back = False
     if failure is not None:
         _log(
             directory,

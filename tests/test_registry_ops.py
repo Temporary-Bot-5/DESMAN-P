@@ -84,6 +84,13 @@ def test_daily_no_root_still_backs_up(ready: Path) -> None:
     assert len(admin.backup_files(ready / "backups")) == 1
 
 
+def test_daily_pauses_during_update_recovery(ready: Path, clock: FakeClock) -> None:
+    (ready / store.UPDATE_MARKER).touch()
+    with pytest.raises(admin.AdminError, match="manual recovery"):
+        admin.daily(ready, days=7, keep=1, now=clock())
+    assert not (ready / "backups").exists()
+
+
 def test_health_fresh_and_http(ready: Path, clock: FakeClock) -> None:
     admin.daily(ready, days=7, keep=14, now=clock())
     with httpx.Client(

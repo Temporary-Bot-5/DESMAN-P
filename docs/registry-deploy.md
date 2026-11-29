@@ -355,7 +355,8 @@ the owner gave schema consent. Without consent, the service requires an exact sc
 match before listening. While the marker exists, the service answers only health checks.
 The updater clears the marker after a healthy installation
 or a verified rollback. An update failure triggers restoration of the previous code
-and, if the database version changed, the backup. Timers are started again even on failure. Inspect
+and, if the database version changed, the backup. Maintenance resumes after a healthy
+installation or verified rollback. Inspect
 `desman-registry log` and `journalctl --user -u desman-registry-update` for the outcome;
 an Update warning remains after failure until a later update succeeds or confirms the checkout is current. The update runs
 in its own oneshot service, so restarting the registry does not kill the updater. A file

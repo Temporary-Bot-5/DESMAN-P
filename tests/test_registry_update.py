@@ -377,7 +377,7 @@ def test_apply_failures_restart_timers(
     runner.fail = step
     assert not execute(directory, runner, clock)[1]
     assert runner.calls[-1] == ["systemctl", "--user", "start", *update.TIMERS]
-    assert entries(directory)[-1].details["rolled_back"]
+    assert entries(directory)[-1].details["rolled_back"] is (step != "start")
 
 
 def test_check_does_not_apply_or_journal(setup: tuple[Path, FakeRunner], clock: FakeClock) -> None:
@@ -557,7 +557,7 @@ def test_rollback_failure_is_journaled(setup: tuple[Path, FakeRunner], clock: Fa
     )[1]
     assert entries(directory)[-1].details["rolled_back"] is False
     assert (directory / store.UPDATE_MARKER).read_text(encoding="ascii") == "no-schema"
-    assert fake.calls[-1] == ["systemctl", "--user", "start", *update.TIMERS]
+    assert ["systemctl", "--user", "start", *update.TIMERS] not in fake.calls
 
 
 def test_preupdate_backup_rotation(setup: tuple[Path, FakeRunner], clock: FakeClock) -> None:
@@ -689,7 +689,6 @@ def test_failed_rollback_install_still_restarts_service(
     assert fake.calls[rollback - 1] == ["systemctl", "--user", "stop", "desman-registry.service"]
     assert fake.calls[rollback + 2 :] == [
         ["systemctl", "--user", "restart", "desman-registry.service"],
-        ["systemctl", "--user", "start", *update.TIMERS],
     ]
     assert entries(directory)[-1].details["rolled_back"] is False
 
@@ -854,4 +853,4 @@ def test_restore_failure_detail_is_journaled(
     assert details["rollback_errors"] == [
         {"step": "restore database", "reason": "restore test failure"}
     ]
-    assert fake.calls[-2] == ["systemctl", "--user", "restart", "desman-registry.service"]
+    assert fake.calls[-1] == ["systemctl", "--user", "restart", "desman-registry.service"]
