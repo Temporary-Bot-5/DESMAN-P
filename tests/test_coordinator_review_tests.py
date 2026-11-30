@@ -2512,8 +2512,8 @@ def test_review_runs_input_script_with_subprocess(
     note = last_review_tests(store, sub.id)
     assert note is not None and note["executor_setup_error"] is None
     assert note["script_import_error"].startswith("calc.py:"), note["tail"]
-    [failure] = [row for row in store.audit_log(task_id) if row["action"] == "review_failed"]
-    reason = json.loads(failure["details_json"])["cause"]
+    [failure] = [row for row in store.audit_log(task_id) if row["action"] == "review_interrupted"]
+    reason = json.loads(failure["details_json"])["reason"]
     assert "when loaded (calc.py:" in reason and "Run it with subprocess" in reason
     clock.sleep(60)
     assert coord.tick(task_id, [])
