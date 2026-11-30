@@ -1099,6 +1099,16 @@ class Coordinator:
             reason = result.hang
         elif result.report_missing and result.hang:
             reason = result.hang  # the produced code crashed the interpreter
+        elif verified and (
+            result.executor_setup_error
+            or result.failing
+            or (result.failed and not result.script_import_error)
+        ):
+            reason = (
+                result.executor_setup_error
+                or ", ".join(result.failing)
+                or f"pytest exited {result.exit_code}"
+            )
         elif result.script_import_error:
             return Failure(
                 kind=FailureKind.TRANSIENT,
@@ -1106,12 +1116,6 @@ class Coordinator:
                     "your tests imported a script that reads its command line or input "
                     f"when loaded ({result.script_import_error}). Run it with subprocess."
                 ),
-            )
-        elif verified and (result.failed or result.executor_setup_error):
-            reason = (
-                result.executor_setup_error
-                or ", ".join(result.failing)
-                or f"pytest exited {result.exit_code}"
             )
         else:
             if result.report_missing:
@@ -1150,10 +1154,19 @@ class Coordinator:
             if result.disk_low
             else result.reason_not_run or "review sandbox unavailable"
         )
+        # Older pauses may carry the kind only in the review_tests note written immediately before.
         [previous, first_pause] = self.store.conn.execute(
             """WITH outages AS (
-                   SELECT pause.seq, pause.ts FROM audit_log AS pause
-                   WHERE pause.subtask_id = ? AND pause.action = 'review_failed'
+                   SELECT pause.seq, pause.ts, COALESCE(
+                       json_extract(pause.details_json, '$.disk_low'),
+                       (SELECT json_extract(note.details_json, '$.disk_low')
+                        FROM audit_log AS note
+                        WHERE note.seq = pause.seq - 1 AND note.subtask_id = pause.subtask_id
+                          AND note.action = 'review_tests'),
+                       :disk_low
+                   ) AS disk_low
+                   FROM audit_log AS pause
+                   WHERE pause.subtask_id = :subtask_id AND pause.action = 'review_failed'
                      AND pause.to_status = 'paused'
                      AND json_extract(pause.details_json, '$.failure') = 'outage'
                      AND pause.seq > COALESCE(
@@ -1166,11 +1179,16 @@ class Coordinator:
                                          json_extract(details_json, '$.sandbox_unavailable'), 0
                                      )))), 0)
                )
-               SELECT COUNT(*), (SELECT ts FROM outages ORDER BY seq LIMIT 1) FROM outages""",
-            (subtask.id,),
+               SELECT COUNT(*), (
+                   SELECT ts FROM outages WHERE seq > COALESCE(
+                       (SELECT MAX(seq) FROM outages WHERE disk_low != :disk_low), 0
+                   ) ORDER BY seq LIMIT 1
+               ) FROM outages""",
+            {"subtask_id": subtask.id, "disk_low": int(result.disk_low)},
         ).fetchone()
         if previous >= 10:
-            elapsed = self.store.clock() - db.parse_iso(first_pause)
+            now = self.store.clock()
+            elapsed = now - (db.parse_iso(first_pause) if first_pause is not None else now)
             minutes = max(1, int(elapsed.total_seconds() // 60))
             prefix = (
                 "disk space has been too low"
@@ -1294,6 +1312,15 @@ class Coordinator:
                     reason=review.reason,
                     paused_until=review.paused_until,
                     action="review_failed",
+                    details=(
+                        {
+                            "disk_low": bool(
+                                (skipped and skipped.disk_low) or (note and note.get("disk_low"))
+                            )
+                        }
+                        if review.kind is FailureKind.OUTAGE
+                        else None
+                    ),
                     review=token,
                     review_tests=note,
                 )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import errno
 import importlib.metadata
 import json
@@ -12,6 +13,7 @@ from collections.abc import Callable
 from datetime import timedelta
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -46,7 +48,15 @@ from desman.core.workspace import PathEscapeError, Workspace, workspace_root_for
 from desman.llm.cache import Cached
 from desman.llm.fake import FakeLLM
 from desman.llm.structured import StructuredOutputError
-from desman.runs import Models, _review_test_context, _run_review_tests, coordinator
+from desman.runs import (
+    Models,
+    _blame_stack,
+    _read_review_report,
+    _review_runner,
+    _review_test_context,
+    _run_review_tests,
+    coordinator,
+)
 from helpers import make_config
 from test_sandbox import confined
 
@@ -166,6 +176,17 @@ def unread(work: Work) -> Success:
             ),
             "when loaded (calc.py: SystemExit: 2). Run it with subprocess",
             True,
+        ),
+        (
+            ReviewTestRun(
+                ran=True,
+                exit_code=1,
+                failed=2,
+                failing=["test_answer"],
+                script_import_error="calc.py: IndexError: list index out of range",
+            ),
+            "test_answer",
+            False,
         ),
         (ReviewTestRun(ran=True, exit_code=5), "pytest verified nothing: 0 passed", True),
         (
@@ -2433,14 +2454,14 @@ def test_recorded_interpreter_crash(
 
 
 @confined
-@pytest.mark.parametrize("during_import", [True, False])
+@pytest.mark.parametrize("scenario", ["import", "late", "after_failure"])
 def test_whole_review_watchdog_in_real_sandbox(
-    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, during_import: bool
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str
 ) -> None:
     monkeypatch.setattr("desman.runs.REVIEW_TEST_TIMEOUT", 14)
     task_id = submitted(store)
     workspace = Workspace(tmp_path, task_id)
-    if during_import:
+    if scenario == "import":
         workspace.write("calc.py", "while True: pass\n")
         module = "import calc\ndef test_answer(): pass\n"
         hang = "import of calc.py hung in calc.py:1"
@@ -2453,6 +2474,13 @@ def test_whole_review_watchdog_in_real_sandbox(
             "def test_third(): calculate()\n"
         )
         hang = "test test_third hung in calc.py:2"
+        if scenario == "after_failure":
+            module = (
+                "from calc import calculate\n"
+                "def test_a(): assert False\n"
+                "def test_b(): calculate()\n"
+            )
+            hang = "test test_b hung in calc.py:2"
     coord = Coordinator(
         store,
         unread,
@@ -2520,3 +2548,154 @@ def test_review_runs_input_script_with_subprocess(
     assert store.get_subtask(sub.id).status is SubtaskStatus.DONE
     note = last_review_tests(store, sub.id)
     assert note is not None and note["passed"] == 1 and not note["report_unverified"]
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "expected"), [(0, 55), (12, 43), (-8, 40), (55, 40), (200, 40), (54.9, 1)]
+)
+def test_review_watchdog_delay(
+    monkeypatch: pytest.MonkeyPatch, elapsed: float, expected: float
+) -> None:
+    monkeypatch.setattr("desman.runs.REVIEW_TEST_TIMEOUT", 60)
+    source = _review_runner(100).split("\nargs =", 1)[0]
+    delays = []
+    handlers = []
+
+    def fake_import(name: str, *_: object) -> object:
+        return {
+            "os": SimpleNamespace(dup=lambda fd: fd + 10),
+            "sys": SimpleNamespace(),
+            "time": SimpleNamespace(time=lambda: 100 + elapsed),
+            "traceback": SimpleNamespace(),
+            "faulthandler": SimpleNamespace(
+                enable=lambda **kwargs: handlers.append(kwargs),
+                dump_traceback_later=lambda delay, **kwargs: delays.append((delay, kwargs)),
+            ),
+        }[name]
+
+    exec(source, {"__builtins__": {"__import__": fake_import, "max": max}})
+    assert delays == [(expected, {"file": 12, "exit": False})]
+    assert handlers == [{"file": 12}]
+
+
+@pytest.mark.parametrize(
+    ("function", "reason"),
+    [
+        ("<module>", "import of calc.py hung in calc.py:2"),
+        ("calculate", "collection of the tests hung in calc.py:2"),
+    ],
+)
+def test_collection_hang_blame(tmp_path: Path, function: str, reason: str) -> None:
+    reviewer = ".desman-review-test/test_review.py"
+    dump = (
+        "Thread 0x0001 (most recent call first):\n"
+        f'  File "/workspace/calc.py", line 2 in {function}\n'
+        f'  File "/workspace/{reviewer}", line 1 in <module>\n'
+    )
+    assert _blame_stack(dump, tmp_path, {"calc.py"}, reviewer, "hung") == reason
+
+
+@pytest.mark.parametrize(
+    ("source", "trace", "error"),
+    [
+        (
+            "n = int(input(",
+            'E     File "/workspace/calc.py", line 1',
+            "SyntaxError: '(' was never closed",
+        ),
+        ("missing(sys.argv)", "calc.py:1: in <module>", "NameError: name 'missing' is not defined"),
+        (
+            "from library import parse_args\nparse_args()",
+            "calc.py:2: in <module>\n/usr/lib/python3.12/site-packages/library.py:5: in parse_args",
+            "ZeroDivisionError: division by zero",
+        ),
+    ],
+)
+def test_script_like_collection_errors_belong_to_executor(
+    tmp_path: Path, source: str, trace: str, error: str
+) -> None:
+    from xml.sax.saxutils import escape
+
+    workspace = Workspace(tmp_path, "review-copy")
+    workspace.write("calc.py", source)
+    workspace.write(
+        "report.xml",
+        '<testsuites><testsuite><testcase name="test_review"><error message="collection failure">'
+        + escape(f"{trace}\nE   {error}")
+        + "</error></testcase></testsuite></testsuites>",
+    )
+    report = _read_review_report(
+        workspace,
+        "report.xml",
+        {"calc.py"},
+        {"calc"},
+        "test_review.py",
+        ast.parse("import calc"),
+        "1 error in 0.01s",
+        2,
+        timed_out=False,
+    )
+    assert report is not None and report.verified
+    assert report.executor_setup_error == error
+    assert report.script_import_error is None
+
+
+@confined
+@pytest.mark.parametrize("mixed", [False, True])
+def test_review_imports_argv_script_in_test_body(store: Store, tmp_path: Path, mixed: bool) -> None:
+    task_id = submitted(store)
+    Workspace(tmp_path, task_id).write("calc.py", "import sys\nprint(sys.argv[1])\n")
+    module = "def test_import(): import calc\n"
+    if mixed:
+        module += "def test_assertion(): assert False\n"
+    coord = Coordinator(
+        store,
+        unread,
+        lambda *_: Review(verdict=Verdict.ACCEPT, tests=module),
+        workspaces=tmp_path,
+        access=executor_access([Permission.SHELL]),
+        review_tests=partial(_run_review_tests, Sandbox()),
+    )
+    assert coord.tick(task_id, [])
+    [sub] = store.list_subtasks(task_id)
+    note = last_review_tests(store, sub.id)
+    assert note is not None and not note["report_unverified"]
+    assert note["script_import_error"].startswith("calc.py: IndexError"), note["tail"]
+    assert sub.attempts.quality == int(mixed)
+    assert sub.attempts.transient == int(not mixed)
+    if mixed:
+        assert note["failing"] == ["test_review::test_assertion"]
+    else:
+        assert note["failing"] == []
+        assert "Run it with subprocess" in note["could_not_run"]
+
+
+def test_mixed_review_outages_use_current_kind_duration(store: Store, clock: FakeClock) -> None:
+    task_id = submitted(store)
+    sandbox_outage = "backend went away"
+    coord = Coordinator(
+        store,
+        unread,
+        lambda *_: Review(verdict=Verdict.ACCEPT, tests=MODULE),
+        access=executor_access([Permission.SHELL]),
+        review_tests=ReviewTestRunner(
+            lambda *_: ReviewTestRun(ran=True, disk_low=True, stopped="disk space too low"),
+            lambda: sandbox_outage or None,
+        ),
+        sleep=clock.sleep,
+    )
+    for _ in range(9):
+        assert coord.tick(task_id, [])
+        clock.advance(5 * 60)
+    sandbox_outage = ""
+    assert coord.tick(task_id, [])
+    clock.advance(2 * 60)
+    assert coord.tick(task_id, [])
+    failures = [
+        json.loads(row["details_json"])
+        for row in store.audit_log(task_id)
+        if row["action"] == "review_failed"
+    ]
+    assert [f["failure"] for f in failures] == ["outage"] * 10 + ["permanent"]
+    assert [f["disk_low"] for f in failures[:-1]] == [False] * 9 + [True]
+    assert failures[-1]["cause"] == "disk space has been too low for 2 minutes: disk space too low"

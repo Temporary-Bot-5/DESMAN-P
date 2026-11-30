@@ -38,16 +38,19 @@ permissions. The reviewer has no tools.
      A timeout is attributed to the executor when the innermost workspace frame in the
      faulthandler dump is in a copied executor file and a reviewer frame links it to the tests.
      A runner arms one watchdog before importing pytest, including for collection and late
-     tests. It uses a wall-clock deadline set at launch (60 s minus a 5 s margin), with
-     the remaining delay clamped to 1–55 s. Backend startup counts against that deadline.
+     tests, and disables pytest's faulthandler plugin so an earlier failure cannot cancel
+     the watchdog. The runner subtracts elapsed time since host launch from the watchdog
+     budget (60 s minus a 5 s margin). If the elapsed time falls outside the budget, it
+     subtracts a 15 s startup allowance instead. The delay is at least 1 s.
      An executor import that hangs can therefore go back to the executor. A run the produced
-     code kills (a segfault or abort: pytest's faulthandler prints the stack, no report is
+     code kills (a segfault or abort: the runner's faulthandler prints the stack, no report is
      written) goes back the same way.
    - C. Ambiguous results (reviewer collection or setup errors, zero tests, missing reports,
      other timeouts, stopped runs and full workspaces) → back to the reviewer, who fixes its
      test or names the executor's defect. If a script reads its command line or input when
-     imported and raises an error, the reviewer is asked to run it with subprocess.
-     The note keeps the reason.
+     imported and fails with an input-related exception, the reviewer is asked to run it with
+     subprocess, including when a test imports the script in its body. The note keeps the
+     reason. Genuine failures in the same run still go back to the executor.
    - D. Tests that cannot run (permissions, sandbox unavailable, missing package, copy over
      quota) → the model's verdict stands with the reason recorded. Required runs (`runs_code`)
      go to the person. A missing import counts as a package only when its top-level name is
@@ -56,8 +59,8 @@ permissions. The reviewer has no tools.
      skip the model call while free space remains below the recorded threshold. An unavailable
      sandbox also pauses required reviews. After ten consecutive outage pauses, a continuing
      outage goes to the person with a disk-space or sandbox reason and the elapsed whole minutes
-     since the first counted pause (at least one). A non-outage test note or any verdict resets
-     the count for that execution attempt.
+     since the current run of pauses of that kind began (at least one). A non-outage test note
+     or any verdict resets the count for that execution attempt.
 
 ## Consequences
 

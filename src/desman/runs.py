@@ -768,13 +768,12 @@ def _personalize() -> bool:
 _REVIEW_COPY_PREFIX = "review-"
 _REVIEW_REPORT_LIMIT = 1024 * 1024
 _REVIEW_DUMP_MARGIN = 5
+_REVIEW_STARTUP_ALLOWANCE = 15
 _REVIEW_RUNNER = "run_review.py"
-_REVIEW_SCRIPT_INPUT = re.compile(
-    rb"\b(?:sys\.(?:argv|stdin)\b|(?:input|parse_args|getopt)\s*\(|getopt\.)"
-)
+_REVIEW_SCRIPT_INPUT = re.compile(rb"\b(?:sys\.(?:argv|stdin)\b|input\s*\()")
 
 
-def _review_runner(deadline: float) -> str:
+def _review_runner(launch: float) -> str:
     return f"""\
 import os
 import sys
@@ -784,15 +783,19 @@ import traceback
 try:
     import faulthandler
     stderr_fd = os.dup(2)
-    remaining = max(1, min({REVIEW_TEST_TIMEOUT - _REVIEW_DUMP_MARGIN}, {deadline!r} - time.time()))
+    faulthandler.enable(file=stderr_fd)
+    budget = {REVIEW_TEST_TIMEOUT - _REVIEW_DUMP_MARGIN}
+    elapsed = time.time() - {launch!r}
+    remaining = max(1, budget - (elapsed if 0 <= elapsed < budget else {_REVIEW_STARTUP_ALLOWANCE}))
     faulthandler.dump_traceback_later(remaining, file=stderr_fd, exit=False)
 except (ImportError, AttributeError, OSError, RuntimeError):
     pass
 
-args = sys.argv[1:]
+args = ["-p", "no:faulthandler", *sys.argv[1:]]
+sys.argv = [sys.argv[0]]
 if sys.platform == "wasi":
     sys.path.append("/site")
-    args += ["--capture=sys", "-p", "no:faulthandler", "-p", "no:logging"]
+    args += ["--capture=sys", "-p", "no:logging"]
 else:
     # bwrap and Docker mount pytest here. Isolated Python ignores PYTHONPATH.
     sys.path.insert(0, "/opt/desman/python")
@@ -944,13 +947,24 @@ def _blame_stack(
         reviewer_frames = [name for file, _, name in frames if file == reviewer_file]
         if not reviewer_frames:
             continue
-        path, line, _ = frames[0]
+        path, line, function = frames[0]
         test = next((name for name in reviewer_frames if name.startswith("test")), None)
         where = f"{path}:{line}"
         if not test and "<module>" in reviewer_frames:
-            return f"import of {path} {what} in {where}"
+            if function == "<module>":
+                return f"import of {path} {what} in {where}"
+            return f"collection of the tests {what} in {where}"
         return f"test {test} {what} in {where}" if test else f"test {what} in {where}"
     return None
+
+
+def _review_script_input_error(line: bytes, error_text: str) -> bool:
+    exception = error_text.partition(":")[0]
+    if exception in {"EOFError", "SystemExit"}:
+        return True
+    if exception == "OSError":
+        return "reading from stdin while output is captured" in error_text
+    return exception in {"IndexError", "ValueError"} and bool(_REVIEW_SCRIPT_INPUT.search(line))
 
 
 def _missing_review_import(error_text: str, local_names: set[str]) -> tuple[str | None, str]:
@@ -1112,44 +1126,43 @@ def _read_review_report(
         setup_error = error is not None and error.get("message", "").startswith(
             "failed on setup with "
         )
-        error_text = None
-        if error is not None:
-            error_text = next(
-                (
-                    line.removeprefix("E").strip()
-                    for line in reversed((error.text or "").splitlines())
-                    if line.startswith("E ") and line[1:].strip()
-                ),
-                error.get("message", "pytest error outside the test call"),
-            )[:500]
-            if collection_setup_error is None:
-                collection_setup_error = error_text
-        if failure is not None and len(failing) < 20:
-            failing.append((f"{group}::{name}" if group else name)[:250])
         if teardown_error:
             all_issues_need_packages = False
+        diagnostic = error if error is not None else issue
+        if diagnostic is None:
+            continue
+        error_text = next(
+            (
+                line.removeprefix("E").strip()
+                for line in reversed((diagnostic.text or "").splitlines())
+                if line.startswith("E ") and line[1:].strip()
+            ),
+            diagnostic.get("message", "pytest error outside the test call"),
+        )[:500]
+        if error is not None and collection_setup_error is None:
+            collection_setup_error = error_text
         if issue is None:
             continue
         missing = None
-        if error is not None and error_text is not None and (collection_error or setup_error):
-            frame = _review_trace_frame(error.text or "")
-            if frame is not None:
+        if collection_error or setup_error or failure is not None:
+            frame = _review_trace_frame(issue.text or "")
+            if frame is not None and frame[0] in copied_files:
                 path, lineno = frame
-                if path in copied_files:
-                    with suppress(OSError, PathEscapeError):
-                        lines = workspace.read(path).splitlines()
-                        if 1 <= lineno <= len(lines):
-                            if (
-                                error_text.partition(":")[0] in {"EOFError", "SystemExit"}
-                                or "reading from stdin while output is captured" in error_text
-                                or _REVIEW_SCRIPT_INPUT.search(lines[lineno - 1])
-                            ):
-                                if script_import_error is None:
-                                    script_import_error = f"{path}: {error_text}"[:500]
-                            else:
-                                missing, feedback = _missing_review_import(error_text, local_names)
-                                if missing is None and executor_setup_error is None:
-                                    executor_setup_error = feedback
+                with suppress(OSError, PathEscapeError):
+                    lines = workspace.read(path).splitlines()
+                    if 1 <= lineno <= len(lines):
+                        if _review_script_input_error(lines[lineno - 1], error_text):
+                            if script_import_error is None:
+                                script_import_error = f"{path}: {error_text}"[:500]
+                            # Keep the pytest count for verification and omit the executor failure.
+                            all_issues_need_packages = False
+                            continue
+                        if collection_error or setup_error:
+                            missing, feedback = _missing_review_import(error_text, local_names)
+                            if missing is None and executor_setup_error is None:
+                                executor_setup_error = feedback
+        if failure is not None and len(failing) < 20:
+            failing.append((f"{group}::{name}" if group else name)[:250])
         if missing is None:
             all_issues_need_packages = False
         else:
@@ -1292,7 +1305,7 @@ def _run_review_tests(
             copy.write(file, module)
             copy.write(ini, config)
             cover(REVIEW_TEST_TIMEOUT)
-            runner_source = _review_runner(time.time() + REVIEW_TEST_TIMEOUT - _REVIEW_DUMP_MARGIN)
+            runner_source = _review_runner(time.time())
             copy.write(runner, runner_source)
             review_limits = replace(
                 limits,
