@@ -2668,6 +2668,38 @@ def test_review_watchdog_repeats() -> None:
 
 
 @pytest.mark.parametrize(
+    ("scenario", "reason"),
+    [
+        ("fixture", "test hung in calc.py:2"),
+        ("frameless", "test test_answer hung in calc.py:2"),
+        ("reviewer_line", None),
+        ("executor_line", None),
+        ("deep", "test hung in calc.py:2 (deep recursion)"),
+        ("deep_changes", None),
+    ],
+)
+def test_hang_stack_persistence(tmp_path: Path, scenario: str, reason: str | None) -> None:
+    reviewer = ".desman-review-test/test_review.py"
+    dump = (
+        "Timeout (0:00:05)!\nThread 0x0001 (most recent call first):\n"
+        '  File "/workspace/calc.py", line 2 in calculate\n'
+    )
+    if scenario in {"deep", "deep_changes"}:
+        dump += "  ...\n"
+    else:
+        function = "fixture" if scenario == "fixture" else "test_answer"
+        dump += f'  File "/workspace/{reviewer}", line 10 in {function}\n'
+    if scenario == "frameless":
+        dump += "\nThread 0x0002 (most recent call first):\n  <no Python frame>\n"
+    alternate = dump
+    if scenario == "reviewer_line":
+        alternate = dump.replace("line 10 in", "line 11 in")
+    elif scenario in {"executor_line", "deep_changes"}:
+        alternate = dump.replace("line 2 in", "line 3 in")
+    assert _review_hang(dump * 3 + alternate, tmp_path, {"calc.py"}, reviewer) == reason
+
+
+@pytest.mark.parametrize(
     ("function", "reason"),
     [
         ("<module>", "import of calc.py hung in calc.py:2"),
@@ -2873,7 +2905,21 @@ def test_legacy_disk_pause_breaks_sandbox_outage_duration(store: Store, clock: F
 
 
 @pytest.mark.parametrize(
-    "kind", ["spawn", "mixed", "executor_spawn", "fixture", "runpy", "frozen_runpy", "unverified"]
+    "kind",
+    [
+        "spawn",
+        "enosys",
+        "not_implemented",
+        "eacces",
+        "enoexec",
+        "enoent",
+        "mixed",
+        "executor_spawn",
+        "fixture",
+        "runpy",
+        "frozen_runpy",
+        "unverified",
+    ],
 )
 def test_review_report_environment_errors(
     store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
@@ -2881,6 +2927,18 @@ def test_review_report_environment_errors(
     task_id = submitted(store)
     Workspace(tmp_path, task_id).write("calc.py", "import sys\ndef main(): return sys.argv[1]\n")
     sandbox = Sandbox()
+    monkeypatch.setattr(
+        sandbox,
+        "_backend",
+        "wasi" if kind in {"spawn", "mixed", "executor_spawn", "unverified"} else "bwrap",
+    )
+    spawn_error = {
+        "enosys": "OSError: [Errno 38] Function not implemented",
+        "not_implemented": "NotImplementedError: subprocess unavailable",
+        "eacces": "PermissionError: [Errno 13] Permission denied",
+        "enoexec": "OSError: [Errno 8] Exec format error",
+        "enoent": "FileNotFoundError: [Errno 2] No such file or directory",
+    }.get(kind, "OSError: [Errno 58] wasi does not support processes.")
     module = "def test_answer(): pass"
     if kind in {"runpy", "frozen_runpy"}:
         Workspace(tmp_path, task_id).write("calc.py", "import sys\nint(sys.argv[2])\n")
@@ -2917,12 +2975,12 @@ def test_review_report_environment_errors(
             summary = "1 failed"
         else:
             issue = (
-                '<failure message="OSError: [Errno 58] Not supported">'
+                f'<failure message="{spawn_error}">'
                 f"{command[-1]}:2: in test_answer\n"
                 + ("calc.py:2: in main\n" if kind == "executor_spawn" else "")
                 + "/usr/local/lib/python3.12/subprocess.py:548: in run\n"
                 "/usr/local/lib/python3.12/subprocess.py:820: in __init__\n"
-                "E   OSError: [Errno 58] Not supported</failure>"
+                f"E   {spawn_error}</failure>"
             )
             summary = "1 failed"
         cases = f'<testcase classname="test_review" name="test_answer">{issue}</testcase>'
@@ -2949,7 +3007,8 @@ def test_review_report_environment_errors(
     [sub] = store.list_subtasks(task_id)
     note = last_review_tests(store, sub.id)
     assert note is not None and note["report_unverified"] == (kind == "unverified")
-    executor_failure = kind in {"mixed", "executor_spawn", "fixture", "runpy", "frozen_runpy"}
+    spawn_outage = kind in {"spawn", "enosys", "not_implemented", "unverified"}
+    executor_failure = not spawn_outage
     assert sub.attempts.quality == int(executor_failure)
     assert sub.attempts.transient == int(not executor_failure)
     expected_failing = {
@@ -2958,11 +3017,14 @@ def test_review_report_environment_errors(
         "runpy": ["test_review::test_answer"],
         "frozen_runpy": ["test_review::test_answer"],
     }
-    assert note["failing"] == expected_failing.get(kind, [])
+    default_failing = (
+        ["test_review::test_answer"] if kind in {"eacces", "enoexec", "enoent"} else []
+    )
+    assert note["failing"] == expected_failing.get(kind, default_failing)
     assert note["script_import_error"] is None
-    if kind in {"spawn", "unverified"}:
-        assert note["review_cannot_spawn"] == "OSError: [Errno 58] Not supported"
-        if kind == "spawn":
+    assert note["review_cannot_spawn"] == (spawn_error if spawn_outage or kind == "mixed" else None)
+    if spawn_outage:
+        if kind != "unverified":
             assert "Use runpy" in note["could_not_run"]
         else:
             assert (
@@ -2971,5 +3033,3 @@ def test_review_report_environment_errors(
             )
     elif kind == "fixture":
         assert note["executor_setup_error"] == "IndexError: list index out of range"
-    elif kind == "executor_spawn":
-        assert note["review_cannot_spawn"] is None

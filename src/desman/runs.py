@@ -899,15 +899,18 @@ _COMMON_PYPI_IMPORTS = frozenset(
 )
 
 
+_REVIEW_STACK_LINE = r"  (?:File [^\n]*|<no Python frame>|\.\.\.)"
 _REVIEW_DUMP = re.compile(
     r"(?m)^Timeout \(\d+:\d{2}:\d{2}(?:\.\d+)?\)![ \t]*(?:\n|$)"
-    r"(?:\n*(?:Current thread|Thread) [^\n]*(?:\n|$)(?:  File [^\n]*(?:\n|$))*)*"
+    rf"(?:\n*(?:Current thread|Thread) [^\n]*(?:\n|$)(?:{_REVIEW_STACK_LINE}(?:\n|$))*)*"
 )
 
 
 def _review_dump_complete(dump: str) -> bool:
     # An interrupted dump can end at its header, thread heading or a partial frame.
-    return bool(re.search(r'(?m)^  File ".+", line \d+ in .+\n\Z', dump))
+    return bool(
+        re.search(r'(?m)^  (?:File ".+", line \d+ in .+|<no Python frame>|\.\.\.)\n\Z', dump)
+    )
 
 
 def _review_hang(stderr: str, root: Path, copied_files: set[str], reviewer_file: str) -> str | None:
@@ -919,7 +922,7 @@ def _review_hang(stderr: str, root: Path, copied_files: set[str], reviewer_file:
         return None
     samples = [_blame_stack(dump, root, copied_files, reviewer_file, "hung") for dump in window]
     last = samples[-1]
-    if last and last[0] and all(sample and sample[0] == last[0] for sample in samples):
+    if last and all(sample and sample[0] == last[0] for sample in samples):
         return last[1]
     return None
 
@@ -938,10 +941,10 @@ def _review_crash(
 
 def _blame_stack(
     dump: str, root: Path, copied_files: set[str], reviewer_file: str, what: str
-) -> tuple[str | None, str] | None:
+) -> tuple[tuple[str, ...], str] | None:
     stacks = re.findall(
         r"(?m)^(?:Current thread|Thread) [^\n]+ \(most recent call first\):\n"
-        r"((?:  File [^\n]+\n?)+)",
+        rf"((?:{_REVIEW_STACK_LINE}(?:\n|$))+)",
         dump,
     )
     runner = posixpath.join(posixpath.dirname(reviewer_file), _REVIEW_RUNNER)
@@ -959,17 +962,24 @@ def _blame_stack(
                 frames.append((relative, line, function))
         if not frames or frames[0][0] not in copied_files:
             continue
-        reviewer_frames = [name for file, _, name in frames if file == reviewer_file]
-        if not reviewer_frames:
-            continue
         path, line, function = frames[0]
-        test = next((name for name in reviewer_frames if name.startswith("test")), None)
         where = f"{path}:{line}"
-        if not test and "<module>" in reviewer_frames:
+        reviewer_frames = [frame for frame in frames if frame[0] == reviewer_file]
+        if not reviewer_frames:
+            if what == "hung" and stack.endswith("  ...\n"):
+                return ("<deep>", where), f"test hung in {where} (deep recursion)"
+            continue
+        test = next((frame for frame in reviewer_frames if frame[2].startswith("test")), None)
+        _, reviewer_line, reviewer_function = test or reviewer_frames[-1]
+        key = (reviewer_function, reviewer_line, where)
+        if reviewer_function == "<module>":
             if function == "<module>":
-                return "<module>", f"import of {path} {what} in {where}"
-            return "<module>", f"collection of the tests {what} in {where}"
-        return test, f"test {test} {what} in {where}" if test else f"test {what} in {where}"
+                return key, f"import of {path} {what} in {where}"
+            return key, f"collection of the tests {what} in {where}"
+        return (
+            key,
+            f"test {reviewer_function} {what} in {where}" if test else f"test {what} in {where}",
+        )
     return None
 
 
@@ -1075,14 +1085,32 @@ def _review_spawn_error(
     workspace_frames: list[tuple[str, int, str]],
     reviewer_file: str,
     error: str,
+    backend: str,
 ) -> bool:
-    return bool(
-        error.startswith(("OSError:", "NotImplementedError:", "PermissionError:"))
-        and frames
+    if not (
+        frames
         and re.search(r"(?:^|/)python[0-9]+(?:\.[0-9]+|\.zip)/subprocess\.py$", frames[-1][0])
         and workspace_frames
         and workspace_frames[-1][0] == reviewer_file
-    )
+    ):
+        return False
+    exception, _, message = error.partition(":")
+    if exception == "NotImplementedError":
+        return True
+    if exception not in {"OSError", "PermissionError", "BlockingIOError"}:
+        return False
+    number = re.match(r"\s*\[Errno ([0-9]+)\]", message)
+    if not number:
+        return message.strip().lower() in {"not supported", "operation not supported"}
+    if backend == "wasi":
+        # WASI preview 1 ABI: EAGAIN, ENOSYS, ENOTSUP/EOPNOTSUPP, EPERM.
+        outage_errnos = {6, 52, 58, 63}
+    elif sys.platform == "linux":
+        outage_errnos = {errno.EAGAIN, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM}
+    else:
+        # Docker and WSL use Linux errno values even on macOS and Windows hosts.
+        outage_errnos = {11, 38, 95, 1}
+    return int(number[1]) in outage_errnos
 
 
 def _read_review_report(
@@ -1096,6 +1124,7 @@ def _read_review_report(
     exit_code: int | None,
     *,
     timed_out: bool,
+    backend: str = "bwrap",
 ) -> _ReviewReport | None:
     try:
         data = workspace.read(report, limit=_REVIEW_REPORT_LIMIT + 1)
@@ -1181,7 +1210,7 @@ def _read_review_report(
         frames = _review_trace_frames(issue.text or "")
         workspace_frames = [frame for frame in frames if not frame[0].startswith(("/", "<", ".."))]
         if issue is failure and _review_spawn_error(
-            frames, workspace_frames, reviewer_file, error_text
+            frames, workspace_frames, reviewer_file, error_text, backend
         ):
             if review_cannot_spawn is None:
                 review_cannot_spawn = error_text
@@ -1425,6 +1454,7 @@ def _run_review_tests(
                 outcome.stdout,
                 outcome.exit_code,
                 timed_out=outcome.timed_out,
+                backend=sandbox.backend,
             )
     except SandboxUnavailable as error:
         return ReviewTestRun(

@@ -76,6 +76,10 @@ permissions. The reviewer has no tools.
   stated behaviour, and the next reviewer sees its previous tests and their output.
 - The watchdog samples the stack every five seconds. If the run changes frames after the
   final sample, attribution may still point to work that finished before termination.
+  Parametrized cases can share the same reviewer function and line and executor file and line,
+  so four such samples can be attributed as one hang.
+- An import-time `SystemExit` in a file that reads argv under a `__main__` guard can send the
+  tests back to the reviewer once.
 - The copy is read from the live workspace without a lock: a sibling subtask running at the
   same time may be changing a file being copied (as it already could during the executor's
   own runs).
