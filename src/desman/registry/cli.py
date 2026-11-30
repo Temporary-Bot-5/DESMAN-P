@@ -483,39 +483,32 @@ def _open_registry(path: Path) -> sqlite3.Connection:
     try:
         return store.open_registry(path)
     except db.SchemaVersionError as e:
-        if path.with_name(store.UPDATE_MARKER).exists():
-            raise click.ClickException(
-                t(
-                    "This release changes the registry database, and the update in progress has no consent for that (desman-registry update --allow-schema)."
-                )
-            ) from e
-        raise click.ClickException(
-            t(
-                "The registry database at {path} was created by a newer desman-registry; update desman-registry.",
-                path=str(path),
-            )
-        ) from e
+        raise click.ClickException(admin.schema_error(path)) from e
 
 
 def _read_db(ctx: click.Context) -> sqlite3.Connection:
-    """The database for a command that only reads: during an update, read only and as is.
+    """The database for a command that only reads, opened read only: it never writes.
 
-    Commands that sweep expired leases or tick clusters write: they use _open_db.
+    A database that still needs a migration goes through _open_db (the update lock); during
+    an update or its recovery it is read as it is. Commands that sweep expired leases or
+    tick clusters write: they use _open_db.
     """
     directory = _dir(ctx)
-    try:
-        updating = (directory / store.UPDATE_MARKER).exists() or store.update_running(directory)
-    except OSError:
-        updating = True
-    if not updating:
-        return _open_registry(directory / store.DB_NAME)
     path = directory / store.DB_NAME
+    if not path.is_file():
+        return _open_db(ctx)  # a fresh registry: create it the usual way
     try:
         conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+        conn.row_factory = sqlite3.Row
+        version = int(conn.execute("PRAGMA user_version").fetchone()[0])
     except sqlite3.Error as e:
         raise click.ClickException(str(e)) from e
-    conn.row_factory = sqlite3.Row
-    return conn
+    if version == len(store.MIGRATIONS) or (directory / store.UPDATE_MARKER).exists():
+        return conn
+    conn.close()
+    if version > len(store.MIGRATIONS):
+        raise click.ClickException(admin.schema_error(path))
+    return _open_db(ctx)
 
 
 def _open_db(ctx: click.Context) -> sqlite3.Connection:

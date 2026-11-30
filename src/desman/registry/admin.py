@@ -21,7 +21,7 @@ import shutil
 import sqlite3
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -588,23 +588,32 @@ def backup_files(directory: Path) -> list[Path]:
 
 @contextmanager
 def outside_update(
-    directory: Path, *, sleep: Callable[[float], None] = time.sleep
+    directory: Path, *, sleep: Callable[[float], None] = time.sleep, wait: float = 60.0
 ) -> Iterator[None]:
     """Hold the update lock while an admin command uses the database.
 
     The updater backs the database up before it installs a release and restores that copy on
     rollback: a write made meanwhile would be lost. So no command opens the database while
     an update runs or its marker waits for manual recovery, and no update starts during one.
+    The lock is exclusive (Windows has no shared one): commands take turns, waiting up to
+    `wait` seconds; the updater waits only a moment and tries again on its next run.
     """
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (directory / store.UPDATE_LOCK).open("a+b") as lock:
-        for attempt in range(10):
+        attempts = max(1, int(wait / 0.2))
+        for attempt in range(attempts):
             try:
                 filelock.lock(lock.fileno(), blocking=False)
                 break
             except BlockingIOError:
-                if attempt == 9:
-                    raise AdminError(t("A registry update is running.")) from None
+                if attempt == attempts - 1:
+                    if (directory / store.UPDATE_MARKER).exists():
+                        raise AdminError(t("A registry update is running.")) from None
+                    raise AdminError(
+                        t(
+                            "The registry is busy (an update or another admin command); try again in a moment."
+                        )
+                    ) from None
                 sleep(0.2)
         try:
             if (directory / store.UPDATE_MARKER).exists():
@@ -612,6 +621,23 @@ def outside_update(
             yield
         finally:
             filelock.unlock(lock.fileno())
+
+
+def schema_error(path: Path) -> str:
+    """What to tell the person when store.open_registry refuses the database's schema."""
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    except (sqlite3.Error, OSError, ValueError):
+        version = len(store.MIGRATIONS) + 1  # unreadable: say the plainer thing
+    if version > len(store.MIGRATIONS):
+        return t(
+            "The registry database at {path} was created by a newer desman-registry; update desman-registry.",
+            path=str(path),
+        )
+    return t(
+        "This release changes the registry database, and the update in progress has no consent for that (desman-registry update --allow-schema)."
+    )
 
 
 @dataclass(frozen=True)
@@ -652,6 +678,8 @@ def daily(
                 signed = sign_trust_list(conn, root, days=days, now=now)
             finally:
                 conn.close()
+        except db.SchemaVersionError:
+            error = schema_error(directory / store.DB_NAME)
         except Exception as e:
             error = str(e)
         try:

@@ -448,6 +448,7 @@ MESSAGES: dict[str, Forms] = {
     "Waiting {seconds} s for a provider limit…": "正在等待提供商限额重置，剩余 {seconds} 秒…",
     "Allow a release that changes the registry database schema.": "允许更改注册表数据库结构的版本。",
     "The registry is busy (another update or an admin command); the next run tries again.": "注册表正忙（另一个更新或管理命令）；下次运行时会重试。",
+    "The registry is busy (an update or another admin command); try again in a moment.": "注册表正忙（更新或其他管理命令）；请稍后再试。",
     "This release changes the registry database, and the update in progress has no consent for that (desman-registry update --allow-schema).": "此版本会更改注册表数据库，而正在进行的更新未获得此同意（desman-registry update --allow-schema）。",
     "The registry database at {path} was created by a newer desman-registry; update desman-registry.": "{path} 处的注册表数据库由更新版本的 desman-registry 创建；请更新 desman-registry。",
     "Expected a release tag and a full commit ID.": "需要发布标签和完整的提交 ID。",

@@ -127,7 +127,9 @@ _REFLECTION = frozenset(
     | {"__import__", "__builtins__", "breakpoint"}
 )
 _FRAME_ATTRS = ("f_", "gi_", "cr_", "ag_", "tb_")
-_INTROSPECTION = frozenset({"gc", "inspect", "sys", "ctypes", "builtins", "importlib"})
+_INTROSPECTION = frozenset(
+    {"gc", "inspect", "sys", "ctypes", "builtins", "importlib", "operator", "functools"}
+)
 
 
 def _imported(node: ast.Import | ast.ImportFrom) -> list[str]:
@@ -223,16 +225,21 @@ def _wait_health(
     runner: Runner,
     sleep: Callable[[float], None],
     command: list[str],
+    baseline: frozenset[str] | None = None,
 ) -> None:
-    """Wait until the database and the server answer.
+    """Wait until the database and the server answer, and nothing else fails anew.
 
-    Other checks (an expired assignment, an old backup, little disk space) say nothing about
-    the release and would roll back a good one, so they are not waited for.
+    Checks that failed before the update (an expired assignment, an old backup, little disk
+    space) say nothing about the release and would roll a good one back. `baseline`: the
+    checks that failed then; None (a rollback, or no baseline) waits for the core only.
     """
     command = [*command, "--json"]
     for attempt in range(30):
         result = runner(command, cwd=app)
-        if result.returncode == 0 or _registry_ready(result.stdout):
+        if result.returncode == 0 or (
+            _registry_ready(result.stdout)
+            and (baseline is None or _failing(result.stdout) <= baseline)
+        ):
             return
         if attempt < 29:
             sleep(2)
@@ -251,6 +258,33 @@ def _registry_ready(output: str) -> bool:
     return {c["name"] for c in core if c.get("level") == "ok"} == {"database", "server"} and all(
         c.get("level") == "ok" for c in core
     )
+
+
+def _failing(output: str) -> frozenset[str]:
+    """Names of the checks at level fail in `health --json` (unreadable: none)."""
+    try:
+        value = json.loads(output)
+    except ValueError:
+        return frozenset()
+    checks = value.get("checks") if isinstance(value, dict) else None
+    if not isinstance(checks, list):
+        return frozenset()
+    return frozenset(
+        str(c.get("name"))
+        for c in checks
+        if isinstance(c, dict) and c.get("level") == "fail" and c.get("name") != "update"
+    )
+
+
+def _baseline(app: Path, runner: Runner, command: list[str]) -> frozenset[str] | None:
+    """The checks failing before the update, or None when health could not be read."""
+    try:
+        result = runner([*command, "--json"], cwd=app)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not _registry_ready(result.stdout):
+        return None
+    return _failing(result.stdout)
 
 
 def update(
@@ -453,10 +487,13 @@ def _update(
     changed = False
     service = "desman-registry.service"
     health_command = [str(app / ".venv/bin/desman-registry"), "--dir", str(directory), "health"]
+    baseline: frozenset[str] | None = None
     touched = False  # the service was stopped: a failure must start it again
     interrupted = True  # cleared when the try or its rollback handler ends normally
     try:
         _command(runner, app, ["systemctl", "--user", "stop", *TIMERS])
+        # What fails already (read only) is not held against the release.
+        baseline = _baseline(app, runner, health_command)
         step = "stop service"
         touched = True
         _command(
@@ -475,7 +512,7 @@ def _update(
         step = "restart"
         _command(runner, app, ["systemctl", "--user", "restart", service])
         step = "health"
-        _wait_health(app, runner, sleep, health_command)
+        _wait_health(app, runner, sleep, health_command, baseline)
         if not allow_schema and _changed_schema(directory / store.DB_NAME, current):
             raise RuntimeError("database schema changed without consent")
         marker.unlink()

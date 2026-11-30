@@ -176,20 +176,22 @@ def test_apply_order_and_journal(
     monkeypatch.setattr(admin, "backup", backup)
     assert execute(directory, runner, clock)[1]
     start = runner.calls.index(["systemctl", "--user", "stop", *update.TIMERS])
+    health = [
+        str(runner.app / ".venv/bin/desman-registry"),
+        "--dir",
+        str(directory),
+        "health",
+        "--json",
+    ]
     assert runner.calls[start:] == [
         ["systemctl", "--user", "stop", *update.TIMERS],
+        health,  # the baseline: what fails already is not the release's fault
         ["systemctl", "--user", "stop", "desman-registry.service", "desman-registry-daily.service"],
         ["backup"],
         ["git", "checkout", "--detach", NEW_COMMIT],
         [str(runner.app / ".venv/bin/python"), "-m", "pip", "install", "-e", "."],
         ["systemctl", "--user", "restart", "desman-registry.service"],
-        [
-            str(runner.app / ".venv/bin/desman-registry"),
-            "--dir",
-            str(directory),
-            "health",
-            "--json",
-        ],
+        health,
         ["systemctl", "--user", "start", *update.TIMERS],
     ]
     journal = entries(directory)
@@ -328,6 +330,27 @@ def test_install_ignores_failures_unrelated_to_the_release(
     assert not (directory / store.UPDATE_MARKER).exists()
 
 
+def test_install_rolls_back_a_check_that_fails_anew(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    directory, fake = setup
+
+    def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        if args[-2:] == ["health", "--json"]:
+            fails = ["disk"] + (["assignments"] if fake.checked_out == NEW_COMMIT else [])
+            checks = [{"name": "database", "level": "ok"}, {"name": "server", "level": "ok"}]
+            checks += [{"name": name, "level": "fail"} for name in fails]
+            return subprocess.CompletedProcess(args, 1, json.dumps({"checks": checks}), "")
+        return fake(args, cwd=cwd)
+
+    message, ok = update.update(
+        directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock()
+    )
+    assert not ok, message
+    failed = entries(directory)[-1]
+    assert failed.details["step"] == "health" and failed.details["rolled_back"]
+
+
 def test_failed_timer_restart_does_not_quarantine_restored_registry(
     setup: tuple[Path, FakeRunner], clock: FakeClock
 ) -> None:
@@ -394,7 +417,8 @@ def test_health_failure_rolls_back(
     failed = entries(directory)[-1]
     assert failed.action == "update_failed" and failed.details["rolled_back"]
     assert failed.details["step"] == "health"
-    assert len([c for c in runner.calls if Path(c[0]).name == "desman-registry"]) == 31
+    # one baseline before the update, 30 tries of the candidate, one after the rollback
+    assert len([c for c in runner.calls if Path(c[0]).name == "desman-registry"]) == 32
     assert update._schema(directory / store.DB_NAME) == len(store.MIGRATIONS)
     with store.connection(directory / store.DB_NAME) as conn:
         assert update.update_health(conn).level == "warn"
@@ -851,7 +875,7 @@ def test_health_retries_for_a_minute(setup: tuple[Path, FakeRunner], clock: Fake
     def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
         nonlocal tries
         result = fake(args, cwd=cwd)
-        if Path(args[0]).name == "desman-registry":
+        if Path(args[0]).name == "desman-registry" and fake.checked_out == NEW_COMMIT:
             tries += 1
             return subprocess.CompletedProcess(args, int(tries < 30), "", "")
         return result
@@ -1366,10 +1390,17 @@ def test_admin_commands_wait_outside_an_update(ready: Path, clock: FakeClock) ->
         filelock.lock(lock.fileno(), blocking=False)
         try:
             with (
+                pytest.raises(admin.AdminError, match="busy"),
+                admin.outside_update(ready, sleep=clock.sleep),
+            ):
+                pass
+            (ready / store.UPDATE_MARKER).write_text("no-schema", encoding="ascii")
+            with (
                 pytest.raises(admin.AdminError, match="update is running"),
                 admin.outside_update(ready, sleep=clock.sleep),
             ):
                 pass
+            (ready / store.UPDATE_MARKER).unlink()
         finally:
             filelock.unlock(lock.fileno())
     with admin.outside_update(ready, sleep=clock.sleep):
@@ -1421,5 +1452,9 @@ def test_serve_tells_a_schema_refusal(ready: Path) -> None:
     result = CliRunner().invoke(cli, ["--dir", str(ready), "serve", "--port", "0"])
     assert result.exit_code == 1 and "newer desman-registry" in result.output
     (ready / store.UPDATE_MARKER).write_text("no-schema", encoding="ascii")
+    result = CliRunner().invoke(cli, ["--dir", str(ready), "serve", "--port", "0"])
+    assert result.exit_code == 1 and "newer desman-registry" in result.output
+    with closing(sqlite3.connect(ready / store.DB_NAME)) as conn, conn:
+        conn.execute(f"PRAGMA user_version={len(store.MIGRATIONS) - 1}")
     result = CliRunner().invoke(cli, ["--dir", str(ready), "serve", "--port", "0"])
     assert result.exit_code == 1 and "--allow-schema" in result.output

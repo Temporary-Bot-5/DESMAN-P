@@ -461,6 +461,7 @@ MESSAGES: dict[str, Forms] = {
     "Waiting {seconds} s for a provider limit…": "Oczekiwanie {seconds} s na limit dostawcy…",
     "Allow a release that changes the registry database schema.": "Zezwól na wydanie zmieniające schemat bazy rejestru.",
     "The registry is busy (another update or an admin command); the next run tries again.": "Rejestr jest zajęty (inna aktualizacja lub polecenie administratora); następne uruchomienie spróbuje ponownie.",
+    "The registry is busy (an update or another admin command); try again in a moment.": "Rejestr jest zajęty (aktualizacja lub inne polecenie administratora); spróbuj ponownie za chwilę.",
     "This release changes the registry database, and the update in progress has no consent for that (desman-registry update --allow-schema).": "To wydanie zmienia bazę danych rejestru, a trwająca aktualizacja nie ma na to zgody (desman-registry update --allow-schema).",
     "The registry database at {path} was created by a newer desman-registry; update desman-registry.": "Baza danych rejestru w {path} została utworzona przez nowszy desman-registry; zaktualizuj desman-registry.",
     "Expected a release tag and a full commit ID.": "Oczekiwano tagu wydania i pełnego identyfikatora commita.",

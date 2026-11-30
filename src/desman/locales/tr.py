@@ -448,6 +448,7 @@ MESSAGES: dict[str, Forms] = {
     "Waiting {seconds} s for a provider limit…": "Sağlayıcı sınırı için {seconds} sn bekleniyor…",
     "Allow a release that changes the registry database schema.": "Kayıt sunucusunun veritabanı şemasını değiştiren bir sürüme izin ver.",
     "The registry is busy (another update or an admin command); the next run tries again.": "Kayıt sunucusu meşgul (başka bir güncelleme veya yönetici komutu); bir sonraki çalıştırma yeniden deneyecek.",
+    "The registry is busy (an update or another admin command); try again in a moment.": "Kayıt sunucusu meşgul (bir güncelleme veya başka bir yönetici komutu); biraz sonra yeniden deneyin.",
     "This release changes the registry database, and the update in progress has no consent for that (desman-registry update --allow-schema).": "Bu sürüm kayıt sunucusu veritabanını değiştiriyor ve süren güncellemenin buna onayı yok (desman-registry update --allow-schema).",
     "The registry database at {path} was created by a newer desman-registry; update desman-registry.": "{path} konumundaki kayıt sunucusu veritabanı daha yeni bir desman-registry ile oluşturulmuş; desman-registry'yi güncelleyin.",
     "Expected a release tag and a full commit ID.": "Bir sürüm etiketi ve tam bir commit kimliği bekleniyordu.",

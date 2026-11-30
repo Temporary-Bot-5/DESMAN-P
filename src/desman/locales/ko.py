@@ -448,6 +448,7 @@ MESSAGES: dict[str, Forms] = {
     "Waiting {seconds} s for a provider limit…": "제공업체 제한 해제까지 {seconds}초 대기 중…",
     "Allow a release that changes the registry database schema.": "레지스트리 데이터베이스 구조를 변경하는 릴리스를 허용합니다.",
     "The registry is busy (another update or an admin command); the next run tries again.": "레지스트리가 사용 중입니다(다른 업데이트 또는 관리 명령). 다음 실행에서 다시 시도합니다.",
+    "The registry is busy (an update or another admin command); try again in a moment.": "레지스트리가 사용 중입니다(업데이트 또는 다른 관리 명령). 잠시 후 다시 시도하세요.",
     "This release changes the registry database, and the update in progress has no consent for that (desman-registry update --allow-schema).": "이 릴리스는 레지스트리 데이터베이스를 변경하지만, 진행 중인 업데이트에는 그에 대한 동의가 없습니다(desman-registry update --allow-schema).",
     "The registry database at {path} was created by a newer desman-registry; update desman-registry.": "{path}의 레지스트리 데이터베이스는 더 새로운 desman-registry로 만들어졌습니다. desman-registry를 업데이트하세요.",
     "Expected a release tag and a full commit ID.": "릴리스 태그와 전체 커밋 ID가 필요합니다.",
