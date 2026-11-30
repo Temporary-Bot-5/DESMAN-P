@@ -770,8 +770,9 @@ _REVIEW_REPORT_LIMIT = 1024 * 1024
 _REVIEW_DUMP_PERIOD = 5
 _REVIEW_RUNNER = "run_review.py"
 _REVIEW_SCRIPT_INPUT = re.compile(rb"\b(?:sys\.(?:argv|stdin)\b|input\s*\()")
-_REVIEW_ARGV_INPUT = re.compile(rb"\b(?:sys\.argv\b|parse_args\s*\(|getopt\b)")
-_REVIEW_STDIN_INPUT = re.compile(rb"\b(?:sys\.stdin\b|input\s*\()")
+_REVIEW_SCRIPT_SOURCE = re.compile(
+    rb"\b(?:sys\.(?:argv|stdin)\b|(?:input|parse_args)\s*\(|getopt\b)"
+)
 
 
 def _review_runner() -> str:
@@ -822,7 +823,7 @@ def _review_trace_frames(trace: str) -> list[tuple[str, int, str]]:
     frames = re.findall(
         r'(?m)^(?:(?:E +| +)File "([^"\n]+)", line ([0-9]{1,9})(?:, in ([^\n]+))?'
         # A frame is a .py path, never pytest's `E   ...` message (e.g. "bad time 10:30").
-        r"|([^\sE][^\n]*?\.py|E[^\s][^\n]*?\.py):([0-9]{1,9})"
+        r"|(<frozen runpy>|[^\sE][^\n]*?\.py|E[^\s][^\n]*?\.py):([0-9]{1,9})"
         r"(?:: (?:in ([^\n]+)|[A-Za-z_][\w.]*))?)$",
         trace,
     )
@@ -830,8 +831,7 @@ def _review_trace_frames(trace: str) -> list[tuple[str, int, str]]:
     for syntax_path, syntax_line, syntax_function, path, line, function in frames:
         # The ini's `pythonpath = ..` makes paths like /workspace/.desman-review-X/../calc.py.
         relative = posixpath.normpath(syntax_path or path).removeprefix(f"{MOUNT_POINT}/")
-        if not relative.startswith(("/", "<", "..")):
-            result.append((relative, int(syntax_line or line), syntax_function or function))
+        result.append((relative, int(syntax_line or line), syntax_function or function))
     return result
 
 
@@ -912,12 +912,16 @@ def _review_dump_complete(dump: str) -> bool:
 
 def _review_hang(stderr: str, root: Path, copied_files: set[str], reviewer_file: str) -> str | None:
     dumps = _REVIEW_DUMP.findall(stderr)
-    if not dumps:
+    if dumps and not _review_dump_complete(dumps[-1]):
+        dumps.pop()
+    window = dumps[-4:]
+    if len(window) < 4 or not all(map(_review_dump_complete, window)):
         return None
-    dump = dumps[-1]
-    if len(dumps) > 1 and not _review_dump_complete(dump):
-        dump = dumps[-2]
-    return _blame_stack(dump, root, copied_files, reviewer_file, "hung")
+    samples = [_blame_stack(dump, root, copied_files, reviewer_file, "hung") for dump in window]
+    last = samples[-1]
+    if last and last[0] and all(sample and sample[0] == last[0] for sample in samples):
+        return last[1]
+    return None
 
 
 def _review_crash(
@@ -928,12 +932,13 @@ def _review_crash(
     dumps = re.split(r"(?m)^Fatal Python error: [^\n]*$", output)
     if len(dumps) == 1:
         return None
-    return _blame_stack(dumps[-1], root, copied_files, reviewer_file, "crashed")
+    blame = _blame_stack(dumps[-1], root, copied_files, reviewer_file, "crashed")
+    return blame[1] if blame else None
 
 
 def _blame_stack(
     dump: str, root: Path, copied_files: set[str], reviewer_file: str, what: str
-) -> str | None:
+) -> tuple[str | None, str] | None:
     stacks = re.findall(
         r"(?m)^(?:Current thread|Thread) [^\n]+ \(most recent call first\):\n"
         r"((?:  File [^\n]+\n?)+)",
@@ -962,20 +967,20 @@ def _blame_stack(
         where = f"{path}:{line}"
         if not test and "<module>" in reviewer_frames:
             if function == "<module>":
-                return f"import of {path} {what} in {where}"
-            return f"collection of the tests {what} in {where}"
-        return f"test {test} {what} in {where}" if test else f"test {what} in {where}"
+                return "<module>", f"import of {path} {what} in {where}"
+            return "<module>", f"collection of the tests {what} in {where}"
+        return test, f"test {test} {what} in {where}" if test else f"test {what} in {where}"
     return None
 
 
-def _review_script_input_error(line: bytes, error_text: str) -> bool:
+def _review_script_input_error(
+    source: bytes, line: bytes, error_text: str, *, same_file_import: bool
+) -> bool:
     exception = error_text.partition(":")[0]
-    if exception == "SystemExit":
-        return bool(_REVIEW_ARGV_INPUT.search(line))
-    if exception == "EOFError" or (
+    if exception in {"SystemExit", "EOFError"} or (
         exception == "OSError" and "reading from stdin while output is captured" in error_text
     ):
-        return bool(_REVIEW_STDIN_INPUT.search(line))
+        return same_file_import and bool(_REVIEW_SCRIPT_SOURCE.search(source))
     return exception in {"IndexError", "ValueError"} and bool(_REVIEW_SCRIPT_INPUT.search(line))
 
 
@@ -1065,13 +1070,18 @@ def _review_issue_text(issue: ET.Element) -> str:
     )[:500]
 
 
-def _review_spawn_error(trace: str, error: str) -> bool:
-    if not error.startswith(("OSError:", "NotImplementedError:", "PermissionError:")):
-        return False
-    # Short pytest traces retain stdlib frames. Check the innermost frame, including zip paths.
-    frames = re.findall(r"(?m)^(\S[^\n]*?\.py):[0-9]+(?::[^\n]*)?$", trace)
+def _review_spawn_error(
+    frames: list[tuple[str, int, str]],
+    workspace_frames: list[tuple[str, int, str]],
+    reviewer_file: str,
+    error: str,
+) -> bool:
     return bool(
-        frames and re.search(r"(?:^|/)python[0-9]+(?:\.[0-9]+|\.zip)/subprocess\.py$", frames[-1])
+        error.startswith(("OSError:", "NotImplementedError:", "PermissionError:"))
+        and frames
+        and re.search(r"(?:^|/)python[0-9]+(?:\.[0-9]+|\.zip)/subprocess\.py$", frames[-1][0])
+        and workspace_frames
+        and workspace_frames[-1][0] == reviewer_file
     )
 
 
@@ -1168,35 +1178,54 @@ def _read_review_report(
         if issue is None:
             continue
         error_text = _review_issue_text(issue)
-        if issue is failure and _review_spawn_error(issue.text or "", error_text):
+        frames = _review_trace_frames(issue.text or "")
+        workspace_frames = [frame for frame in frames if not frame[0].startswith(("/", "<", ".."))]
+        if issue is failure and _review_spawn_error(
+            frames, workspace_frames, reviewer_file, error_text
+        ):
             if review_cannot_spawn is None:
                 review_cannot_spawn = error_text
             all_issues_need_packages = False
             continue
         missing = None
-        if collection_error or setup_error or failure is not None:
-            frames = _review_trace_frames(issue.text or "")
+        if (
+            (collection_error or setup_error or failure is not None)
+            and workspace_frames
+            and workspace_frames[-1][0] in copied_files
+        ):
             # The innermost workspace frame owns the error even if a package raised it.
-            if frames and frames[-1][0] in copied_files:
-                path, lineno, _ = frames[-1]
-                importing = collection_error or any(
-                    file in copied_files and function == "<module>" for file, _, function in frames
-                )
-                with suppress(OSError, PathEscapeError):
-                    lines = workspace.read(path).splitlines()
-                    if 1 <= lineno <= len(lines):
-                        if (importing or setup_error) and _review_script_input_error(
-                            lines[lineno - 1], error_text
-                        ):
-                            if importing and script_import_error is None:
-                                script_import_error = f"{path}: {error_text}"[:500]
-                            # Keep the pytest count for verification and omit the executor failure.
-                            all_issues_need_packages = False
-                            continue
-                        if collection_error or setup_error:
-                            missing, feedback = _missing_review_import(error_text, local_names)
-                            if missing is None and executor_setup_error is None:
-                                executor_setup_error = feedback
+            path, lineno, function = workspace_frames[-1]
+            same_file_import = (collection_error and not function) or any(
+                file == path and name == "<module>" for file, _, name in workspace_frames
+            )
+            importing = collection_error or any(
+                file in copied_files and function == "<module>"
+                for file, _, function in workspace_frames
+            )
+            ran_as_script = any(
+                file == "<frozen runpy>" or posixpath.basename(file) == "runpy.py"
+                for file, _, _ in frames
+            )
+            with suppress(OSError, PathEscapeError):
+                source = workspace.read(path)
+                lines = source.splitlines()
+                if 1 <= lineno <= len(lines):
+                    if (
+                        importing
+                        and not ran_as_script
+                        and _review_script_input_error(
+                            source, lines[lineno - 1], error_text, same_file_import=same_file_import
+                        )
+                    ):
+                        if script_import_error is None:
+                            script_import_error = f"{path}: {error_text}"[:500]
+                        # Keep the pytest count for verification and omit the executor failure.
+                        all_issues_need_packages = False
+                        continue
+                    if collection_error or setup_error:
+                        missing, feedback = _missing_review_import(error_text, local_names)
+                        if missing is None and executor_setup_error is None:
+                            executor_setup_error = feedback
         if failure is not None and len(failing) < 20:
             failing.append((f"{group}::{name}" if group else name)[:250])
         if missing is None:
@@ -1438,14 +1467,18 @@ def _run_review_tests(
             skipped_files=skipped,
             skipped_names=skipped_names,
         )
-    stderr = _REVIEW_DUMP.sub("", outcome.stderr)
+    stderr = re.sub(
+        r'\A(?:(?:  File "|Thread |Current thread )[^\n]*(?:\n|$))+',
+        "",
+        _REVIEW_DUMP.sub("", outcome.stderr),
+    )
     tail = "\n".join(
         part for part in (outcome.stdout, stderr, outcome.stopped, outcome.workspace_full) if part
     )[-4_000:]
     if outcome.timed_out:
         for dump in reversed(_REVIEW_DUMP.findall(outcome.stderr)):
             if _review_dump_complete(dump):
-                dump = dump.rstrip()[:3_999]
+                dump = dump.rstrip()[:2_000]
                 tail = "\n".join(filter(None, (tail, dump)))[-4_000:]
                 break
     return ReviewTestRun(

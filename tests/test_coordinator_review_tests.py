@@ -39,7 +39,7 @@ from desman.core.effects import evidence, has_written_python_files, last_review_
 from desman.core.models import Kind, Origin, Subtask, SubtaskSpec, TaskSpec, Tools
 from desman.core.policy import Permission, executor_access
 from desman.core.report import task_report
-from desman.core.retry import RetryPolicy
+from desman.core.retry import FailureKind, RetryPolicy
 from desman.core.sandbox import Limits, Outcome, Sandbox, SandboxUnavailable
 from desman.core.states import Actor, SubtaskStatus, TaskStatus
 from desman.core.store import Store
@@ -50,8 +50,8 @@ from desman.llm.fake import FakeLLM
 from desman.llm.structured import StructuredOutputError
 from desman.runs import (
     Models,
-    _blame_stack,
     _read_review_report,
+    _review_hang,
     _review_runner,
     _review_test_context,
     _run_review_tests,
@@ -2354,14 +2354,41 @@ def test_recorded_pytest_teardown_error(
         assert "RuntimeError: teardown broke" in note["could_not_run"]
 
 
-def test_script_input_failure_with_teardown_error(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("source", "trace", "error"),
+    [
+        (
+            "import argparse\nargparse.ArgumentParser().parse_args()",
+            "calc.py:2: in &lt;module&gt;",
+            "SystemExit: 2",
+        ),
+        (
+            "import sys\nif len(sys.argv) != 2:\n    print('usage')\n    sys.exit(2)",
+            "calc.py:4: in &lt;module&gt;",
+            "SystemExit: 2",
+        ),
+        (
+            "import sys\ndef main():\n    if len(sys.argv) != 2:\n        sys.exit(2)\nmain()",
+            "calc.py:5: in &lt;module&gt;\ncalc.py:4: in main",
+            "SystemExit: 2",
+        ),
+        (
+            "def main():\n    if not input():\n        raise EOFError()\nmain()",
+            "calc.py:4: in &lt;module&gt;\ncalc.py:3: in main",
+            "EOFError",
+        ),
+    ],
+)
+def test_script_input_failure_with_teardown_error(
+    tmp_path: Path, source: str, trace: str, error: str
+) -> None:
     workspace = Workspace(tmp_path, "review-copy")
-    workspace.write("calc.py", "import argparse\nargparse.ArgumentParser().parse_args()\n")
+    workspace.write("calc.py", source)
     workspace.write(
         "report.xml",
         '<testsuites><testsuite><testcase classname="test_review" name="test_answer">'
-        '<failure message="SystemExit: 2">calc.py:2: in &lt;module&gt;\n'
-        'E   SystemExit: 2</failure><error message="failed on teardown with RuntimeError">'
+        f'<failure message="{error}">{trace}\n'
+        f'E   {error}</failure><error message="failed on teardown with RuntimeError">'
         "E   RuntimeError: teardown broke</error></testcase></testsuite></testsuites>",
     )
     report = _read_review_report(
@@ -2376,20 +2403,28 @@ def test_script_input_failure_with_teardown_error(tmp_path: Path) -> None:
         timed_out=False,
     )
     assert report is not None and report.verified
-    assert report.script_import_error == "calc.py: SystemExit: 2"
+    assert report.script_import_error == f"calc.py: {error}"
     assert report.failing == []
     assert report.collection_setup_error == "RuntimeError: teardown broke"
 
 
 @pytest.mark.parametrize(
-    ("executor_hangs", "timed_out", "cutoff"),
-    [(True, True, False), (True, True, True), (False, True, False), (False, False, False)],
+    ("scenario", "timed_out", "cutoff"),
+    [
+        ("executor", True, False),
+        ("executor", True, True),
+        ("reviewer", True, False),
+        ("reviewer", False, False),
+        ("alternating", True, False),
+        ("too_few", True, False),
+        ("long_dump", True, False),
+    ],
 )
 def test_recorded_pytest_hang(
     store: Store,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    executor_hangs: bool,
+    scenario: str,
     timed_out: bool,
     cutoff: bool,
 ) -> None:
@@ -2398,7 +2433,7 @@ def test_recorded_pytest_hang(
     workspace.write("calc.py", "def calculate():\n    while True:\n        pass\n")
     module = (
         "from calc import calculate\ndef test_answer():\n    calculate()\n"
-        if executor_hangs
+        if scenario != "reviewer"
         else "def test_answer():\n    while True:\n        pass\n"
     )
     sandbox = Sandbox()
@@ -2413,7 +2448,7 @@ def test_recorded_pytest_hang(
         assert "faulthandler_timeout" not in config
         # Captured faulthandler excerpts with paths and thread IDs normalized.
         reviewer = f"/workspace/{command[-1]}"
-        header = "Timeout (0:00:00.080000)!\nThread 0x00007f0000000000 (most recent call first):\n"
+        header = "Timeout (0:00:05)!\nThread 0x00007f0000000000 (most recent call first):\n"
         pytest_frame = (
             '  File "/usr/lib/python3/dist-packages/_pytest/python.py", '
             "line 167 in pytest_pyfunc_call\n"
@@ -2425,8 +2460,15 @@ def test_recorded_pytest_hang(
             + pytest_frame
         )
         reviewer_dump = header + f'  File "{reviewer}", line 4 in test_answer\n' + pytest_frame
-        latest_dump = executor_dump if executor_hangs else reviewer_dump
-        stderr = executor_dump + diagnostic + "\n" + latest_dump
+        latest_dump = reviewer_dump if scenario == "reviewer" else executor_dump
+        dumps = latest_dump * (3 if scenario == "too_few" else 4)
+        if scenario == "alternating":
+            alternate = latest_dump.replace("test_answer", "test_other")
+            dumps = (alternate + latest_dump) * 2
+        if scenario == "long_dump":
+            latest_dump += pytest_frame * 30
+            dumps = latest_dump * 4
+        stderr = '  File "/workspace/orphan.py", line 3 in old_test\n' + diagnostic + "\n" + dumps
         if cutoff:
             stderr += header + '  File "/workspace/calc.py", line 3 in'
         return Outcome(
@@ -2452,9 +2494,9 @@ def test_recorded_pytest_hang(
     assert note is not None and note["timed_out"] == timed_out
     expected_tail = f"{summary}\n{diagnostic}\n"
     if timed_out:
-        expected_tail += f"\n{latest_dump.rstrip()}"
+        expected_tail += "\n" + latest_dump.rstrip()[:2_000]
     assert note["tail"] == expected_tail
-    if executor_hangs:
+    if scenario in {"executor", "long_dump"}:
         assert sub.attempts.quality == 1
         assert re.fullmatch(r"test test_answer hung in calc\.py:[23]", note["hang"])
     else:
@@ -2510,7 +2552,7 @@ def test_recorded_interpreter_crash(
 def test_whole_review_watchdog_in_real_sandbox(
     store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str
 ) -> None:
-    monkeypatch.setattr("desman.runs.REVIEW_TEST_TIMEOUT", 14)
+    monkeypatch.setattr("desman.runs.REVIEW_TEST_TIMEOUT", 32)
     task_id = submitted(store)
     workspace = Workspace(tmp_path, task_id)
     if scenario == "import":
@@ -2556,6 +2598,8 @@ def test_whole_review_watchdog_in_real_sandbox(
     "script",
     [
         "import sys\nprint(int(sys.argv[1]))\n",
+        "import sys\nif len(sys.argv) != 2:\n    print('usage')\n    sys.exit(2)\n"
+        "print(int(sys.argv[1]))\n",
         "import argparse\np = argparse.ArgumentParser()\np.add_argument('n', type=int)\n"
         "print(p.parse_args().n)\n",
         "print(int(input()))\n",
@@ -2637,7 +2681,9 @@ def test_collection_hang_blame(tmp_path: Path, function: str, reason: str) -> No
         f'  File "/workspace/calc.py", line 2 in {function}\n'
         f'  File "/workspace/{reviewer}", line 1 in <module>\n'
     )
-    assert _blame_stack(dump, tmp_path, {"calc.py"}, reviewer, "hung") == reason
+    assert (
+        _review_hang(("Timeout (0:00:05)!\n" + dump) * 4, tmp_path, {"calc.py"}, reviewer) == reason
+    )
 
 
 @pytest.mark.parametrize(
@@ -2790,7 +2836,45 @@ def test_mixed_review_outages_use_current_kind_duration(
     )
 
 
-@pytest.mark.parametrize("kind", ["spawn", "mixed", "fixture"])
+def test_legacy_disk_pause_breaks_sandbox_outage_duration(store: Store, clock: FakeClock) -> None:
+    task_id = submitted(store)
+    [sub] = store.list_subtasks(task_id)
+    for index in range(10):
+        token = store.reserve_review(sub.id, "reviewer", seconds=60)
+        assert token is not None
+        store.record_failure(
+            sub.id,
+            SubtaskStatus.REVIEW,
+            Actor.REVIEWER,
+            FailureKind.OUTAGE,
+            reason="disk space too low: legacy pause" if index == 8 else "backend went away",
+            paused_until=db.to_iso(store.clock() + timedelta(seconds=60)),
+            action="review_failed",
+            review=token,
+        )
+        clock.advance(60)
+        store.resume_due(task_id=task_id)
+
+    coord = Coordinator(
+        store,
+        unread,
+        lambda *_: pytest.fail("the reviewer should not run during a sandbox outage"),
+        access=executor_access([Permission.SHELL]),
+        review_tests=ReviewTestRunner(
+            lambda *_: pytest.fail("tests should not run during a sandbox outage"),
+            lambda: "backend went away",
+        ),
+    )
+    assert coord.tick(task_id, [])
+    last_failure = [row for row in store.audit_log(task_id) if row["action"] == "review_failed"][-1]
+    assert json.loads(last_failure["details_json"])["cause"] == (
+        "the sandbox has been unavailable for 1 minute: backend went away"
+    )
+
+
+@pytest.mark.parametrize(
+    "kind", ["spawn", "mixed", "executor_spawn", "fixture", "runpy", "frozen_runpy", "unverified"]
+)
 def test_review_report_environment_errors(
     store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
@@ -2798,6 +2882,13 @@ def test_review_report_environment_errors(
     Workspace(tmp_path, task_id).write("calc.py", "import sys\ndef main(): return sys.argv[1]\n")
     sandbox = Sandbox()
     module = "def test_answer(): pass"
+    if kind in {"runpy", "frozen_runpy"}:
+        Workspace(tmp_path, task_id).write("calc.py", "import sys\nint(sys.argv[2])\n")
+        module = (
+            "import runpy, sys\ndef test_answer(monkeypatch):\n"
+            "    monkeypatch.setattr(sys, 'argv', ['calc.py', '1'])\n"
+            "    runpy.run_path('calc.py', run_name='__main__')\n"
+        )
     if kind == "mixed":
         module += "\ndef test_assertion(): assert False"
     elif kind == "fixture":
@@ -2814,11 +2905,22 @@ def test_review_report_environment_errors(
                 "E   IndexError: list index out of range</error>"
             )
             summary = "1 error"
+        elif kind in {"runpy", "frozen_runpy"}:
+            runpy_path = "&lt;frozen runpy&gt;" if kind == "frozen_runpy" else "/usr/lib/runpy.py"
+            issue = (
+                '<failure message="IndexError">'
+                f"{command[-1]}:4: in test_answer\n"
+                f"{runpy_path}:291: in run_path\n"
+                "calc.py:2: in &lt;module&gt;\n"
+                "E   IndexError: list index out of range</failure>"
+            )
+            summary = "1 failed"
         else:
             issue = (
                 '<failure message="OSError: [Errno 58] Not supported">'
-                "test_review.py:2: in test_answer\n"
-                "/usr/local/lib/python3.12/subprocess.py:548: in run\n"
+                f"{command[-1]}:2: in test_answer\n"
+                + ("calc.py:2: in main\n" if kind == "executor_spawn" else "")
+                + "/usr/local/lib/python3.12/subprocess.py:548: in run\n"
                 "/usr/local/lib/python3.12/subprocess.py:820: in __init__\n"
                 "E   OSError: [Errno 58] Not supported</failure>"
             )
@@ -2831,7 +2933,7 @@ def test_review_report_environment_errors(
             )
             summary = "2 failed"
         write_report(command, cwd, cases)
-        return Outcome(1, f"{summary} in 0.01s", "")
+        return Outcome(1, "" if kind == "unverified" else f"{summary} in 0.01s", "")
 
     monkeypatch.setattr(sandbox, "unavailable", lambda: None)
     monkeypatch.setattr(sandbox, "run", run)
@@ -2846,14 +2948,28 @@ def test_review_report_environment_errors(
     assert coord.tick(task_id, [])
     [sub] = store.list_subtasks(task_id)
     note = last_review_tests(store, sub.id)
-    assert note is not None and not note["report_unverified"]
-    assert sub.attempts.quality == int(kind == "mixed")
-    assert sub.attempts.transient == int(kind != "mixed")
-    assert note["failing"] == (["test_review::test_assertion"] if kind == "mixed" else [])
-    if kind == "spawn":
+    assert note is not None and note["report_unverified"] == (kind == "unverified")
+    executor_failure = kind in {"mixed", "executor_spawn", "fixture", "runpy", "frozen_runpy"}
+    assert sub.attempts.quality == int(executor_failure)
+    assert sub.attempts.transient == int(not executor_failure)
+    expected_failing = {
+        "mixed": ["test_review::test_assertion"],
+        "executor_spawn": ["test_review::test_answer"],
+        "runpy": ["test_review::test_answer"],
+        "frozen_runpy": ["test_review::test_answer"],
+    }
+    assert note["failing"] == expected_failing.get(kind, [])
+    assert note["script_import_error"] is None
+    if kind in {"spawn", "unverified"}:
         assert note["review_cannot_spawn"] == "OSError: [Errno 58] Not supported"
-        assert "Use runpy" in note["could_not_run"]
+        if kind == "spawn":
+            assert "Use runpy" in note["could_not_run"]
+        else:
+            assert (
+                note["could_not_run"]
+                == "your tests could not run: pytest report could not be verified"
+            )
     elif kind == "fixture":
-        assert note["script_import_error"] is None
-        assert note["executor_setup_error"] is None
-        assert "IndexError" in note["could_not_run"]
+        assert note["executor_setup_error"] == "IndexError: list index out of range"
+    elif kind == "executor_spawn":
+        assert note["review_cannot_spawn"] is None

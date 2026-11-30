@@ -34,13 +34,15 @@ permissions. The reviewer has no tools.
    is the one exception to "generated code runs only through the `run_command` tool"; AGENTS.md says so.
 4. **One decision table.**
    - A. A verified pass → accept.
-   - B. A test failure or an import error in the executor's own file → back to the executor.
-     A timeout is attributed to the executor when the innermost workspace frame in the
-     faulthandler dump is in a copied executor file and a reviewer frame links it to the tests.
+   - B. A test failure or an import or setup error in the executor's own file → back to the executor.
+     A timeout is attributed to the executor after four consecutive complete faulthandler
+     dumps spanning at least 15 seconds show the same reviewer test function or collection
+     frame, with the innermost workspace frame in a copied executor file in every dump.
      The runner starts dumping stacks every five seconds before importing pytest. It
      disables pytest's faulthandler plugin so an earlier failure cannot cancel the watchdog.
-     Attribution uses the last dump before termination, with one fallback if that dump
-     is incomplete. Timeout feedback retains only the last complete dump.
+     If termination cuts off the final dump, the four-dump window ends at the preceding
+     dump. Timeout feedback keeps up to 2,000 characters from the last complete dump
+     alongside pytest output.
      An executor import that hangs can therefore go back to the executor. A run the produced
      code kills (a segfault or abort: the runner's faulthandler prints the stack, no report is
      written) goes back the same way.
@@ -48,10 +50,14 @@ permissions. The reviewer has no tools.
      other timeouts, stopped runs and full workspaces) → back to the reviewer, who fixes its
      test or names the executor's defect. If a script reads its command line or input when
      imported and fails with an input-related exception, the reviewer is asked to run it with
-     subprocess, including when a test imports the script in its body. The note keeps the
-     reason. When subprocess cannot start a process, the reviewer is asked to use
-     `runpy.run_path` with patched arguments and input. Genuine failures in the same run still
-     go back to the executor.
+     subprocess, including when a test imports the script in its body. For `SystemExit`,
+     `EOFError` and pytest's stdin capture error at import time, the whole file is checked
+     for argument or input reads so a usage check can exit on a separate line. For
+     `IndexError` and `ValueError`, the read must appear on the failing line. A
+     `runpy` frame means the reviewer ran the file as a script, so ordinary error
+     attribution applies. When the reviewer's own subprocess call cannot start a
+     process, the reviewer is asked to use `runpy.run_path` with patched arguments and
+     input. Genuine failures in the same run still go back to the executor.
    - D. Tests that cannot run (permissions, sandbox unavailable, missing package, copy over
      quota) → the model's verdict stands with the reason recorded. Required runs (`runs_code`)
      go to the person. A missing import counts as a package only when its top-level name is

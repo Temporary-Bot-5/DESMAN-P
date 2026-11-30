@@ -1070,7 +1070,7 @@ class Coordinator:
 
         note = {
             **result.model_dump(exclude={"tail"}),
-            "tail": result.tail[-2_000:],
+            "tail": result.tail if result.timed_out else result.tail[-2_000:],
             "attempt": attempt,
         }
         if skipped is None:
@@ -1110,7 +1110,7 @@ class Coordinator:
                 or ", ".join(result.failing)
                 or f"pytest exited {result.exit_code}"
             )
-        elif result.review_cannot_spawn:
+        elif verified and result.review_cannot_spawn:
             return Failure(
                 kind=FailureKind.TRANSIENT,
                 reason=(
@@ -1118,7 +1118,7 @@ class Coordinator:
                     f"({result.review_cannot_spawn}). Use runpy as described in the test prompt."
                 ),
             )
-        elif result.script_import_error:
+        elif verified and result.script_import_error:
             return Failure(
                 kind=FailureKind.TRANSIENT,
                 reason=(
@@ -1163,7 +1163,7 @@ class Coordinator:
             if result.disk_low
             else result.reason_not_run or "review sandbox unavailable"
         )
-        # Older pauses may carry the kind only in the review_tests note written immediately before.
+        # Older pauses may carry the kind in the preceding note or the recorded cause.
         outages = self.store.conn.execute(
             """WITH outages AS (
                    SELECT pause.seq, pause.ts, COALESCE(
@@ -1172,7 +1172,11 @@ class Coordinator:
                         FROM audit_log AS note
                         WHERE note.seq = pause.seq - 1 AND note.subtask_id = pause.subtask_id
                           AND note.action = 'review_tests'),
-                       :disk_low
+                       CASE WHEN COALESCE(json_extract(pause.details_json, '$.cause'), '')
+                                     LIKE 'disk space too low%'
+                                  OR COALESCE(json_extract(pause.details_json, '$.reason'), '')
+                                     LIKE 'disk space too low%'
+                            THEN 1 ELSE :disk_low END
                    ) AS disk_low
                    FROM audit_log AS pause
                    WHERE pause.subtask_id = :subtask_id AND pause.action = 'review_failed'
