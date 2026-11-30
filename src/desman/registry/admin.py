@@ -19,6 +19,9 @@ import os
 import re
 import shutil
 import sqlite3
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -28,7 +31,7 @@ from typing import Final
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from desman.core import db
+from desman.core import db, filelock
 from desman.core.atomic import replace_file
 from desman.i18n import t
 from desman.net import catalog, operator_records, protocol, sign
@@ -583,6 +586,34 @@ def backup_files(directory: Path) -> list[Path]:
     )
 
 
+@contextmanager
+def outside_update(
+    directory: Path, *, sleep: Callable[[float], None] = time.sleep
+) -> Iterator[None]:
+    """Hold the update lock while an admin command uses the database.
+
+    The updater backs the database up before it installs a release and restores that copy on
+    rollback: a write made meanwhile would be lost. So no command opens the database while
+    an update runs or its marker waits for manual recovery, and no update starts during one.
+    """
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (directory / store.UPDATE_LOCK).open("a+b") as lock:
+        for attempt in range(10):
+            try:
+                filelock.lock(lock.fileno(), blocking=False)
+                break
+            except BlockingIOError:
+                if attempt == 9:
+                    raise AdminError(t("A registry update is running.")) from None
+                sleep(0.2)
+        try:
+            if (directory / store.UPDATE_MARKER).exists():
+                raise AdminError(t("A previous registry update needs manual recovery."))
+            yield
+        finally:
+            filelock.unlock(lock.fileno())
+
+
 @dataclass(frozen=True)
 class Daily:
     trust: TrustListed | None
@@ -592,7 +623,13 @@ class Daily:
 
 
 def daily(
-    directory: Path, *, days: int, keep: int, now: datetime, root_key: Path | None = None
+    directory: Path,
+    *,
+    days: int,
+    keep: int,
+    now: datetime,
+    root_key: Path | None = None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> Daily:
     """Signing failure must not prevent the independent backup."""
     if (directory / store.UPDATE_MARKER).exists():
@@ -605,23 +642,24 @@ def daily(
         raise AdminError(t("A previous registry update needs manual recovery."))
     if not 1 <= keep <= 365:
         raise ValueError("keep must be between 1 and 365")
-    signed = None
-    error = None
-    try:
-        root = load_root_key(directory / store.ROOT_KEY if root_key is None else root_key)
-        conn = store.open_registry(directory / store.DB_NAME)
+    with outside_update(directory, sleep=sleep):
+        signed = None
+        error = None
         try:
-            signed = sign_trust_list(conn, root, days=days, now=now)
-        finally:
-            conn.close()
-    except Exception as e:
-        error = str(e)
-    try:
-        return _daily_backup(directory, keep=keep, now=now, signed=signed, error=error)
-    except (AdminError, OSError, sqlite3.Error) as e:
-        if error is not None:
-            raise AdminError(f"{error}; {e}") from e
-        raise
+            root = load_root_key(directory / store.ROOT_KEY if root_key is None else root_key)
+            conn = store.open_registry(directory / store.DB_NAME)
+            try:
+                signed = sign_trust_list(conn, root, days=days, now=now)
+            finally:
+                conn.close()
+        except Exception as e:
+            error = str(e)
+        try:
+            return _daily_backup(directory, keep=keep, now=now, signed=signed, error=error)
+        except (AdminError, OSError, sqlite3.Error) as e:
+            if error is not None:
+                raise AdminError(f"{error}; {e}") from e
+            raise
 
 
 def _backup_stamp(path: Path) -> datetime | None:

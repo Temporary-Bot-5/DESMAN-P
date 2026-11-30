@@ -183,7 +183,13 @@ def test_apply_order_and_journal(
         ["git", "checkout", "--detach", NEW_COMMIT],
         [str(runner.app / ".venv/bin/python"), "-m", "pip", "install", "-e", "."],
         ["systemctl", "--user", "restart", "desman-registry.service"],
-        [str(runner.app / ".venv/bin/desman-registry"), "--dir", str(directory), "health"],
+        [
+            str(runner.app / ".venv/bin/desman-registry"),
+            "--dir",
+            str(directory),
+            "health",
+            "--json",
+        ],
         ["systemctl", "--user", "start", *update.TIMERS],
     ]
     journal = entries(directory)
@@ -278,11 +284,12 @@ def test_rollback_accepts_database_and_listener_with_maintenance_failure(
 
     def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
         if args[-2:] == ["health", "--json"]:
+            database = "fail" if fake.checked_out == NEW_COMMIT else "ok"
             return subprocess.CompletedProcess(
                 args,
                 1,
-                '{"checks":[{"name":"database","level":"ok"},{"name":"server","level":"ok"},'
-                '{"name":"backup","level":"fail"}]}',
+                f'{{"checks":[{{"name":"database","level":"{database}"}},'
+                '{"name":"server","level":"ok"},{"name":"backup","level":"fail"}]}',
                 "",
             )
         return fake(args, cwd=cwd)
@@ -291,6 +298,33 @@ def test_rollback_accepts_database_and_listener_with_maintenance_failure(
         directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock()
     )[1]
     assert entries(directory)[-1].details["rolled_back"]
+    assert not (directory / store.UPDATE_MARKER).exists()
+
+
+def test_install_ignores_failures_unrelated_to_the_release(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    # An expired assignment, an old backup or little disk space fails health with any
+    # release: the candidate is judged by its database and server only.
+    directory, fake = setup
+
+    def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        if args[-2:] == ["health", "--json"]:
+            return subprocess.CompletedProcess(
+                args,
+                1,
+                '{"checks":[{"name":"database","level":"ok"},{"name":"server","level":"ok"},'
+                '{"name":"assignments","level":"fail"},{"name":"disk","level":"fail"}]}',
+                "",
+            )
+        return fake(args, cwd=cwd)
+
+    message, ok = update.update(
+        directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock()
+    )
+    assert ok, message
+    assert fake.checked_out == NEW_COMMIT
+    assert entries(directory)[-1].action == "update_applied"
     assert not (directory / store.UPDATE_MARKER).exists()
 
 
@@ -398,7 +432,7 @@ def test_concurrent_lock(setup: tuple[Path, FakeRunner], clock: FakeClock) -> No
     with (directory / "update.lock").open("a+b") as lock:
         filelock.lock(lock.fileno(), blocking=False)
         try:
-            assert "Another" in execute(directory, runner, clock)[0]
+            assert "busy" in execute(directory, runner, clock)[0]
             assert not runner.calls
         finally:
             filelock.unlock(lock.fileno())
@@ -1047,6 +1081,15 @@ def test_timer_retry_keeps_an_install_failure_visible(
         "try:\n    pass\nexcept E as MIGRATIONS:\n    pass",
         "match x:\n    case MIGRATIONS:\n        pass",
         "globals()['MIGRATIONS'] = ()",
+        "import sys\nsys._getframe().f_globals['MIGRATIONS'] = ()",
+        "def f():\n    pass\nf.__globals__['MIGRATIONS'] = ()",
+        "import desman.registry.store as s\ns.__dict__['MIGRATIONS'] = ()",
+        "from inspect import currentframe\ncurrentframe().f_globals['MIGRATIONS'] = ()",
+        "import gc\nd = [o for o in gc.get_objects() if isinstance(o, dict)]",
+        "from importlib import import_module",
+        "getattr(x, 'y')",
+        "locals()['MIGRATIONS'] = ()",
+        "g = (x for x in ())\ng.gi_frame.f_globals['MIGRATIONS'] = ()",
     ],
 )
 def test_candidate_schema_refuses_other_rebindings(rebinding: str) -> None:
@@ -1099,7 +1142,7 @@ def test_failed_timer_retry_never_blocks_an_update(
         directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock()
     )
     assert ok and "v2" in message
-    assert ["git", "fetch", "--tags", "origin"] in fake.calls
+    assert ["git", "fetch", "--tags", "--force", "origin"] in fake.calls
     assert entries(directory)[-1].action == "update_applied"
 
 
@@ -1302,3 +1345,81 @@ def test_waiting_with_stopped_timers_is_a_failure(
         store.log(conn, "update_failed", details={"step": "start timers"})
     message, ok = update.update(directory, app=fake.app, runner=fake, now=clock())
     assert not ok and "waits" in message
+
+
+def test_candidate_schema_reads_the_real_store() -> None:
+    source = (Path(store.__file__)).read_text(encoding="utf-8")
+    assert update._candidate_schema(source) == len(store.MIGRATIONS)
+
+
+def test_release_message_refuses_malformed_input() -> None:
+    with pytest.raises(ValueError, match="full commit ID"):
+        update.release_message("v1", "abc")
+    with pytest.raises(ValueError, match="release tag"):
+        update.release_message("1.0", "a" * 40)
+
+
+def test_admin_commands_wait_outside_an_update(ready: Path, clock: FakeClock) -> None:
+    # A write after the update's backup would be lost to its rollback: commands hold the
+    # update's lock, and refuse while it is taken or its marker waits for recovery.
+    with (ready / store.UPDATE_LOCK).open("a+b") as lock:
+        filelock.lock(lock.fileno(), blocking=False)
+        try:
+            with (
+                pytest.raises(admin.AdminError, match="update is running"),
+                admin.outside_update(ready, sleep=clock.sleep),
+            ):
+                pass
+        finally:
+            filelock.unlock(lock.fileno())
+    with admin.outside_update(ready, sleep=clock.sleep):
+        assert store.update_running(ready)  # an update now waits for the command
+    assert not store.update_running(ready)
+    (ready / store.UPDATE_MARKER).write_text("no-schema", encoding="ascii")
+    with (
+        pytest.raises(admin.AdminError, match="manual recovery"),
+        admin.outside_update(ready, sleep=clock.sleep),
+    ):
+        pass
+
+
+def test_cli_writes_refused_and_reads_kept_during_recovery(ready: Path, tmp_path: Path) -> None:
+    pem = tmp_path / "operator.pem"
+    pem.write_bytes(sign.public_pem(sign.NodeKey.generate().public))
+    with store.connection(ready / store.DB_NAME) as conn:
+        store.log(conn, "update_failed", details={"step": "health"})
+    (ready / store.UPDATE_MARKER).write_text("allow-schema", encoding="ascii")
+    before = (ready / store.DB_NAME).read_bytes()
+    cli_runner = CliRunner()
+    for args in (
+        ["assign", str(pem)],
+        ["owner", sign.encode_public(sign.NodeKey.generate().public), "x"],
+        ["job", "settle", "1", "drop"],
+        ["jobs"],  # sweeps expired leases
+        ["inbox"],
+        ["clusters"],
+    ):
+        result = cli_runner.invoke(cli, ["--dir", str(ready), *args])
+        assert result.exit_code == 1, (args, result.output)
+        assert "manual recovery" in result.output
+    # Reads still work (the recovery steps read the journal), without migrating anything.
+    result = cli_runner.invoke(cli, ["--dir", str(ready), "log", "--json"])
+    assert result.exit_code == 0, result.output
+    assert "update_failed" in result.output
+    for args in (["nodes"], ["operators"], ["reports"], ["complaints"], ["trust", "show"]):
+        result = cli_runner.invoke(cli, ["--dir", str(ready), *args])
+        assert result.exit_code == 0, (args, result.output)
+    assert (ready / store.DB_NAME).read_bytes() == before
+    (ready / store.UPDATE_MARKER).unlink()
+    result = cli_runner.invoke(cli, ["--dir", str(ready), "assign", str(pem)])
+    assert result.exit_code == 0, result.output
+
+
+def test_serve_tells_a_schema_refusal(ready: Path) -> None:
+    with closing(sqlite3.connect(ready / store.DB_NAME)) as conn, conn:
+        conn.execute(f"PRAGMA user_version={len(store.MIGRATIONS) + 1}")
+    result = CliRunner().invoke(cli, ["--dir", str(ready), "serve", "--port", "0"])
+    assert result.exit_code == 1 and "newer desman-registry" in result.output
+    (ready / store.UPDATE_MARKER).write_text("no-schema", encoding="ascii")
+    result = CliRunner().invoke(cli, ["--dir", str(ready), "serve", "--port", "0"])
+    assert result.exit_code == 1 and "--allow-schema" in result.output

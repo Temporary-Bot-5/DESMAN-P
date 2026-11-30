@@ -30,6 +30,7 @@ from pydantic import ValidationError
 from rich.text import Text
 
 from desman import i18n, ui
+from desman.core import db
 from desman.core.models import Kind
 from desman.i18n import t, tn
 from desman.net import protocol, sign
@@ -97,7 +98,7 @@ def cli(ctx: click.Context, directory: Path | None) -> None:
 def serve(ctx: click.Context, host: str, port: int) -> None:
     """Answer nodes until stopped (plain HTTP: TLS is the reverse proxy's)."""
     path = _dir(ctx) / store.DB_NAME
-    store.open_registry(path).close()
+    _open_registry(path).close()
     httpd = server.make_server(server.Registry(path), host, port)
     address = f"http://{host}:{httpd.server_port}"
     ui.ok(t("desman-registry listens on {address} (Ctrl+C stops it).", address=address))
@@ -133,7 +134,7 @@ def _root_option(command: Any) -> Any:
 def _open(ctx: click.Context, root_key: Path | None) -> tuple[Any, sign.NodeKey]:
     directory = _dir(ctx)
     root = admin.load_root_key(directory / store.ROOT_KEY if root_key is None else root_key)
-    return store.open_registry(directory / store.DB_NAME), root
+    return _open_db(ctx), root
 
 
 @cli.command()
@@ -295,7 +296,7 @@ def operators(ctx: click.Context, as_json: bool) -> None:
     if ctx.invoked_subcommand is not None:
         return
     try:
-        with closing(_open_db(ctx)) as conn:
+        with closing(_read_db(ctx)) as conn:
             rows = activity.summaries(conn, _root(), _now(), _own_operator(ctx))
     except admin.AdminError as e:
         raise _fail(e) from e
@@ -346,7 +347,7 @@ def _operator_usage(rows: tuple[activity.Usage, ...], *, cluster: bool = False) 
 def operators_show(ctx: click.Context, fingerprint: str, limit: int, as_json: bool) -> None:
     """Show an operator’s assignments, work and journal."""
     try:
-        with closing(_open_db(ctx)) as conn:
+        with closing(_read_db(ctx)) as conn:
             report = activity.detail(conn, _root(), _now(), _own_operator(ctx), fingerprint, limit)
     except admin.AdminError as e:
         raise _fail(e) from e
@@ -389,7 +390,7 @@ def _status(found: store.Node) -> str:
 @click.pass_context
 def nodes(ctx: click.Context, as_json: bool) -> None:
     """The nodes that registered: status, what they lend, when seen last."""
-    conn = store.open_registry(_dir(ctx) / store.DB_NAME)
+    conn = _read_db(ctx)
     try:
         found = store.nodes(conn)
     finally:
@@ -421,7 +422,7 @@ def nodes(ctx: click.Context, as_json: bool) -> None:
 @click.pass_context
 def log_command(ctx: click.Context, limit: int, as_json: bool) -> None:
     """The registry's journal: registrations, departures, assignments, revocations, refusals."""
-    conn = store.open_registry(_dir(ctx) / store.DB_NAME)
+    conn = _read_db(ctx)
     try:
         found = store.entries(conn, limit)
     finally:
@@ -477,8 +478,56 @@ def _job_reason(found: work.JobRow) -> str:
     return "" if found.reason is None else names.get(found.reason, found.reason)
 
 
+def _open_registry(path: Path) -> sqlite3.Connection:
+    """store.open_registry with its schema errors told in the person's language."""
+    try:
+        return store.open_registry(path)
+    except db.SchemaVersionError as e:
+        if path.with_name(store.UPDATE_MARKER).exists():
+            raise click.ClickException(
+                t(
+                    "This release changes the registry database, and the update in progress has no consent for that (desman-registry update --allow-schema)."
+                )
+            ) from e
+        raise click.ClickException(
+            t(
+                "The registry database at {path} was created by a newer desman-registry; update desman-registry.",
+                path=str(path),
+            )
+        ) from e
+
+
+def _read_db(ctx: click.Context) -> sqlite3.Connection:
+    """The database for a command that only reads: during an update, read only and as is.
+
+    Commands that sweep expired leases or tick clusters write: they use _open_db.
+    """
+    directory = _dir(ctx)
+    try:
+        updating = (directory / store.UPDATE_MARKER).exists() or store.update_running(directory)
+    except OSError:
+        updating = True
+    if not updating:
+        return _open_registry(directory / store.DB_NAME)
+    path = directory / store.DB_NAME
+    try:
+        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+    except sqlite3.Error as e:
+        raise click.ClickException(str(e)) from e
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
 def _open_db(ctx: click.Context) -> sqlite3.Connection:
-    return store.open_registry(_dir(ctx) / store.DB_NAME)
+    """The database for one command, never during an update (admin.outside_update)."""
+    root = ctx.find_root()
+    if not root.meta.get("desman.outside_update"):
+        try:
+            root.with_resource(admin.outside_update(_dir(ctx)))
+        except admin.AdminError as e:
+            raise _fail(e) from e
+        root.meta["desman.outside_update"] = True  # one lock per command: flock is per file
+    return _open_registry(_dir(ctx) / store.DB_NAME)
 
 
 @cli.group()
@@ -992,7 +1041,7 @@ def trust_sign(ctx: click.Context, days: int, root_key: Path | None) -> None:
 @click.pass_context
 def trust_show(ctx: click.Context, as_json: bool) -> None:
     """The trust list handed out now."""
-    conn = _open_db(ctx)
+    conn = _read_db(ctx)
     try:
         found = admin.trust_list(conn, _now())
     finally:
@@ -1172,7 +1221,7 @@ def release() -> None:
 @click.pass_context
 def release_list(ctx: click.Context, as_json: bool) -> None:
     """List the registry's releases."""
-    conn = _open_db(ctx)
+    conn = _read_db(ctx)
     try:
         found = releases.listing(conn)
     finally:
@@ -1194,7 +1243,7 @@ def release_list(ctx: click.Context, as_json: bool) -> None:
 @click.pass_context
 def release_show(ctx: click.Context, number: int, as_json: bool) -> None:
     """Show a release and its root-signed record."""
-    conn = _open_db(ctx)
+    conn = _read_db(ctx)
     try:
         found = releases.show(conn, number)
     except admin.AdminError as e:
@@ -1223,7 +1272,7 @@ def release_show(ctx: click.Context, number: int, as_json: bool) -> None:
 @click.pass_context
 def reports(ctx: click.Context, kind: str | None, as_json: bool) -> None:
     """List bug reports and shared memory."""
-    conn = _open_db(ctx)
+    conn = _read_db(ctx)
     try:
         rows = conn.execute(
             "SELECT id, node, kind, created_at FROM reports WHERE (? IS NULL OR kind = ?) "
@@ -1250,7 +1299,7 @@ def report_group() -> None:
 @click.pass_context
 def report_show(ctx: click.Context, id: str, as_json: bool) -> None:
     """Show the exact submitted report."""
-    conn = _open_db(ctx)
+    conn = _read_db(ctx)
     try:
         row = conn.execute("SELECT * FROM reports WHERE id = ?", (id,)).fetchone()
         if row is None:
@@ -1272,7 +1321,7 @@ def report_show(ctx: click.Context, id: str, as_json: bool) -> None:
 @click.pass_context
 def complaints_command(ctx: click.Context, include_settled: bool, as_json: bool) -> None:
     """List messenger complaints."""
-    conn = _open_db(ctx)
+    conn = _read_db(ctx)
     try:
         rows = moderation.complaints(conn, all=include_settled)
     finally:
@@ -1304,7 +1353,7 @@ def complaint_group() -> None:
 @click.pass_context
 def complaint_show(ctx: click.Context, id: str, as_json: bool) -> None:
     """Show a complaint and its quoted message."""
-    conn = _open_db(ctx)
+    conn = _read_db(ctx)
     try:
         found = moderation.complaint(conn, id)
     except admin.AdminError as e:
@@ -1422,7 +1471,7 @@ def _moderate(
 @click.pass_context
 def moderation_list(ctx: click.Context, as_json: bool) -> None:
     """List signed moderation records."""
-    conn = _open_db(ctx)
+    conn = _read_db(ctx)
     try:
         rows = moderation.moderations(conn, now=_now())
     finally:

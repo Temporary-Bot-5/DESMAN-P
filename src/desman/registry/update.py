@@ -94,7 +94,7 @@ def release_message(tag: str, commit: str) -> bytes:
     if not re.fullmatch(r"v[0-9A-Za-z._+-]+", tag) or not re.fullmatch(
         r"[0-9a-f]{40}|[0-9a-f]{64}", commit
     ):
-        raise ValueError("Expected a release tag and a full commit ID.")
+        raise ValueError(t("Expected a release tag and a full commit ID."))
     return f"DESMAN-REGISTRY-UPDATE-v1\n{tag}\n{commit}\n".encode("ascii")
 
 
@@ -117,6 +117,23 @@ def _binds(node: ast.AST) -> str | None:
     if isinstance(node, ast.MatchMapping):
         return node.rest
     return None
+
+
+# The reader refuses a module that could reach its own globals by another road than the
+# name (frames, __dict__, the garbage collector...). A release is root-signed and its schema
+# is checked again after installation; this only keeps the consent question honest.
+_REFLECTION = frozenset(
+    {"globals", "locals", "vars", "setattr", "getattr", "delattr", "exec", "eval", "compile"}
+    | {"__import__", "__builtins__", "breakpoint"}
+)
+_FRAME_ATTRS = ("f_", "gi_", "cr_", "ag_", "tb_")
+_INTROSPECTION = frozenset({"gc", "inspect", "sys", "ctypes", "builtins", "importlib"})
+
+
+def _imported(node: ast.Import | ast.ImportFrom) -> list[str]:
+    if isinstance(node, ast.ImportFrom):
+        return [node.module or ""]
+    return [alias.name for alias in node.names]
 
 
 def _candidate_schema(source: str) -> int | None:
@@ -150,7 +167,11 @@ def _candidate_schema(source: str) -> int | None:
             and not isinstance(node.ctx, ast.Load)
         )
         or isinstance(node, ast.Name)
-        and node.id in {"globals", "vars", "setattr", "exec", "eval", "__import__"}
+        and node.id in _REFLECTION
+        or isinstance(node, ast.Attribute)
+        and (node.attr.startswith("__") or node.attr.startswith(_FRAME_ATTRS))
+        or isinstance(node, ast.Import | ast.ImportFrom)
+        and any(name.split(".")[0] in _INTROSPECTION for name in _imported(node))
         for node in ast.walk(tree)
     ):
         return None
@@ -202,14 +223,16 @@ def _wait_health(
     runner: Runner,
     sleep: Callable[[float], None],
     command: list[str],
-    *,
-    rollback: bool = False,
 ) -> None:
-    if rollback:
-        command = [*command, "--json"]
+    """Wait until the database and the server answer.
+
+    Other checks (an expired assignment, an old backup, little disk space) say nothing about
+    the release and would roll back a good one, so they are not waited for.
+    """
+    command = [*command, "--json"]
     for attempt in range(30):
         result = runner(command, cwd=app)
-        if result.returncode == 0 or (rollback and _registry_ready(result.stdout)):
+        if result.returncode == 0 or _registry_ready(result.stdout):
             return
         if attempt < 29:
             sleep(2)
@@ -251,15 +274,18 @@ def update(
                 path=str(directory / store.DB_NAME),
             )
         )
-    with (directory / "update.lock").open("a+b") as lock:
+    with (directory / store.UPDATE_LOCK).open("a+b") as lock:
         for attempt in range(10):
             try:
                 filelock.lock(lock.fileno(), blocking=False)
                 break
             except BlockingIOError:
-                # health and daily probe this lock for a moment (store.update_running)
+                # health and daily probe this lock for a moment (store.update_running);
+                # an admin command holds it while it runs (admin.outside_update)
                 if attempt == 9:
-                    return t("Another registry update is running."), True
+                    return t(
+                        "The registry is busy (another update or an admin command); the next run tries again."
+                    ), True
                 sleep(0.2)
         previous = None
         if threading.current_thread() is threading.main_thread():
@@ -320,7 +346,10 @@ def _update(
         except (OSError, subprocess.SubprocessError, RuntimeError):
             timers_down = True
 
-    git("fetch", "--tags", "origin")
+    # --force: a tag the owner re-signed under the same name replaces the local copy
+    # (a plain fetch refuses to clobber it and every later update would fail). The
+    # signature and forward ancestry are checked below either way.
+    git("fetch", "--tags", "--force", "origin")
     tags = git(
         "-c", "versionsort.suffix=-", "tag", "--merged", "origin/master", "--sort=-v:refname", "v*"
     ).splitlines()
@@ -492,7 +521,7 @@ def _update(
             rolled_back = False
         if rolled_back and touched:
             try:
-                _wait_health(app, runner, sleep, health_command, rollback=True)
+                _wait_health(app, runner, sleep, health_command)
                 marker.unlink(missing_ok=True)
             except (OSError, subprocess.SubprocessError, RuntimeError) as e:
                 rollback_errors.append({"step": "health", "reason": str(e)[:500]})

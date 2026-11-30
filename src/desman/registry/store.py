@@ -52,6 +52,7 @@ from desman.net.protocol import Capability
 DIR_ENV: Final = "DESMAN_REGISTRY_DIR"
 DB_NAME: Final = "registry.db"
 UPDATE_MARKER: Final = "update-in-progress"
+UPDATE_LOCK: Final = "update.lock"
 ROOT_KEY: Final = "root.key"
 OPERATOR_KEY: Final = "operator.key"
 APPOINTER_KEY: Final = "appointer.key"
@@ -476,7 +477,7 @@ def default_dir() -> Path:
 def update_running(directory: Path) -> bool:
     """Whether `desman-registry update` holds its lock now (read only: never creates it)."""
     try:
-        with (directory / "update.lock").open("r+b") as f:
+        with (directory / UPDATE_LOCK).open("r+b") as f:
             try:
                 filelock.lock(f.fileno(), blocking=False)
             except BlockingIOError:

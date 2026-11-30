@@ -340,6 +340,10 @@ git push origin "refs/tags/$tag"
 
 Publish a new tag for a signed release when an earlier tag already exists.
 The registry updater refuses unsigned tags that would advance its checkout.
+If a published tag must be signed again (a wrong signature, say), replace it under the
+same name with `git tag --force` and `git push --force origin "refs/tags/$tag"`: the
+updater fetches tags with `--force`, so its copy follows origin, and the new signature is
+checked like any other. Prefer a new release name when the commit changes.
 
 A release that adds database migrations, or whose schema cannot be probed, waits for the
 owner. A failed probe is reported as an unknown schema, separately from a known schema change. Repeated checks of the same waiting release do not duplicate the journal entry. `update --check` reports whether it would apply or wait and whether `--allow-schema` is needed. An explicit `--to` refuses older or sideways releases and identifies an already installed release. `desman-registry health` shows an Update warning with the command:
@@ -350,7 +354,9 @@ owner. A failed probe is reported as an unknown schema, separately from a known 
 
 The updater stops the service and maintenance timers, saves an integrity-checked pre-update backup in
 `backups/registry-preupdate-*.db` (keeps the latest 14), installs the release and restarts
-the server. The `update-in-progress` marker in the registry data directory records whether
+the server. The installation is judged by the candidate's `database` and `server` health
+checks only: an expired assignment, an old backup or little disk space fail `health` with
+any release and do not roll a good one back. The `update-in-progress` marker in the registry data directory records whether
 the owner gave schema consent (its text is `allow-schema` or `no-schema`; health says
 "running" (a warning) while the updater holds `update.lock`, and "manual recovery" (a failure,
 so `health` exits non-zero) otherwise; an update that changed nothing never leaves the marker). Without consent, the service requires an exact schema
@@ -362,7 +368,13 @@ installation or verified rollback. Inspect
 `desman-registry log` and `journalctl --user -u desman-registry-update` for the outcome;
 an Update warning remains after a failure, or after a release tag without a valid root signature was refused, until a later update succeeds or confirms the checkout is current; when the maintenance timers failed to start, each later run retries them without blocking the update, and the warning stays while they fail. The update runs
 in its own oneshot service, so restarting the registry does not kill the updater. A file
-lock prevents overlapping updates. The unit intentionally omits `NoNewPrivileges` because
+lock prevents overlapping updates. Administrative commands (`assign`, `revoke`, `job`,
+`owner`, `cluster settle` and the others that open the database for writing, `daily` too) take
+the same lock while they run and refuse while an update runs or its marker is in place: a
+write made after the pre-update backup would be lost to a rollback. Commands that only read
+(`log`, `nodes`, `operators`, `reports`, `trust show`, ...) still work then, read only;
+`jobs`, `inbox` and `clusters` sweep expired leases as they list, so they wait too. An update that finds such a command
+running reports that the registry is busy, and the next run tries again. The unit intentionally omits `NoNewPrivileges` because
 it controls other user units through `systemctl --user`.
 
 If an interrupted update leaves the marker, automatic updates report that manual
