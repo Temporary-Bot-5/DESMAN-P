@@ -1070,7 +1070,16 @@ MESSAGES: dict[str, Forms] = {
         "Используется {provider} · {model} ({n} ключей)",
     ),
     "fake LLM script ran out: {error}": "сценарий фальшивой LLM закончился: {error}",
-    "the sandbox has been unavailable for {minutes} minutes: {reason}": "Песочница недоступна уже {minutes} мин: {reason}",
+    "the sandbox has been unavailable for {n} minute: {reason}": (
+        "Песочница недоступна уже {n} минуту: {reason}",
+        "Песочница недоступна уже {n} минуты: {reason}",
+        "Песочница недоступна уже {n} минут: {reason}",
+    ),
+    "disk space has been too low for {n} minute: {reason}": (
+        "На диске не хватает места уже {n} минуту: {reason}",
+        "На диске не хватает места уже {n} минуты: {reason}",
+        "На диске не хватает места уже {n} минут: {reason}",
+    ),
     "Waiting {seconds} s for the sandbox. {reason}": "Ожидание песочницы: {seconds} с. {reason}",
     "Waiting for the sandbox until {until}. {reason} (desman resume {ref})": "Ожидание песочницы до {until}. {reason} (desman resume {ref})",
     "Waiting for the sandbox until {until}. {reason} (/resume {ref})": "Ожидание песочницы до {until}. {reason} (/resume {ref})",

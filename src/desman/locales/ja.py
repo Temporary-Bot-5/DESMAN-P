@@ -940,7 +940,12 @@ MESSAGES: dict[str, Forms] = {
     "{path}: not a valid fake LLM script:\n{error}": "{path}: 有効な偽 LLM スクリプトではありません:\n{error}",
     "Using {provider} · {model} ({n} key)": ("{provider} · {model} を使用中（キー {n} 個）",),
     "fake LLM script ran out: {error}": "偽 LLM のスクリプトが尽きました: {error}",
-    "the sandbox has been unavailable for {minutes} minutes: {reason}": "サンドボックスは {minutes} 分間利用できません: {reason}",
+    "the sandbox has been unavailable for {n} minute: {reason}": (
+        "サンドボックスは {n} 分間利用できません: {reason}",
+    ),
+    "disk space has been too low for {n} minute: {reason}": (
+        "ディスクの空き容量が {n} 分間不足しています: {reason}",
+    ),
     "Waiting {seconds} s for the sandbox. {reason}": "サンドボックスを {seconds} 秒待機します。{reason}",
     "Waiting for the sandbox until {until}. {reason} (desman resume {ref})": "{until} までサンドボックスを待機します。{reason} (desman resume {ref})",
     "Waiting for the sandbox until {until}. {reason} (/resume {ref})": "{until} までサンドボックスを待機します。{reason} (/resume {ref})",

@@ -21,6 +21,7 @@ from desman.cli import cli
 from desman.config import Config, open_config
 from desman.locales import CLICK_DEVELOPER_ONLY, ja, ru
 from desman.registry.cli import cli as registry_cli
+from desman.ui import display_task_reason
 
 SOURCE = Path(__file__).parent.parent / "src" / "desman"
 
@@ -206,6 +207,24 @@ def test_plural_and_fallback() -> None:
     i18n.set_language("xx")  # unknown: English
     assert i18n.tn(1, "{n} key", "{n} keys") == "1 key"
     assert i18n.language() == "en"
+
+
+@pytest.mark.parametrize(("minutes", "unit"), [(1, "минуту"), (3, "минуты"), (5, "минут")])
+def test_review_outage_reason_plural(minutes: int, unit: str) -> None:
+    previous = i18n.language()
+    i18n.set_language("ru")
+    duration = f"{minutes} " + ("minute" if minutes == 1 else "minutes")
+    try:
+        assert (
+            display_task_reason(f"the sandbox has been unavailable for {duration}: offline")
+            == f"Песочница недоступна уже {minutes} {unit}: offline"
+        )
+        assert (
+            display_task_reason(f"disk space has been too low for {duration}: full")
+            == f"На диске не хватает места уже {minutes} {unit}: full"
+        )
+    finally:
+        i18n.set_language(previous)
 
 
 # ── The CLI ──────────────────────────────────────────────────────────────────

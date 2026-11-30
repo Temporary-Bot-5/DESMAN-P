@@ -2077,13 +2077,18 @@ def _wasi_argv(command: Sequence[str]) -> list[str] | None:
             # Compile the original source on its own, preserving future imports and line numbers.
             return ["python", "-c", f"{start}exec(compile({code!r}, '<string>', 'exec'))", *args]
         case [file, *args] if file.endswith(".py") and not file.startswith("-"):
+            isolated = "-I" in command[1:index]
+            script_path = (
+                ""
+                if isolated
+                else "sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[0]))); "
+            )
             source = (
                 f"{start}import runpy, sys; "
                 f"sys.argv = {[file, *args]!r}; "
-                "sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[0]))); "
-                "runpy.run_path(sys.argv[0], run_name='__main__')"
+                f"{script_path}runpy.run_path(sys.argv[0], run_name='__main__')"
             )
-            return ["python", "-c", source]
+            return ["python", *(["-I", "-B"] if isolated else []), "-c", source]
         case _:
             return None
 

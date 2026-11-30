@@ -34,15 +34,30 @@ permissions. The reviewer has no tools.
    is the one exception to "generated code runs only through the `run_command` tool"; AGENTS.md says so.
 4. **One decision table.**
    - A. A verified pass → accept.
-   - B. A test failure or an import error in the executor's own file → back to the executor.
-     A timed-out test also goes back to the executor when the innermost workspace frame in its
-     last faulthandler dump is in a copied executor file. The ini requests a stack dump after 50 s of one test (the whole run has 60 s), so a dump
-     belongs to the test still running when the run was stopped; a hang that starts later goes
-     to the reviewer (C). A run the produced code kills (a segfault or abort: pytest's
-     faulthandler prints the stack, no report is written) goes to the executor the same way.
+   - B. A test failure or an import or setup error in the executor's own file → back to the executor.
+     A timeout is attributed to the executor after four consecutive complete faulthandler
+     dumps spanning at least 15 seconds show the same reviewer test function or collection
+     frame, with the innermost workspace frame in a copied executor file in every dump.
+     The runner starts dumping stacks every five seconds before importing pytest. It
+     disables pytest's faulthandler plugin so an earlier failure cannot cancel the watchdog.
+     If termination cuts off the final dump, the four-dump window ends at the preceding
+     dump. Timeout feedback keeps up to 2,000 characters from the last complete dump
+     alongside pytest output.
+     An executor import that hangs can therefore go back to the executor. A run the produced
+     code kills (a segfault or abort: the runner's faulthandler prints the stack, no report is
+     written) goes back the same way.
    - C. Ambiguous results (reviewer collection or setup errors, zero tests, missing reports,
      other timeouts, stopped runs and full workspaces) → back to the reviewer, who fixes its
-     test or names the executor's defect. The note keeps the reason.
+     test or names the executor's defect. If a script reads its command line or input when
+     imported and fails with an input-related exception, the reviewer is asked to run it with
+     subprocess, including when a test imports the script in its body. For `SystemExit`,
+     `EOFError` and pytest's stdin capture error at import time, the whole file is checked
+     for argument or input reads so a usage check can exit on a separate line. For
+     `IndexError` and `ValueError`, the read must appear on the failing line. A
+     `runpy` frame means the reviewer ran the file as a script, so ordinary error
+     attribution applies. When the reviewer's own subprocess call cannot start a
+     process, the reviewer is asked to use `runpy.run_path` with patched arguments and
+     input. Genuine failures in the same run still go back to the executor.
    - D. Tests that cannot run (permissions, sandbox unavailable, missing package, copy over
      quota) → the model's verdict stands with the reason recorded. Required runs (`runs_code`)
      go to the person. A missing import counts as a package only when its top-level name is
@@ -50,15 +65,21 @@ permissions. The reviewer has no tools.
    - Low disk space pauses every qualifying review, including when copying fails. Reviews
      skip the model call while free space remains below the recorded threshold. An unavailable
      sandbox also pauses required reviews. After ten consecutive outage pauses, a continuing
-     outage goes to the person. A non-outage test note or any verdict resets the count for
-     that execution attempt.
+     outage goes to the person with the current cause and the duration of the current run of that kind
+     in whole minutes (at least one). Each gap between pauses, including the gap to escalation,
+     contributes at most twice the retry interval. A non-outage test note or any
+     verdict resets the count for that execution attempt.
 
 ## Consequences
 
 - A correct program can still be sent back by a wrong reviewer test; the prompt limits tests to
   stated behaviour, and the next reviewer sees its previous tests and their output.
-- A dump at 50 s can still belong to a test that then finished, if the next one hangs in
-  the last seconds; the blame is then wrong once and the next review sees why.
+- The watchdog samples the stack every five seconds. If the run changes frames after the
+  final sample, attribution may still point to work that finished before termination.
+  Parametrized cases can share the same reviewer function and line and executor file and line,
+  so four such samples can be attributed as one hang.
+- An import-time `SystemExit` in a file that reads argv under a `__main__` guard can send the
+  tests back to the reviewer once.
 - The copy is read from the live workspace without a lock: a sibling subtask running at the
   same time may be changing a file being copied (as it already could during the executor's
   own runs).

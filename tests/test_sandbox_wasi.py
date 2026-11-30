@@ -367,6 +367,7 @@ def test_real_isolated_review_pytest(runtime: Path, tmp_path: Path, store: Store
     workspace = Workspace(tmp_path, task)
     workspace.write("answer.py", "answer = 4")
     workspace.write("pytest.py", "raise RuntimeError('workspace pytest imported')")
+    workspace.write("traceback.py", "raise RuntimeError('workspace traceback imported')")
     result = _run_review_tests(
         _box(runtime),
         subtask,
@@ -503,6 +504,14 @@ def test_wasi_ignores_interpreter_flags(flags: list[str]) -> None:
     assert sandbox._wasi_argv(["python", *flags, "-c", "pass", "-u"]) == sandbox._wasi_argv(
         ["python", "-c", "pass", "-u"]
     )
+
+
+def test_wasi_preserves_isolated_script_launch() -> None:
+    argv = sandbox._wasi_argv(["python3", "-I", "-B", ".review/run_review.py", "-q"])
+    assert argv is not None
+    assert argv[:-1] == ["python", "-I", "-B", "-c"]
+    assert "sys.argv = ['.review/run_review.py', '-q']" in argv[-1]
+    assert "sys.path.insert" not in argv[-1]
 
 
 def test_real_unittest(runtime: Path, tmp_path: Path) -> None:

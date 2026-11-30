@@ -956,7 +956,14 @@ MESSAGES: dict[str, Forms] = {
         "Verwende {provider} · {model} ({n} Schlüssel)",
     ),
     "fake LLM script ran out: {error}": "das Skript des Schein-LLM ist erschöpft: {error}",
-    "the sandbox has been unavailable for {minutes} minutes: {reason}": "Die Sandbox ist seit {minutes} Minuten nicht verfügbar: {reason}",
+    "the sandbox has been unavailable for {n} minute: {reason}": (
+        "Die Sandbox ist seit {n} Minute nicht verfügbar: {reason}",
+        "Die Sandbox ist seit {n} Minuten nicht verfügbar: {reason}",
+    ),
+    "disk space has been too low for {n} minute: {reason}": (
+        "Seit {n} Minute ist zu wenig Speicherplatz verfügbar: {reason}",
+        "Seit {n} Minuten ist zu wenig Speicherplatz verfügbar: {reason}",
+    ),
     "Waiting {seconds} s for the sandbox. {reason}": "Warte {seconds} s auf die Sandbox. {reason}",
     "Waiting for the sandbox until {until}. {reason} (desman resume {ref})": "Warte bis {until} auf die Sandbox. {reason} (desman resume {ref})",
     "Waiting for the sandbox until {until}. {reason} (/resume {ref})": "Warte bis {until} auf die Sandbox. {reason} (/resume {ref})",

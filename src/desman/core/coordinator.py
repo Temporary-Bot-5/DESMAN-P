@@ -243,6 +243,8 @@ class ReviewTestRun(BaseModel):
     report_unverified: bool = False
     collection_setup_error: str | None = None
     executor_setup_error: str | None = None
+    script_import_error: str | None = Field(default=None, max_length=500)
+    review_cannot_spawn: str | None = Field(default=None, max_length=500)
     failing: list[Annotated[str, Field(max_length=250)]] = Field(
         default_factory=list, max_length=20
     )
@@ -1068,7 +1070,7 @@ class Coordinator:
 
         note = {
             **result.model_dump(exclude={"tail"}),
-            "tail": result.tail[-2_000:],
+            "tail": result.tail if result.timed_out else result.tail[-2_000:],
             "attempt": attempt,
         }
         if skipped is None:
@@ -1098,11 +1100,31 @@ class Coordinator:
             reason = result.hang
         elif result.report_missing and result.hang:
             reason = result.hang  # the produced code crashed the interpreter
-        elif verified and (result.failed or result.executor_setup_error):
+        elif verified and (
+            result.executor_setup_error
+            or result.failing
+            or (result.failed and not (result.script_import_error or result.review_cannot_spawn))
+        ):
             reason = (
                 result.executor_setup_error
                 or ", ".join(result.failing)
                 or f"pytest exited {result.exit_code}"
+            )
+        elif verified and result.review_cannot_spawn:
+            return Failure(
+                kind=FailureKind.TRANSIENT,
+                reason=(
+                    "this sandbox cannot start processes "
+                    f"({result.review_cannot_spawn}). Use runpy as described in the test prompt."
+                ),
+            )
+        elif verified and result.script_import_error:
+            return Failure(
+                kind=FailureKind.TRANSIENT,
+                reason=(
+                    "your tests imported a script that reads its command line or input "
+                    f"when loaded ({result.script_import_error}). Run it with subprocess."
+                ),
             )
         else:
             if result.report_missing:
@@ -1141,27 +1163,58 @@ class Coordinator:
             if result.disk_low
             else result.reason_not_run or "review sandbox unavailable"
         )
-        [previous] = self.store.conn.execute(
-            """SELECT COUNT(*) FROM audit_log AS pause
-               WHERE pause.subtask_id = ? AND pause.action = 'review_failed'
-                 AND pause.to_status = 'paused'
-                 AND json_extract(pause.details_json, '$.failure') = 'outage'
-                 AND pause.seq > COALESCE(
-                     (SELECT MAX(seq) FROM audit_log
-                      WHERE subtask_id = pause.subtask_id
-                        AND (action IN ('attempt_started', 'verdict')
-                             OR (action = 'review_tests'
-                                 AND NOT COALESCE(json_extract(details_json, '$.disk_low'), 0)
-                                 AND NOT COALESCE(
-                                     json_extract(details_json, '$.sandbox_unavailable'), 0
-                                 )))), 0)""",
-            (subtask.id,),
-        ).fetchone()
-        if previous >= 10:
-            minutes = previous * SANDBOX_RETRY_SECONDS // 60
+        # Older pauses may carry the kind in the preceding note or the recorded cause.
+        outages = self.store.conn.execute(
+            """WITH outages AS (
+                   SELECT pause.seq, pause.ts, COALESCE(
+                       json_extract(pause.details_json, '$.disk_low'),
+                       (SELECT json_extract(note.details_json, '$.disk_low')
+                        FROM audit_log AS note
+                        WHERE note.seq = pause.seq - 1 AND note.subtask_id = pause.subtask_id
+                          AND note.action = 'review_tests'),
+                       CASE WHEN COALESCE(json_extract(pause.details_json, '$.cause'), '')
+                                     LIKE 'disk space too low%'
+                                  OR COALESCE(json_extract(pause.details_json, '$.reason'), '')
+                                     LIKE 'disk space too low%'
+                            THEN 1 ELSE :disk_low END
+                   ) AS disk_low
+                   FROM audit_log AS pause
+                   WHERE pause.subtask_id = :subtask_id AND pause.action = 'review_failed'
+                     AND pause.to_status = 'paused'
+                     AND json_extract(pause.details_json, '$.failure') = 'outage'
+                     AND pause.seq > COALESCE(
+                         (SELECT MAX(seq) FROM audit_log
+                          WHERE subtask_id = pause.subtask_id
+                            AND (action IN ('attempt_started', 'verdict')
+                                 OR (action = 'review_tests'
+                                     AND NOT COALESCE(json_extract(details_json, '$.disk_low'), 0)
+                                     AND NOT COALESCE(
+                                         json_extract(details_json, '$.sandbox_unavailable'), 0
+                                     )))), 0)
+               )
+               SELECT ts, disk_low FROM outages ORDER BY seq DESC""",
+            {"subtask_id": subtask.id, "disk_low": int(result.disk_low)},
+        ).fetchall()
+        if len(outages) >= 10:
+            next_pause = self.store.clock()
+            elapsed = 0.0
+            for ts, disk_low in outages:
+                if bool(disk_low) != result.disk_low:
+                    break
+                pause = db.parse_iso(ts)
+                gap = (next_pause - pause).total_seconds()
+                elapsed += min(max(0, gap), 2 * SANDBOX_RETRY_SECONDS)
+                next_pause = pause
+            minutes = max(1, int(elapsed // 60))
+            prefix = (
+                "disk space has been too low"
+                if result.disk_low
+                else "the sandbox has been unavailable"
+            )
+            unit = "minute" if minutes == 1 else "minutes"
             return Failure(
                 kind=FailureKind.PERMANENT,
-                reason=f"the sandbox has been unavailable for {minutes} minutes: {reason}",
+                reason=f"{prefix} for {minutes} {unit}: {reason}",
             )
         return Failure(
             kind=FailureKind.OUTAGE,
@@ -1276,6 +1329,15 @@ class Coordinator:
                     reason=review.reason,
                     paused_until=review.paused_until,
                     action="review_failed",
+                    details=(
+                        {
+                            "disk_low": bool(
+                                (skipped and skipped.disk_low) or (note and note.get("disk_low"))
+                            )
+                        }
+                        if review.kind is FailureKind.OUTAGE
+                        else None
+                    ),
                     review=token,
                     review_tests=note,
                 )
