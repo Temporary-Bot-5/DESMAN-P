@@ -1184,7 +1184,7 @@ class Coordinator:
                    )
                )
                SELECT COUNT(*), (SELECT ts FROM current_run ORDER BY seq LIMIT 1)
-               FROM current_run""",
+               FROM outages""",
             {"subtask_id": subtask.id, "disk_low": int(result.disk_low)},
         ).fetchone()
         if previous >= 10:

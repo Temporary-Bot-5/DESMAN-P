@@ -40,7 +40,7 @@ permissions. The reviewer has no tools.
      The runner starts dumping stacks every five seconds before importing pytest. It
      disables pytest's faulthandler plugin so an earlier failure cannot cancel the watchdog.
      Attribution uses the last dump before termination, with one fallback if that dump
-     cannot be attributed. Timeout feedback retains only the last complete dump.
+     is incomplete. Timeout feedback retains only the last complete dump.
      An executor import that hangs can therefore go back to the executor. A run the produced
      code kills (a segfault or abort: the runner's faulthandler prints the stack, no report is
      written) goes back the same way.
@@ -56,10 +56,10 @@ permissions. The reviewer has no tools.
      on the curated common PyPI import list.
    - Low disk space pauses every qualifying review, including when copying fails. Reviews
      skip the model call while free space remains below the recorded threshold. An unavailable
-     sandbox also pauses required reviews. After ten consecutive pauses of the same kind
-     (disk space or sandbox availability), a continuing outage goes to the person with its
-     reason and the elapsed whole minutes since the first pause of that run (at least one). A non-outage test note
-     or any verdict resets the count for that execution attempt.
+     sandbox also pauses required reviews. After ten consecutive outage pauses, a continuing
+     outage goes to the person with the current cause and the elapsed whole minutes since the
+     first pause in the current run of that kind (at least one). A non-outage test note or any
+     verdict resets the count for that execution attempt.
 
 ## Consequences
 

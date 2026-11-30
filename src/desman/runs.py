@@ -770,6 +770,8 @@ _REVIEW_REPORT_LIMIT = 1024 * 1024
 _REVIEW_DUMP_PERIOD = 5
 _REVIEW_RUNNER = "run_review.py"
 _REVIEW_SCRIPT_INPUT = re.compile(rb"\b(?:sys\.(?:argv|stdin)\b|input\s*\()")
+_REVIEW_ARGV_INPUT = re.compile(rb"\b(?:sys\.argv\b|parse_args\s*\(|getopt\b)")
+_REVIEW_STDIN_INPUT = re.compile(rb"\b(?:sys\.stdin\b|input\s*\()")
 
 
 def _review_runner() -> str:
@@ -903,12 +905,19 @@ _REVIEW_DUMP = re.compile(
 )
 
 
+def _review_dump_complete(dump: str) -> bool:
+    # An interrupted dump can end at its header, thread heading or a partial frame.
+    return bool(re.search(r'(?m)^  File ".+", line \d+ in .+\n\Z', dump))
+
+
 def _review_hang(stderr: str, root: Path, copied_files: set[str], reviewer_file: str) -> str | None:
-    # A kill can interrupt the last dump before it contains enough frames to attribute the hang.
-    for dump in reversed(_REVIEW_DUMP.findall(stderr)[-2:]):
-        if blame := _blame_stack(dump, root, copied_files, reviewer_file, "hung"):
-            return blame
-    return None
+    dumps = _REVIEW_DUMP.findall(stderr)
+    if not dumps:
+        return None
+    dump = dumps[-1]
+    if len(dumps) > 1 and not _review_dump_complete(dump):
+        dump = dumps[-2]
+    return _blame_stack(dump, root, copied_files, reviewer_file, "hung")
 
 
 def _review_crash(
@@ -961,10 +970,12 @@ def _blame_stack(
 
 def _review_script_input_error(line: bytes, error_text: str) -> bool:
     exception = error_text.partition(":")[0]
-    if exception in {"EOFError", "SystemExit"}:
-        return True
-    if exception == "OSError":
-        return "reading from stdin while output is captured" in error_text
+    if exception == "SystemExit":
+        return bool(_REVIEW_ARGV_INPUT.search(line))
+    if exception == "EOFError" or (
+        exception == "OSError" and "reading from stdin while output is captured" in error_text
+    ):
+        return bool(_REVIEW_STDIN_INPUT.search(line))
     return exception in {"IndexError", "ValueError"} and bool(_REVIEW_SCRIPT_INPUT.search(line))
 
 
@@ -1040,6 +1051,17 @@ def _summary_matches(stdout: str, counts: dict[str, int]) -> bool:
             continue
         summaries.append(summary)
     return summaries == [counts]
+
+
+def _review_issue_text(issue: ET.Element) -> str:
+    return next(
+        (
+            line.removeprefix("E").strip()
+            for line in reversed((issue.text or "").splitlines())
+            if line.startswith("E ") and line[1:].strip()
+        ),
+        issue.get("message", "pytest error outside the test call"),
+    )[:500]
 
 
 def _read_review_report(
@@ -1129,21 +1151,11 @@ def _read_review_report(
         )
         if teardown_error:
             all_issues_need_packages = False
-        diagnostic = error if error is not None else issue
-        if diagnostic is None:
-            continue
-        error_text = next(
-            (
-                line.removeprefix("E").strip()
-                for line in reversed((diagnostic.text or "").splitlines())
-                if line.startswith("E ") and line[1:].strip()
-            ),
-            diagnostic.get("message", "pytest error outside the test call"),
-        )[:500]
         if error is not None and collection_setup_error is None:
-            collection_setup_error = error_text
+            collection_setup_error = _review_issue_text(error)
         if issue is None:
             continue
+        error_text = _review_issue_text(issue)
         missing = None
         if collection_error or setup_error or failure is not None:
             frames = _review_trace_frames(issue.text or "")
@@ -1417,8 +1429,7 @@ def _run_review_tests(
     )[-4_000:]
     if outcome.timed_out:
         for dump in reversed(_REVIEW_DUMP.findall(outcome.stderr)):
-            # An interrupted dump can end at its header, thread heading or a partial frame.
-            if dump.endswith("\n") and re.search(r'(?m)^  File ".+", line \d+ in .+\n$', dump):
+            if _review_dump_complete(dump):
                 dump = dump.rstrip()[:3_999]
                 tail = "\n".join(filter(None, (tail, dump)))[-4_000:]
                 break

@@ -2354,6 +2354,33 @@ def test_recorded_pytest_teardown_error(
         assert "RuntimeError: teardown broke" in note["could_not_run"]
 
 
+def test_script_input_failure_with_teardown_error(tmp_path: Path) -> None:
+    workspace = Workspace(tmp_path, "review-copy")
+    workspace.write("calc.py", "import argparse\nargparse.ArgumentParser().parse_args()\n")
+    workspace.write(
+        "report.xml",
+        '<testsuites><testsuite><testcase classname="test_review" name="test_answer">'
+        '<failure message="SystemExit: 2">calc.py:2: in &lt;module&gt;\n'
+        'E   SystemExit: 2</failure><error message="failed on teardown with RuntimeError">'
+        "E   RuntimeError: teardown broke</error></testcase></testsuite></testsuites>",
+    )
+    report = _read_review_report(
+        workspace,
+        "report.xml",
+        {"calc.py"},
+        {"calc"},
+        "test_review.py",
+        ast.parse("def test_answer(): import calc"),
+        "1 failed, 1 error in 0.01s",
+        1,
+        timed_out=False,
+    )
+    assert report is not None and report.verified
+    assert report.script_import_error == "calc.py: SystemExit: 2"
+    assert report.failing == []
+    assert report.collection_setup_error == "RuntimeError: teardown broke"
+
+
 @pytest.mark.parametrize(
     ("executor_hangs", "timed_out", "cutoff"),
     [(True, True, False), (True, True, True), (False, True, False), (False, False, False)],
@@ -2399,7 +2426,7 @@ def test_recorded_pytest_hang(
         )
         reviewer_dump = header + f'  File "{reviewer}", line 4 in test_answer\n' + pytest_frame
         latest_dump = executor_dump if executor_hangs else reviewer_dump
-        stderr = reviewer_dump + diagnostic + "\n" + latest_dump
+        stderr = executor_dump + diagnostic + "\n" + latest_dump
         if cutoff:
             stderr += header + '  File "/workspace/calc.py", line 3 in'
         return Outcome(
@@ -2623,6 +2650,17 @@ def test_collection_hang_blame(tmp_path: Path, function: str, reason: str) -> No
         ),
         ("missing(sys.argv)", "calc.py:1: in <module>", "NameError: name 'missing' is not defined"),
         (
+            "import sys\nCONFIG = None\nif not CONFIG: sys.exit(1)",
+            "calc.py:3: in <module>",
+            "SystemExit: 1",
+        ),
+        ("raise EOFError()", "calc.py:1: in <module>", "EOFError"),
+        (
+            "raise OSError()",
+            "calc.py:1: in <module>",
+            "OSError: pytest: reading from stdin while output is captured!",
+        ),
+        (
             "from library import parse_args\nparse_args()",
             "calc.py:2: in <module>\n/usr/lib/python3.12/site-packages/library.py:5: in parse_args",
             "ZeroDivisionError: division by zero",
@@ -2713,7 +2751,12 @@ def test_review_executor_function_input_failure(
     assert note["failing"] == ["test_review::test_x"]
 
 
-def test_mixed_review_outages_use_current_kind_duration(store: Store, clock: FakeClock) -> None:
+@pytest.mark.parametrize(
+    ("disk_pauses", "minutes"), [([False, True] * 5, 2), ([False] * 7 + [True] * 3, 6)]
+)
+def test_mixed_review_outages_use_current_kind_duration(
+    store: Store, clock: FakeClock, disk_pauses: list[bool], minutes: int
+) -> None:
     task_id = submitted(store)
     sandbox_outage = "backend went away"
     coord = Coordinator(
@@ -2727,11 +2770,8 @@ def test_mixed_review_outages_use_current_kind_duration(store: Store, clock: Fak
         ),
         sleep=clock.sleep,
     )
-    for _ in range(9):
-        assert coord.tick(task_id, [])
-        clock.advance(5 * 60)
-    sandbox_outage = ""
-    for _ in range(10):
+    for disk_low in disk_pauses:
+        sandbox_outage = "" if disk_low else "backend went away"
         assert coord.tick(task_id, [])
         [sub] = store.list_subtasks(task_id)
         assert sub.status is SubtaskStatus.PAUSED
@@ -2742,6 +2782,8 @@ def test_mixed_review_outages_use_current_kind_duration(store: Store, clock: Fak
         for row in store.audit_log(task_id)
         if row["action"] == "review_failed"
     ]
-    assert [f["failure"] for f in failures] == ["outage"] * 19 + ["permanent"]
-    assert [f["disk_low"] for f in failures[:-1]] == [False] * 9 + [True] * 10
-    assert failures[-1]["cause"] == "disk space has been too low for 20 minutes: disk space too low"
+    assert [f["failure"] for f in failures] == ["outage"] * 10 + ["permanent"]
+    assert [f["disk_low"] for f in failures[:-1]] == disk_pauses
+    assert failures[-1]["cause"] == (
+        f"disk space has been too low for {minutes} minutes: disk space too low"
+    )
