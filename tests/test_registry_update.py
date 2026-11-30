@@ -1091,6 +1091,8 @@ def test_timer_retry_keeps_an_install_failure_visible(
         "import marshal",
         "from . import x",
         "from functools import cache",
+        "from typing import get_type_hints\nget_type_hints(f)",
+        "import typing\ntyping.get_type_hints(f)",
         "from importlib import import_module",
         "getattr(x, 'y')",
         "locals()['MIGRATIONS'] = ()",

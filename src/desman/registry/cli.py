@@ -55,7 +55,7 @@ class RegistryGroup(click.Group):
     def invoke(self, ctx: click.Context) -> Any:
         try:
             return super().invoke(ctx)
-        except (sqlite3.Error, ValidationError) as e:
+        except sqlite3.Error as e:
             # e.g. a read during an update's recovery, on a schema this code does not know
             raise click.ClickException(
                 t("The registry database reported an error: {error}", error=str(e))
@@ -500,30 +500,41 @@ def _open_registry(path: Path) -> sqlite3.Connection:
 def _read_db(ctx: click.Context) -> sqlite3.Connection:
     """The database for a command that only reads, opened read only: it never writes.
 
-    A database that still needs a migration goes through _open_db (the update lock); during
-    an update or its recovery it is read as it is. Commands that sweep expired leases or
-    tick clusters write: they use _open_db.
+    A database that still needs a migration, or that a read-only connection cannot open (a
+    WAL left by a killed server needs a writer to recover), goes through _open_db (the update
+    lock); during an update or its recovery it is read as it is. Commands that sweep expired
+    leases or tick clusters write: they use _open_db.
     """
     directory = _dir(ctx)
     path = directory / store.DB_NAME
     if not path.is_file():
         return _open_db(ctx)  # a fresh registry: create it the usual way
-    conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+    recovery = (directory / store.UPDATE_MARKER).exists()
+    try:
+        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+    except sqlite3.Error:
+        if recovery:
+            raise  # RegistryGroup.invoke tells it
+        return _open_db(ctx)
     try:
         conn.row_factory = sqlite3.Row
         version = int(conn.execute("PRAGMA user_version").fetchone()[0])
-    except BaseException:
-        conn.close()  # RegistryGroup.invoke tells a sqlite3.Error
-        raise
-    if (directory / store.UPDATE_MARKER).exists():
-        return conn  # recovery: read what is there
-    if version == len(store.MIGRATIONS):
-        try:
+        if recovery:
+            return conn  # read what is there
+        if version == len(store.MIGRATIONS):
             db.verify_schema(conn, store.MIGRATIONS, fresh=store.FRESH)
-        except db.SchemaMismatchError as e:
-            conn.close()
-            raise click.ClickException(str(e)) from e
-        return conn
+            return conn
+    except db.SchemaMismatchError as e:
+        conn.close()
+        raise click.ClickException(str(e)) from e
+    except sqlite3.Error:
+        conn.close()
+        if recovery:
+            raise
+        return _open_db(ctx)
+    except BaseException:
+        conn.close()
+        raise
     conn.close()
     if version > len(store.MIGRATIONS):
         raise click.ClickException(admin.schema_error(path))

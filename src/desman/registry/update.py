@@ -127,6 +127,7 @@ def _binds(node: ast.AST) -> str | None:
 _REFLECTION = frozenset(
     {"globals", "locals", "vars", "setattr", "getattr", "delattr", "exec", "eval", "compile"}
     | {"__import__", "__builtins__", "breakpoint"}
+    | {"get_type_hints", "get_annotations"}  # evaluate string annotations in the globals
 )
 _FRAME_ATTRS = ("f_", "gi_", "cr_", "ag_", "tb_")
 _STORE_IMPORTS = frozenset(
@@ -174,7 +175,11 @@ def _candidate_schema(source: str) -> int | None:
         or isinstance(node, ast.Name)
         and node.id in _REFLECTION
         or isinstance(node, ast.Attribute)
-        and (node.attr.startswith("__") or node.attr.startswith(_FRAME_ATTRS))
+        and (
+            node.attr.startswith("__")
+            or node.attr.startswith(_FRAME_ATTRS)
+            or node.attr in _REFLECTION
+        )
         or isinstance(node, ast.Import | ast.ImportFrom)
         and any(name.split(".")[0] not in _STORE_IMPORTS for name in _imported(node))
         for node in ast.walk(tree)
@@ -283,7 +288,7 @@ def update(
     with (directory / store.UPDATE_LOCK).open("a+b") as lock:
         # An admin command (daily's backup, release accept) holds the lock while it runs
         # (admin.outside_update), health probes it for a moment: wait up to ten minutes.
-        attempts = 3000
+        attempts = 10 if check else 3000  # a dry run answers at once
         for attempt in range(attempts):
             try:
                 filelock.lock(lock.fileno(), blocking=False)
