@@ -6,6 +6,10 @@ decisions and append-only root-signed releases (migration 7); rejection reasons 
 The same rules as the node's database (`core/db.py`, whose helpers it uses): append-only
 migrations, WAL, `BEGIN IMMEDIATE` for writes, a schema check on open.
 
+`desman-registry update` reads `MIGRATIONS` from this file without running it
+(`update._candidate_schema`): keep its imports to `update._STORE_IMPORTS`, use no dunder
+attribute or reflection, or every release waits for `--allow-schema` as an unknown schema.
+
 - `nodes`: every node that registered — its public key, whether it takes part (`active`) or
   `left`, what it lends, when it was seen last. A node is never deleted: its history is the
   log's.
@@ -52,6 +56,7 @@ from desman.net.protocol import Capability
 DIR_ENV: Final = "DESMAN_REGISTRY_DIR"
 DB_NAME: Final = "registry.db"
 UPDATE_MARKER: Final = "update-in-progress"
+UPDATE_LOCK: Final = "update.lock"
 ROOT_KEY: Final = "root.key"
 OPERATOR_KEY: Final = "operator.key"
 APPOINTER_KEY: Final = "appointer.key"
@@ -474,9 +479,12 @@ def default_dir() -> Path:
 
 
 def update_running(directory: Path) -> bool:
-    """Whether `desman-registry update` holds its lock now (read only: never creates it)."""
+    """Whether the update lock is held now (read only: never creates the file).
+
+    Without the marker an admin command may hold it too (admin.outside_update); while the
+    marker exists only the updater takes it, and only health probes it."""
     try:
-        with (directory / "update.lock").open("r+b") as f:
+        with (directory / UPDATE_LOCK).open("r+b") as f:
             try:
                 filelock.lock(f.fileno(), blocking=False)
             except BlockingIOError:

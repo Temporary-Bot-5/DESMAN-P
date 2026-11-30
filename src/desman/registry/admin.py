@@ -19,6 +19,9 @@ import os
 import re
 import shutil
 import sqlite3
+import time
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -28,7 +31,7 @@ from typing import Final
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from desman.core import db
+from desman.core import db, filelock
 from desman.core.atomic import replace_file
 from desman.i18n import t
 from desman.net import catalog, operator_records, protocol, sign
@@ -583,6 +586,73 @@ def backup_files(directory: Path) -> list[Path]:
     )
 
 
+@contextmanager
+def outside_update(
+    directory: Path, *, sleep: Callable[[float], None] = time.sleep, wait: float = 60.0
+) -> Iterator[None]:
+    """Hold the update lock while an admin command uses the database.
+
+    The updater backs the database up before it installs a release and restores that copy on
+    rollback: a write made meanwhile would be lost. So no command opens the database while
+    an update runs or its marker waits for manual recovery, and no update starts during one.
+    The lock is exclusive (Windows has no shared one): commands take turns, waiting up to
+    `wait` seconds; the updater waits up to ten minutes.
+    """
+    marker = directory / store.UPDATE_MARKER
+    if marker.exists():
+        # Never touch the lock then, not even to probe it: health tells "update running" from
+        # "recovery needed" by whether the updater holds it.
+        raise AdminError(
+            t(
+                "A registry update is running or needs manual recovery (desman-registry health says which)."
+            )
+        )
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (directory / store.UPDATE_LOCK).open("a+b") as lock:
+        attempts = max(1, int(wait / 0.2))
+        for attempt in range(attempts):
+            try:
+                filelock.lock(lock.fileno(), blocking=False)
+                break
+            except BlockingIOError:
+                if marker.exists():
+                    raise AdminError(t("A registry update is running.")) from None
+                if attempt == attempts - 1:
+                    raise AdminError(
+                        t(
+                            "The registry is busy (an update or another admin command); try again in a moment."
+                        )
+                    ) from None
+                sleep(0.2)
+        try:
+            if marker.exists():  # put back by hand meanwhile
+                raise AdminError(t("A previous registry update needs manual recovery."))
+            yield
+        finally:
+            filelock.unlock(lock.fileno())
+
+
+def schema_error(path: Path) -> str:
+    """What to tell the person when store.open_registry refuses the database's schema."""
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    except (sqlite3.Error, OSError, ValueError) as e:
+        return t(
+            "The registry database at {path} could not be checked: {error}",
+            path=str(path),
+            error=str(e),
+        )
+    if version > len(store.MIGRATIONS):
+        return t(
+            "The registry database at {path} was created by a newer desman-registry; update desman-registry.",
+            path=str(path),
+        )
+    return t(
+        "This release changes the registry database, and the update in progress has no consent for that (desman-registry update --allow-schema)."
+    )
+
+
 @dataclass(frozen=True)
 class Daily:
     trust: TrustListed | None
@@ -592,36 +662,38 @@ class Daily:
 
 
 def daily(
-    directory: Path, *, days: int, keep: int, now: datetime, root_key: Path | None = None
+    directory: Path,
+    *,
+    days: int,
+    keep: int,
+    now: datetime,
+    root_key: Path | None = None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> Daily:
     """Signing failure must not prevent the independent backup."""
-    if (directory / store.UPDATE_MARKER).exists():
-        try:
-            running = store.update_running(directory)
-        except OSError:
-            running = False
-        if running:
-            raise AdminError(t("A registry update is running."))
-        raise AdminError(t("A previous registry update needs manual recovery."))
     if not 1 <= keep <= 365:
         raise ValueError("keep must be between 1 and 365")
-    signed = None
-    error = None
-    try:
-        root = load_root_key(directory / store.ROOT_KEY if root_key is None else root_key)
-        conn = store.open_registry(directory / store.DB_NAME)
+    # A long admin command (release accept) or an update may hold the lock for minutes.
+    with outside_update(directory, sleep=sleep, wait=900.0):
+        signed = None
+        error = None
         try:
-            signed = sign_trust_list(conn, root, days=days, now=now)
-        finally:
-            conn.close()
-    except Exception as e:
-        error = str(e)
-    try:
-        return _daily_backup(directory, keep=keep, now=now, signed=signed, error=error)
-    except (AdminError, OSError, sqlite3.Error) as e:
-        if error is not None:
-            raise AdminError(f"{error}; {e}") from e
-        raise
+            root = load_root_key(directory / store.ROOT_KEY if root_key is None else root_key)
+            conn = store.open_registry(directory / store.DB_NAME)
+            try:
+                signed = sign_trust_list(conn, root, days=days, now=now)
+            finally:
+                conn.close()
+        except db.SchemaVersionError:
+            error = schema_error(directory / store.DB_NAME)
+        except Exception as e:
+            error = str(e)
+        try:
+            return _daily_backup(directory, keep=keep, now=now, signed=signed, error=error)
+        except (AdminError, OSError, sqlite3.Error) as e:
+            if error is not None:
+                raise AdminError(f"{error}; {e}") from e
+            raise
 
 
 def _backup_stamp(path: Path) -> datetime | None:

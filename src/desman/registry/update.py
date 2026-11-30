@@ -94,7 +94,7 @@ def release_message(tag: str, commit: str) -> bytes:
     if not re.fullmatch(r"v[0-9A-Za-z._+-]+", tag) or not re.fullmatch(
         r"[0-9a-f]{40}|[0-9a-f]{64}", commit
     ):
-        raise ValueError("Expected a release tag and a full commit ID.")
+        raise ValueError(t("Expected a release tag and a full commit ID."))
     return f"DESMAN-REGISTRY-UPDATE-v1\n{tag}\n{commit}\n".encode("ascii")
 
 
@@ -117,6 +117,29 @@ def _binds(node: ast.AST) -> str | None:
     if isinstance(node, ast.MatchMapping):
         return node.rest
     return None
+
+
+# The reader refuses a module that could reach its own globals by another road than the
+# name (frames, __dict__, exec through pickle...): store.py may import only these, and use no
+# dunder attribute (its docstring says so; a test reads the real file). This keeps the
+# consent question honest for ordinary code; the guard is the root signature and the schema
+# check after installation, which rolls back a change made without consent.
+_REFLECTION = frozenset(
+    {"globals", "locals", "vars", "setattr", "getattr", "delattr", "exec", "eval", "compile"}
+    | {"__import__", "__builtins__", "breakpoint"}
+    | {"get_type_hints", "get_annotations"}  # evaluate string annotations in the globals
+)
+_FRAME_ATTRS = ("f_", "gi_", "cr_", "ag_", "tb_")
+_STORE_IMPORTS = frozenset(
+    {"__future__", "bisect", "hashlib", "json", "os", "sqlite3", "uuid", "collections"}
+    | {"contextlib", "dataclasses", "datetime", "pathlib", "typing", "cryptography", "desman"}
+)
+
+
+def _imported(node: ast.Import | ast.ImportFrom) -> list[str]:
+    if isinstance(node, ast.ImportFrom):
+        return [node.module or ""] if node.level == 0 else [""]  # relative: refused
+    return [alias.name for alias in node.names]
 
 
 def _candidate_schema(source: str) -> int | None:
@@ -150,7 +173,15 @@ def _candidate_schema(source: str) -> int | None:
             and not isinstance(node.ctx, ast.Load)
         )
         or isinstance(node, ast.Name)
-        and node.id in {"globals", "vars", "setattr", "exec", "eval", "__import__"}
+        and node.id in _REFLECTION
+        or isinstance(node, ast.Attribute)
+        and (
+            node.attr.startswith("__")
+            or node.attr.startswith(_FRAME_ATTRS)
+            or node.attr in _REFLECTION
+        )
+        or isinstance(node, ast.Import | ast.ImportFrom)
+        and any(name.split(".")[0] not in _STORE_IMPORTS for name in _imported(node))
         for node in ast.walk(tree)
     ):
         return None
@@ -202,14 +233,17 @@ def _wait_health(
     runner: Runner,
     sleep: Callable[[float], None],
     command: list[str],
-    *,
-    rollback: bool = False,
 ) -> None:
-    if rollback:
-        command = [*command, "--json"]
+    """Wait until the database and the server answer.
+
+    Other checks (an expired assignment, an old backup or trust list, little disk space) fail
+    with any release: they would roll a good one back, so they are not waited for. A release
+    that breaks one of them is seen by the health timer, not by the install.
+    """
+    command = [*command, "--json"]
     for attempt in range(30):
         result = runner(command, cwd=app)
-        if result.returncode == 0 or (rollback and _registry_ready(result.stdout)):
+        if result.returncode == 0 or _registry_ready(result.stdout):
             return
         if attempt < 29:
             sleep(2)
@@ -251,15 +285,21 @@ def update(
                 path=str(directory / store.DB_NAME),
             )
         )
-    with (directory / "update.lock").open("a+b") as lock:
-        for attempt in range(10):
+    with (directory / store.UPDATE_LOCK).open("a+b") as lock:
+        # An admin command (daily's backup, release accept) holds the lock while it runs
+        # (admin.outside_update), health probes it for a moment: wait up to ten minutes.
+        attempts = 10 if check else 3000  # a dry run answers at once
+        for attempt in range(attempts):
             try:
                 filelock.lock(lock.fileno(), blocking=False)
                 break
             except BlockingIOError:
-                # health and daily probe this lock for a moment (store.update_running)
-                if attempt == 9:
-                    return t("Another registry update is running."), True
+                if attempt == attempts - 1:
+                    # Nothing was checked or installed: not a success, whoever ran it (a
+                    # timer run tries again tomorrow).
+                    return t(
+                        "The registry is busy (an update or another admin command); try again in a moment."
+                    ), False
                 sleep(0.2)
         previous = None
         if threading.current_thread() is threading.main_thread():
@@ -320,7 +360,10 @@ def _update(
         except (OSError, subprocess.SubprocessError, RuntimeError):
             timers_down = True
 
-    git("fetch", "--tags", "origin")
+    # --force: a tag the owner re-signed under the same name replaces the local copy
+    # (a plain fetch refuses to clobber it and every later update would fail). The
+    # signature and forward ancestry are checked below either way.
+    git("fetch", "--tags", "--force", "origin")
     tags = git(
         "-c", "versionsort.suffix=-", "tag", "--merged", "origin/master", "--sort=-v:refname", "v*"
     ).splitlines()
@@ -492,7 +535,7 @@ def _update(
             rolled_back = False
         if rolled_back and touched:
             try:
-                _wait_health(app, runner, sleep, health_command, rollback=True)
+                _wait_health(app, runner, sleep, health_command)
                 marker.unlink(missing_ok=True)
             except (OSError, subprocess.SubprocessError, RuntimeError) as e:
                 rollback_errors.append({"step": "health", "reason": str(e)[:500]})
