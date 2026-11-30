@@ -355,9 +355,8 @@ owner. A failed probe is reported as an unknown schema, separately from a known 
 The updater stops the service and maintenance timers, saves an integrity-checked pre-update backup in
 `backups/registry-preupdate-*.db` (keeps the latest 14), installs the release and restarts
 the server. The installation is judged by the candidate's `database` and `server` health
-checks and by checks that fail anew: one that already failed before the update (an expired
-assignment, an old backup, little disk space) says nothing about the release and does not
-roll a good one back. The `update-in-progress` marker in the registry data directory records whether
+checks only: an expired assignment, an old backup or trust list or little disk space fail
+`health` with any release and do not roll a good one back (the health timer reports them). The `update-in-progress` marker in the registry data directory records whether
 the owner gave schema consent (its text is `allow-schema` or `no-schema`; health says
 "running" (a warning) while the updater holds `update.lock`, and "manual recovery" (a failure,
 so `health` exits non-zero) otherwise; an update that changed nothing never leaves the marker). Without consent, the service requires an exact schema
@@ -375,7 +374,7 @@ the same lock while they run and refuse while an update runs or its marker is in
 write made after the pre-update backup would be lost to a rollback. Commands that only read
 (`log`, `nodes`, `operators`, `reports`, `trust show`, ...) still work then, read only;
 `jobs`, `inbox` and `clusters` sweep expired leases as they list, so they wait too. An update that finds such a command
-running reports that the registry is busy, and the next run tries again. The unit intentionally omits `NoNewPrivileges` because
+running reports that the registry is busy and exits non-zero; the next timer run tries again. The unit intentionally omits `NoNewPrivileges` because
 it controls other user units through `systemctl --user`.
 
 If an interrupted update leaves the marker, automatic updates report that manual

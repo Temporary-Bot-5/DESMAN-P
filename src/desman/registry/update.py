@@ -16,7 +16,6 @@ import sqlite3
 import subprocess
 import threading
 import time
-from collections import Counter
 from collections.abc import Callable
 from contextlib import closing, suppress
 from datetime import UTC, datetime, timedelta
@@ -229,21 +228,17 @@ def _wait_health(
     runner: Runner,
     sleep: Callable[[float], None],
     command: list[str],
-    baseline: Counter[str] | None = None,
 ) -> None:
-    """Wait until the database and the server answer, and nothing else fails anew.
+    """Wait until the database and the server answer.
 
-    Checks that failed before the update (an expired assignment, an old backup, little disk
-    space) say nothing about the release and would roll a good one back. `baseline`: the
-    checks that failed then; None (a rollback) waits for the core only.
+    Other checks (an expired assignment, an old backup or trust list, little disk space) fail
+    with any release: they would roll a good one back, so they are not waited for. A release
+    that breaks one of them is seen by the health timer, not by the install.
     """
     command = [*command, "--json"]
     for attempt in range(30):
         result = runner(command, cwd=app)
-        if result.returncode == 0 or (
-            _registry_ready(result.stdout)
-            and (baseline is None or not _failing(result.stdout) - baseline)
-        ):
+        if result.returncode == 0 or _registry_ready(result.stdout):
             return
         if attempt < 29:
             sleep(2)
@@ -262,41 +257,6 @@ def _registry_ready(output: str) -> bool:
     return {c["name"] for c in core if c.get("level") == "ok"} == {"database", "server"} and all(
         c.get("level") == "ok" for c in core
     )
-
-
-# The updater's own backup and install use disk: a `disk` failure during the update is not
-# the release's. `update` is the updater's own state.
-_NOT_THE_RELEASE = frozenset({"disk", "update"})
-
-
-def _failing(output: str) -> Counter[str]:
-    """How many checks of each name are at level fail in `health --json` (unreadable: none).
-
-    Counted, not a set: `assignments` and `backup` may each appear twice.
-    """
-    try:
-        value = json.loads(output)
-    except ValueError:
-        return Counter()
-    checks = value.get("checks") if isinstance(value, dict) else None
-    if not isinstance(checks, list):
-        return Counter()
-    return Counter(
-        str(c.get("name"))
-        for c in checks
-        if isinstance(c, dict)
-        and c.get("level") == "fail"
-        and c.get("name") not in _NOT_THE_RELEASE
-    )
-
-
-def _baseline(app: Path, runner: Runner, command: list[str]) -> Counter[str]:
-    """The checks failing before the update; unreadable (the old server down): none."""
-    try:
-        result = runner([*command, "--json"], cwd=app)
-    except (OSError, subprocess.SubprocessError):
-        return Counter()
-    return _failing(result.stdout) if _registry_ready(result.stdout) else Counter()
 
 
 def update(
@@ -329,11 +289,11 @@ def update(
                 # health and daily probe this lock for a moment (store.update_running);
                 # an admin command holds it while it runs (admin.outside_update)
                 if attempt == 9:
-                    # A timer run tries again tomorrow; an explicit request did not happen.
-                    explicit = to is not None or allow_schema
+                    # Nothing was checked or installed: not a success, whoever ran it (a
+                    # timer run tries again tomorrow).
                     return t(
-                        "The registry is busy (another update or an admin command); the next run tries again."
-                    ), not explicit
+                        "The registry is busy (an update or another admin command); try again in a moment."
+                    ), False
                 sleep(0.2)
         previous = None
         if threading.current_thread() is threading.main_thread():
@@ -501,13 +461,10 @@ def _update(
     changed = False
     service = "desman-registry.service"
     health_command = [str(app / ".venv/bin/desman-registry"), "--dir", str(directory), "health"]
-    baseline: Counter[str] = Counter()
     touched = False  # the service was stopped: a failure must start it again
     interrupted = True  # cleared when the try or its rollback handler ends normally
     try:
         _command(runner, app, ["systemctl", "--user", "stop", *TIMERS])
-        # What fails already (read only) is not held against the release.
-        baseline = _baseline(app, runner, health_command)
         step = "stop service"
         touched = True
         _command(
@@ -526,7 +483,7 @@ def _update(
         step = "restart"
         _command(runner, app, ["systemctl", "--user", "restart", service])
         step = "health"
-        _wait_health(app, runner, sleep, health_command, baseline)
+        _wait_health(app, runner, sleep, health_command)
         if not allow_schema and _changed_schema(directory / store.DB_NAME, current):
             raise RuntimeError("database schema changed without consent")
         marker.unlink()

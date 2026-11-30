@@ -58,7 +58,7 @@ class RegistryGroup(click.Group):
         except sqlite3.Error as e:
             # e.g. a read during an update's recovery, on a schema this code does not know
             raise click.ClickException(
-                t("The registry database could not be read: {error}", error=str(e))
+                t("The registry database reported an error: {error}", error=str(e))
             ) from e
 
 
@@ -512,7 +512,14 @@ def _read_db(ctx: click.Context) -> sqlite3.Connection:
         version = int(conn.execute("PRAGMA user_version").fetchone()[0])
     except sqlite3.Error as e:
         raise click.ClickException(str(e)) from e
-    if version == len(store.MIGRATIONS) or (directory / store.UPDATE_MARKER).exists():
+    if (directory / store.UPDATE_MARKER).exists():
+        return conn  # recovery: read what is there
+    if version == len(store.MIGRATIONS):
+        try:
+            db.verify_schema(conn, store.MIGRATIONS, fresh=store.FRESH)
+        except db.SchemaMismatchError as e:
+            conn.close()
+            raise click.ClickException(str(e)) from e
         return conn
     conn.close()
     if version > len(store.MIGRATIONS):

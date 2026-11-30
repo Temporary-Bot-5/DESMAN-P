@@ -598,6 +598,17 @@ def outside_update(
     The lock is exclusive (Windows has no shared one): commands take turns, waiting up to
     `wait` seconds; the updater waits only a moment and tries again on its next run.
     """
+    marker = directory / store.UPDATE_MARKER
+    if marker.exists():
+        # Never take the lock then: health tells "update running" from "recovery needed"
+        # by whether it is held.
+        try:
+            running = store.update_running(directory)
+        except OSError:
+            running = False
+        if running:
+            raise AdminError(t("A registry update is running."))
+        raise AdminError(t("A previous registry update needs manual recovery."))
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (directory / store.UPDATE_LOCK).open("a+b") as lock:
         attempts = max(1, int(wait / 0.2))
@@ -606,7 +617,7 @@ def outside_update(
                 filelock.lock(lock.fileno(), blocking=False)
                 break
             except BlockingIOError:
-                if (directory / store.UPDATE_MARKER).exists():
+                if marker.exists():
                     raise AdminError(t("A registry update is running.")) from None
                 if attempt == attempts - 1:
                     raise AdminError(
@@ -616,7 +627,7 @@ def outside_update(
                     ) from None
                 sleep(0.2)
         try:
-            if (directory / store.UPDATE_MARKER).exists():
+            if marker.exists():  # put back by hand meanwhile
                 raise AdminError(t("A previous registry update needs manual recovery."))
             yield
         finally:
@@ -668,7 +679,8 @@ def daily(
         raise AdminError(t("A previous registry update needs manual recovery."))
     if not 1 <= keep <= 365:
         raise ValueError("keep must be between 1 and 365")
-    with outside_update(directory, sleep=sleep):
+    # A long admin command (release accept) or an update may hold the lock for minutes.
+    with outside_update(directory, sleep=sleep, wait=900.0):
         signed = None
         error = None
         try:

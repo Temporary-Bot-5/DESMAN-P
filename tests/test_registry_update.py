@@ -185,7 +185,6 @@ def test_apply_order_and_journal(
     ]
     assert runner.calls[start:] == [
         ["systemctl", "--user", "stop", *update.TIMERS],
-        health,  # the baseline: what fails already is not the release's fault
         ["systemctl", "--user", "stop", "desman-registry.service", "desman-registry-daily.service"],
         ["backup"],
         ["git", "checkout", "--detach", NEW_COMMIT],
@@ -330,27 +329,6 @@ def test_install_ignores_failures_unrelated_to_the_release(
     assert not (directory / store.UPDATE_MARKER).exists()
 
 
-def test_install_rolls_back_a_check_that_fails_anew(
-    setup: tuple[Path, FakeRunner], clock: FakeClock
-) -> None:
-    directory, fake = setup
-
-    def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
-        if args[-2:] == ["health", "--json"]:
-            fails = ["disk"] + (["assignments"] if fake.checked_out == NEW_COMMIT else [])
-            checks = [{"name": "database", "level": "ok"}, {"name": "server", "level": "ok"}]
-            checks += [{"name": name, "level": "fail"} for name in fails]
-            return subprocess.CompletedProcess(args, 1, json.dumps({"checks": checks}), "")
-        return fake(args, cwd=cwd)
-
-    message, ok = update.update(
-        directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock()
-    )
-    assert not ok, message
-    failed = entries(directory)[-1]
-    assert failed.details["step"] == "health" and failed.details["rolled_back"]
-
-
 def test_failed_timer_restart_does_not_quarantine_restored_registry(
     setup: tuple[Path, FakeRunner], clock: FakeClock
 ) -> None:
@@ -417,8 +395,7 @@ def test_health_failure_rolls_back(
     failed = entries(directory)[-1]
     assert failed.action == "update_failed" and failed.details["rolled_back"]
     assert failed.details["step"] == "health"
-    # one baseline before the update, 30 tries of the candidate, one after the rollback
-    assert len([c for c in runner.calls if Path(c[0]).name == "desman-registry"]) == 32
+    assert len([c for c in runner.calls if Path(c[0]).name == "desman-registry"]) == 31
     assert update._schema(directory / store.DB_NAME) == len(store.MIGRATIONS)
     with store.connection(directory / store.DB_NAME) as conn:
         assert update.update_health(conn).level == "warn"
@@ -1389,7 +1366,8 @@ def test_release_message_refuses_malformed_input() -> None:
 
 def test_admin_commands_wait_outside_an_update(ready: Path, clock: FakeClock) -> None:
     # A write after the update's backup would be lost to its rollback: commands hold the
-    # update's lock, and refuse while it is taken or its marker waits for recovery.
+    # update's lock, and refuse while it is taken or its marker waits for recovery (then
+    # without taking the lock: health reads "update running" from it).
     with (ready / store.UPDATE_LOCK).open("a+b") as lock:
         filelock.lock(lock.fileno(), blocking=False)
         try:
@@ -1468,47 +1446,16 @@ def test_serve_tells_a_schema_refusal(ready: Path, monkeypatch: pytest.MonkeyPat
     assert result.exit_code == 1 and "--allow-schema" in result.output
 
 
-def test_install_counts_checks_of_the_same_name(
-    setup: tuple[Path, FakeRunner], clock: FakeClock
-) -> None:
-    # The operator's assignment had expired; the release breaks the appointer's: two
-    # `assignments` failures where there was one roll it back. `disk` never counts.
-    directory, fake = setup
-
-    def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
-        if args[-2:] == ["health", "--json"]:
-            new = fake.checked_out == NEW_COMMIT
-            fails = ["assignments"] + (["assignments", "disk"] if new else [])
-            checks = [{"name": "database", "level": "ok"}, {"name": "server", "level": "ok"}]
-            checks += [{"name": name, "level": "fail"} for name in fails]
-            return subprocess.CompletedProcess(args, 1, json.dumps({"checks": checks}), "")
-        return fake(args, cwd=cwd)
-
-    assert not update.update(
-        directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock()
-    )[1]
-    assert entries(directory)[-1].details["step"] == "health"
-    assert (
-        update._failing(
-            json.dumps(
-                {"checks": [{"name": "disk", "level": "fail"}, {"name": "update", "level": "fail"}]}
-            )
-        )
-        == {}
-    )
-
-
-def test_explicit_update_reports_busy_as_not_done(
-    setup: tuple[Path, FakeRunner], clock: FakeClock
-) -> None:
+def test_busy_update_is_not_done(setup: tuple[Path, FakeRunner], clock: FakeClock) -> None:
     directory, runner = setup
     with (directory / store.UPDATE_LOCK).open("a+b") as lock:
         filelock.lock(lock.fileno(), blocking=False)
         try:
-            message, ok = update.update(
-                directory, app=runner.app, runner=runner, sleep=clock.sleep, to="v2"
-            )
-            assert "busy" in message and not ok
+            for to in ("v2", None):
+                message, ok = update.update(
+                    directory, app=runner.app, runner=runner, sleep=clock.sleep, to=to
+                )
+                assert "busy" in message and not ok
         finally:
             filelock.unlock(lock.fileno())
 
@@ -1518,5 +1465,31 @@ def test_read_command_reports_an_unknown_schema(ready: Path) -> None:
     with closing(sqlite3.connect(ready / store.DB_NAME)) as conn, conn:
         conn.execute("DROP TABLE nodes")
     result = CliRunner().invoke(cli, ["--dir", str(ready), "nodes"])
-    assert result.exit_code == 1 and "could not be read" in result.output
+    assert result.exit_code == 1 and "reported an error" in result.output
     assert "Traceback" not in result.output
+
+
+def test_marker_refusal_never_takes_the_lock(ready: Path, clock: FakeClock) -> None:
+    (ready / store.UPDATE_MARKER).write_text("no-schema", encoding="ascii")
+    taken: list[int] = []
+    real = filelock.lock
+
+    def lock(fd: int, *, blocking: bool = True) -> None:
+        taken.append(fd)
+        real(fd, blocking=blocking)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(filelock, "lock", lock)
+        with (
+            pytest.raises(admin.AdminError, match="manual recovery"),
+            admin.outside_update(ready, sleep=clock.sleep),
+        ):
+            pass
+    assert not taken
+
+
+def test_read_command_verifies_the_schema(ready: Path) -> None:
+    with closing(sqlite3.connect(ready / store.DB_NAME)) as conn, conn:
+        conn.execute("ALTER TABLE nodes ADD COLUMN stray TEXT")
+    result = CliRunner().invoke(cli, ["--dir", str(ready), "nodes"])
+    assert result.exit_code == 1 and "Traceback" not in result.output
