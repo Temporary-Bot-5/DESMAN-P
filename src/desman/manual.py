@@ -78,8 +78,8 @@ _TOPICS = (
         "Code defaults to 16 tool rounds per subtask (8–48 via `/tuning --code-rounds N`). "
         "edit_file replaces exact fragments. Runs show exit codes and output tails. Results hold prose plus files. Review checks sources, dates, language "
         "(names/translations allowed) and coverage. Cite sources and gaps for partial live data. Split parts keep the request's language and feed honest partial findings into the combine step. Use snippets or other official sources for blocked pages. "
-        "Review tests need a verified pass in an offline copy. Failed tests and executor hangs retry execution. Script input at import, stops, quota and ambiguity retry review. "
-        "Low disk or required sandbox outages pause review for 60s. After ten pauses, outages escalate with the cause and elapsed minutes for the current outage kind. Blocked required tests need a person. Network jobs skip tests. Copy quotas include existing usage and tests. Missing curated PyPI imports can block tests.\n"
+        "Review needs a verified pass in an offline copy. Failed tests and executor hangs retry execution. Import-time script input, stops, quota and ambiguity retry review. "
+        "Low disk or required sandbox outages pause review for 60s. After ten same-kind pauses, continuing outages escalate with cause and duration. Blocked required tests go to the person. Network jobs skip tests. Copy quotas cover tests too. Missing PyPI packages can block tests.\n"
         "The interlocutor itself does nothing: only DESMAN's own messages tell what was done. "
         "Retellings copy task code in your latest message’s language.",
     ),

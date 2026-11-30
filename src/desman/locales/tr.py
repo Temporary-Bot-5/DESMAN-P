@@ -940,8 +940,12 @@ MESSAGES: dict[str, Forms] = {
     "{path}: not a valid fake LLM script:\n{error}": "{path}: geçerli bir sahte LLM senaryosu değil:\n{error}",
     "Using {provider} · {model} ({n} key)": ("{provider} · {model} kullanılıyor ({n} anahtar)",),
     "fake LLM script ran out: {error}": "sahte LLM senaryosu bitti: {error}",
-    "the sandbox has been unavailable for {minutes} minutes: {reason}": "Korumalı alan {minutes} dakikadır kullanılamıyor: {reason}",
-    "disk space has been too low for {minutes} minutes: {reason}": "{minutes} dakikadır yeterli disk alanı yok: {reason}",
+    "the sandbox has been unavailable for {n} minute: {reason}": (
+        "Korumalı alan {n} dakikadır kullanılamıyor: {reason}",
+    ),
+    "disk space has been too low for {n} minute: {reason}": (
+        "{n} dakikadır yeterli disk alanı yok: {reason}",
+    ),
     "Waiting {seconds} s for the sandbox. {reason}": "Korumalı alan için {seconds} sn bekleniyor. {reason}",
     "Waiting for the sandbox until {until}. {reason} (desman resume {ref})": "Korumalı alan için {until} zamanına kadar bekleniyor. {reason} (desman resume {ref})",
     "Waiting for the sandbox until {until}. {reason} (/resume {ref})": "Korumalı alan için {until} zamanına kadar bekleniyor. {reason} (/resume {ref})",

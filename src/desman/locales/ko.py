@@ -940,8 +940,12 @@ MESSAGES: dict[str, Forms] = {
     "{path}: not a valid fake LLM script:\n{error}": "{path}: 올바른 가짜 LLM 스크립트가 아닙니다:\n{error}",
     "Using {provider} · {model} ({n} key)": ("{provider} · {model} 사용 중 (키 {n}개)",),
     "fake LLM script ran out: {error}": "가짜 LLM 스크립트가 끝났습니다: {error}",
-    "the sandbox has been unavailable for {minutes} minutes: {reason}": "샌드박스를 {minutes}분 동안 사용할 수 없었습니다: {reason}",
-    "disk space has been too low for {minutes} minutes: {reason}": "{minutes}분 동안 디스크 공간이 부족했습니다: {reason}",
+    "the sandbox has been unavailable for {n} minute: {reason}": (
+        "샌드박스를 {n}분 동안 사용할 수 없었습니다: {reason}",
+    ),
+    "disk space has been too low for {n} minute: {reason}": (
+        "{n}분 동안 디스크 공간이 부족했습니다: {reason}",
+    ),
     "Waiting {seconds} s for the sandbox. {reason}": "샌드박스를 {seconds}초 동안 기다립니다. {reason}",
     "Waiting for the sandbox until {until}. {reason} (desman resume {ref})": "{until}까지 샌드박스를 기다립니다. {reason} (desman resume {ref})",
     "Waiting for the sandbox until {until}. {reason} (/resume {ref})": "{until}까지 샌드박스를 기다립니다. {reason} (/resume {ref})",

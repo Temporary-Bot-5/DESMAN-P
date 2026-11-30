@@ -940,8 +940,10 @@ MESSAGES: dict[str, Forms] = {
     "{path}: not a valid fake LLM script:\n{error}": "{path}：不是有效的模拟 LLM 脚本：\n{error}",
     "Using {provider} · {model} ({n} key)": ("正在使用 {provider} · {model}（{n} 个密钥）",),
     "fake LLM script ran out: {error}": "模拟 LLM 脚本已用完：{error}",
-    "the sandbox has been unavailable for {minutes} minutes: {reason}": "沙箱已不可用 {minutes} 分钟：{reason}",
-    "disk space has been too low for {minutes} minutes: {reason}": "磁盘空间已不足 {minutes} 分钟：{reason}",
+    "the sandbox has been unavailable for {n} minute: {reason}": (
+        "沙箱已不可用 {n} 分钟：{reason}",
+    ),
+    "disk space has been too low for {n} minute: {reason}": ("磁盘空间已不足 {n} 分钟：{reason}",),
     "Waiting {seconds} s for the sandbox. {reason}": "正在等待沙箱，等待 {seconds} 秒。{reason}",
     "Waiting for the sandbox until {until}. {reason} (desman resume {ref})": "等待沙箱至 {until}。{reason} (desman resume {ref})",
     "Waiting for the sandbox until {until}. {reason} (/resume {ref})": "等待沙箱至 {until}。{reason} (/resume {ref})",

@@ -1178,12 +1178,13 @@ class Coordinator:
                                      AND NOT COALESCE(
                                          json_extract(details_json, '$.sandbox_unavailable'), 0
                                      )))), 0)
-               )
-               SELECT COUNT(*), (
-                   SELECT ts FROM outages WHERE seq > COALESCE(
+               ), current_run AS (
+                   SELECT seq, ts FROM outages WHERE seq > COALESCE(
                        (SELECT MAX(seq) FROM outages WHERE disk_low != :disk_low), 0
-                   ) ORDER BY seq LIMIT 1
-               ) FROM outages""",
+                   )
+               )
+               SELECT COUNT(*), (SELECT ts FROM current_run ORDER BY seq LIMIT 1)
+               FROM current_run""",
             {"subtask_id": subtask.id, "disk_low": int(result.disk_low)},
         ).fetchone()
         if previous >= 10:
@@ -1195,9 +1196,10 @@ class Coordinator:
                 if result.disk_low
                 else "the sandbox has been unavailable"
             )
+            unit = "minute" if minutes == 1 else "minutes"
             return Failure(
                 kind=FailureKind.PERMANENT,
-                reason=f"{prefix} for {minutes} minutes: {reason}",
+                reason=f"{prefix} for {minutes} {unit}: {reason}",
             )
         return Failure(
             kind=FailureKind.OUTAGE,

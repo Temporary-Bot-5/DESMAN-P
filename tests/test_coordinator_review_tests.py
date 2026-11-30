@@ -524,6 +524,7 @@ def test_runner_writes_module_and_parses_pytest(
             "--rootdir",
             review_dir,
             "--noconftest",
+            "--tb=short",
             "-p",
             "no:cacheprovider",
             "-q",
@@ -2353,9 +2354,17 @@ def test_recorded_pytest_teardown_error(
         assert "RuntimeError: teardown broke" in note["could_not_run"]
 
 
-@pytest.mark.parametrize("executor_hangs", [True, False])
+@pytest.mark.parametrize(
+    ("executor_hangs", "timed_out", "cutoff"),
+    [(True, True, False), (True, True, True), (False, True, False), (False, False, False)],
+)
 def test_recorded_pytest_hang(
-    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, executor_hangs: bool
+    store: Store,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    executor_hangs: bool,
+    timed_out: bool,
+    cutoff: bool,
 ) -> None:
     task_id = submitted(store)
     workspace = Workspace(tmp_path, task_id)
@@ -2366,8 +2375,12 @@ def test_recorded_pytest_hang(
         else "def test_answer():\n    while True:\n        pass\n"
     )
     sandbox = Sandbox()
+    latest_dump = ""
+    summary = "1 failed in 10.01s"
+    diagnostic = "pytest diagnostic"
 
     def run(command: list[str], cwd: Path, *, limits: Limits, **_: object) -> Outcome:
+        nonlocal latest_dump
         ini = cwd / command[command.index("-c") + 1]
         config = ini.read_text()
         assert "faulthandler_timeout" not in config
@@ -2385,8 +2398,16 @@ def test_recorded_pytest_hang(
             + pytest_frame
         )
         reviewer_dump = header + f'  File "{reviewer}", line 4 in test_answer\n' + pytest_frame
-        dumps = (reviewer_dump, executor_dump) if executor_hangs else (executor_dump, reviewer_dump)
-        return Outcome(None, "", "\n".join(dumps)[-limits.stderr_chars :], timed_out=True)
+        latest_dump = executor_dump if executor_hangs else reviewer_dump
+        stderr = reviewer_dump + diagnostic + "\n" + latest_dump
+        if cutoff:
+            stderr += header + '  File "/workspace/calc.py", line 3 in'
+        return Outcome(
+            None if timed_out else 1,
+            summary,
+            stderr[-limits.stderr_chars :],
+            timed_out=timed_out,
+        )
 
     monkeypatch.setattr(sandbox, "unavailable", lambda: None)
     monkeypatch.setattr(sandbox, "run", run)
@@ -2401,7 +2422,11 @@ def test_recorded_pytest_hang(
     assert coord.tick(task_id, [])
     [sub] = store.list_subtasks(task_id)
     note = last_review_tests(store, sub.id)
-    assert note is not None and note["timed_out"]
+    assert note is not None and note["timed_out"] == timed_out
+    expected_tail = f"{summary}\n{diagnostic}\n"
+    if timed_out:
+        expected_tail += f"\n{latest_dump.rstrip()}"
+    assert note["tail"] == expected_tail
     if executor_hangs:
         assert sub.attempts.quality == 1
         assert re.fullmatch(r"test test_answer hung in calc\.py:[23]", note["hang"])
@@ -2550,14 +2575,8 @@ def test_review_runs_input_script_with_subprocess(
     assert note is not None and note["passed"] == 1 and not note["report_unverified"]
 
 
-@pytest.mark.parametrize(
-    ("elapsed", "expected"), [(0, 55), (12, 43), (-8, 40), (55, 40), (200, 40), (54.9, 1)]
-)
-def test_review_watchdog_delay(
-    monkeypatch: pytest.MonkeyPatch, elapsed: float, expected: float
-) -> None:
-    monkeypatch.setattr("desman.runs.REVIEW_TEST_TIMEOUT", 60)
-    source = _review_runner(100).split("\nargs =", 1)[0]
+def test_review_watchdog_repeats() -> None:
+    source = _review_runner().split("\nargs =", 1)[0]
     delays = []
     handlers = []
 
@@ -2565,7 +2584,6 @@ def test_review_watchdog_delay(
         return {
             "os": SimpleNamespace(dup=lambda fd: fd + 10),
             "sys": SimpleNamespace(),
-            "time": SimpleNamespace(time=lambda: 100 + elapsed),
             "traceback": SimpleNamespace(),
             "faulthandler": SimpleNamespace(
                 enable=lambda **kwargs: handlers.append(kwargs),
@@ -2573,8 +2591,8 @@ def test_review_watchdog_delay(
             ),
         }[name]
 
-    exec(source, {"__builtins__": {"__import__": fake_import, "max": max}})
-    assert delays == [(expected, {"file": 12, "exit": False})]
+    exec(source, {"__builtins__": {"__import__": fake_import}})
+    assert delays == [(5, {"repeat": True, "file": 12, "exit": False})]
     assert handlers == [{"file": 12}]
 
 
@@ -2670,6 +2688,31 @@ def test_review_imports_argv_script_in_test_body(store: Store, tmp_path: Path, m
         assert "Run it with subprocess" in note["could_not_run"]
 
 
+@confined
+@pytest.mark.parametrize("statement", ["sys.exit(1)", "input()"])
+def test_review_executor_function_input_failure(
+    store: Store, tmp_path: Path, statement: str
+) -> None:
+    task_id = submitted(store)
+    Workspace(tmp_path, task_id).write("calc.py", f"import sys\ndef main(args):\n    {statement}\n")
+    module = "import calc\ndef test_x(): calc.main(['4'])\n"
+    coord = Coordinator(
+        store,
+        unread,
+        lambda *_: Review(verdict=Verdict.ACCEPT, tests=module),
+        workspaces=tmp_path,
+        access=executor_access([Permission.SHELL]),
+        review_tests=partial(_run_review_tests, Sandbox()),
+    )
+    assert coord.tick(task_id, [])
+    [sub] = store.list_subtasks(task_id)
+    note = last_review_tests(store, sub.id)
+    assert note is not None and not note["report_unverified"]
+    assert sub.attempts.quality == 1 and sub.attempts.transient == 0
+    assert note["script_import_error"] is None
+    assert note["failing"] == ["test_review::test_x"]
+
+
 def test_mixed_review_outages_use_current_kind_duration(store: Store, clock: FakeClock) -> None:
     task_id = submitted(store)
     sandbox_outage = "backend went away"
@@ -2688,14 +2731,17 @@ def test_mixed_review_outages_use_current_kind_duration(store: Store, clock: Fak
         assert coord.tick(task_id, [])
         clock.advance(5 * 60)
     sandbox_outage = ""
-    assert coord.tick(task_id, [])
-    clock.advance(2 * 60)
+    for _ in range(10):
+        assert coord.tick(task_id, [])
+        [sub] = store.list_subtasks(task_id)
+        assert sub.status is SubtaskStatus.PAUSED
+        clock.advance(2 * 60)
     assert coord.tick(task_id, [])
     failures = [
         json.loads(row["details_json"])
         for row in store.audit_log(task_id)
         if row["action"] == "review_failed"
     ]
-    assert [f["failure"] for f in failures] == ["outage"] * 10 + ["permanent"]
-    assert [f["disk_low"] for f in failures[:-1]] == [False] * 9 + [True]
-    assert failures[-1]["cause"] == "disk space has been too low for 2 minutes: disk space too low"
+    assert [f["failure"] for f in failures] == ["outage"] * 19 + ["permanent"]
+    assert [f["disk_low"] for f in failures[:-1]] == [False] * 9 + [True] * 10
+    assert failures[-1]["cause"] == "disk space has been too low for 20 minutes: disk space too low"

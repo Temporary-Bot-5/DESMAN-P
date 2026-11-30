@@ -37,11 +37,10 @@ permissions. The reviewer has no tools.
    - B. A test failure or an import error in the executor's own file → back to the executor.
      A timeout is attributed to the executor when the innermost workspace frame in the
      faulthandler dump is in a copied executor file and a reviewer frame links it to the tests.
-     A runner arms one watchdog before importing pytest, including for collection and late
-     tests, and disables pytest's faulthandler plugin so an earlier failure cannot cancel
-     the watchdog. The runner subtracts elapsed time since host launch from the watchdog
-     budget (60 s minus a 5 s margin). If the elapsed time falls outside the budget, it
-     subtracts a 15 s startup allowance instead. The delay is at least 1 s.
+     The runner starts dumping stacks every five seconds before importing pytest. It
+     disables pytest's faulthandler plugin so an earlier failure cannot cancel the watchdog.
+     Attribution uses the last dump before termination, with one fallback if that dump
+     cannot be attributed. Timeout feedback retains only the last complete dump.
      An executor import that hangs can therefore go back to the executor. A run the produced
      code kills (a segfault or abort: the runner's faulthandler prints the stack, no report is
      written) goes back the same way.
@@ -57,17 +56,17 @@ permissions. The reviewer has no tools.
      on the curated common PyPI import list.
    - Low disk space pauses every qualifying review, including when copying fails. Reviews
      skip the model call while free space remains below the recorded threshold. An unavailable
-     sandbox also pauses required reviews. After ten consecutive outage pauses, a continuing
-     outage goes to the person with a disk-space or sandbox reason and the elapsed whole minutes
-     since the current run of pauses of that kind began (at least one). A non-outage test note
+     sandbox also pauses required reviews. After ten consecutive pauses of the same kind
+     (disk space or sandbox availability), a continuing outage goes to the person with its
+     reason and the elapsed whole minutes since the first pause of that run (at least one). A non-outage test note
      or any verdict resets the count for that execution attempt.
 
 ## Consequences
 
 - A correct program can still be sent back by a wrong reviewer test; the prompt limits tests to
   stated behaviour, and the next reviewer sees its previous tests and their output.
-- The watchdog samples the stack shortly before the deadline. If the run changes frames
-  after the sample, attribution may still point to work that finished before termination.
+- The watchdog samples the stack every five seconds. If the run changes frames after the
+  final sample, attribution may still point to work that finished before termination.
 - The copy is read from the live workspace without a lock: a sibling subtask running at the
   same time may be changing a file being copied (as it already could during the executor's
   own runs).

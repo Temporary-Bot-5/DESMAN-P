@@ -767,27 +767,22 @@ def _personalize() -> bool:
 
 _REVIEW_COPY_PREFIX = "review-"
 _REVIEW_REPORT_LIMIT = 1024 * 1024
-_REVIEW_DUMP_MARGIN = 5
-_REVIEW_STARTUP_ALLOWANCE = 15
+_REVIEW_DUMP_PERIOD = 5
 _REVIEW_RUNNER = "run_review.py"
 _REVIEW_SCRIPT_INPUT = re.compile(rb"\b(?:sys\.(?:argv|stdin)\b|input\s*\()")
 
 
-def _review_runner(launch: float) -> str:
+def _review_runner() -> str:
     return f"""\
 import os
 import sys
-import time
 import traceback
 
 try:
     import faulthandler
     stderr_fd = os.dup(2)
     faulthandler.enable(file=stderr_fd)
-    budget = {REVIEW_TEST_TIMEOUT - _REVIEW_DUMP_MARGIN}
-    elapsed = time.time() - {launch!r}
-    remaining = max(1, budget - (elapsed if 0 <= elapsed < budget else {_REVIEW_STARTUP_ALLOWANCE}))
-    faulthandler.dump_traceback_later(remaining, file=stderr_fd, exit=False)
+    faulthandler.dump_traceback_later({_REVIEW_DUMP_PERIOD}, repeat=True, file=stderr_fd, exit=False)
 except (ImportError, AttributeError, OSError, RuntimeError):
     pass
 
@@ -820,22 +815,22 @@ sys.exit(pytest.main(args, plugins=[CollectionExit()]))
 """
 
 
-def _review_trace_frame(trace: str) -> tuple[str, int] | None:
+def _review_trace_frames(trace: str) -> list[tuple[str, int, str]]:
     # Pytest renders collection frames, failure locations and syntax errors differently.
     frames = re.findall(
-        r'(?m)^(?:(?:E +| +)File "([^"\n]+)", line ([0-9]{1,9})(?:, in .+)?'
+        r'(?m)^(?:(?:E +| +)File "([^"\n]+)", line ([0-9]{1,9})(?:, in ([^\n]+))?'
         # A frame is a .py path, never pytest's `E   ...` message (e.g. "bad time 10:30").
-        r"|([^\sE][^\n]*?\.py|E[^\s][^\n]*?\.py):([0-9]{1,9})(?:: (?:in .+|[A-Za-z_][\w.]*))?)$",
+        r"|([^\sE][^\n]*?\.py|E[^\s][^\n]*?\.py):([0-9]{1,9})"
+        r"(?:: (?:in ([^\n]+)|[A-Za-z_][\w.]*))?)$",
         trace,
     )
-    # The innermost frame inside the workspace: an error raised in the standard library or a
-    # package still belongs to the workspace file that called it.
-    for syntax_path, syntax_line, path, line in reversed(frames):
+    result = []
+    for syntax_path, syntax_line, syntax_function, path, line, function in frames:
         # The ini's `pythonpath = ..` makes paths like /workspace/.desman-review-X/../calc.py.
         relative = posixpath.normpath(syntax_path or path).removeprefix(f"{MOUNT_POINT}/")
         if not relative.startswith(("/", "<", "..")):
-            return relative, int(syntax_line or line)
-    return None
+            result.append((relative, int(syntax_line or line), syntax_function or function))
+    return result
 
 
 _COMMON_PYPI_IMPORTS = frozenset(
@@ -902,12 +897,18 @@ _COMMON_PYPI_IMPORTS = frozenset(
 )
 
 
-def _review_hang(output: str, root: Path, copied_files: set[str], reviewer_file: str) -> str | None:
-    # Faulthandler prints each thread's innermost frame first.
-    dumps = re.split(r"(?m)^Timeout \(\d+:\d{2}:\d{2}(?:\.\d+)?\)!\s*$", output)
-    if len(dumps) == 1:
-        return None
-    return _blame_stack(dumps[-1], root, copied_files, reviewer_file, "hung")
+_REVIEW_DUMP = re.compile(
+    r"(?m)^Timeout \(\d+:\d{2}:\d{2}(?:\.\d+)?\)![ \t]*(?:\n|$)"
+    r"(?:\n*(?:Current thread|Thread) [^\n]*(?:\n|$)(?:  File [^\n]*(?:\n|$))*)*"
+)
+
+
+def _review_hang(stderr: str, root: Path, copied_files: set[str], reviewer_file: str) -> str | None:
+    # A kill can interrupt the last dump before it contains enough frames to attribute the hang.
+    for dump in reversed(_REVIEW_DUMP.findall(stderr)[-2:]):
+        if blame := _blame_stack(dump, root, copied_files, reviewer_file, "hung"):
+            return blame
+    return None
 
 
 def _review_crash(
@@ -1145,13 +1146,22 @@ def _read_review_report(
             continue
         missing = None
         if collection_error or setup_error or failure is not None:
-            frame = _review_trace_frame(issue.text or "")
-            if frame is not None and frame[0] in copied_files:
-                path, lineno = frame
+            frames = _review_trace_frames(issue.text or "")
+            # The innermost workspace frame owns the error even if a package raised it.
+            if frames and frames[-1][0] in copied_files:
+                path, lineno, _ = frames[-1]
+                importing = (
+                    collection_error
+                    or setup_error
+                    or any(
+                        file in copied_files and function == "<module>"
+                        for file, _, function in frames
+                    )
+                )
                 with suppress(OSError, PathEscapeError):
                     lines = workspace.read(path).splitlines()
                     if 1 <= lineno <= len(lines):
-                        if _review_script_input_error(lines[lineno - 1], error_text):
+                        if importing and _review_script_input_error(lines[lineno - 1], error_text):
                             if script_import_error is None:
                                 script_import_error = f"{path}: {error_text}"[:500]
                             # Keep the pytest count for verification and omit the executor failure.
@@ -1305,7 +1315,7 @@ def _run_review_tests(
             copy.write(file, module)
             copy.write(ini, config)
             cover(REVIEW_TEST_TIMEOUT)
-            runner_source = _review_runner(time.time())
+            runner_source = _review_runner()
             copy.write(runner, runner_source)
             review_limits = replace(
                 limits,
@@ -1330,6 +1340,8 @@ def _run_review_tests(
                     "--rootdir",
                     review_dir,
                     "--noconftest",
+                    # Keep function names in the JUnit trace, including its innermost frame.
+                    "--tb=short",
                     "-p",
                     "no:cacheprovider",
                     "-q",
@@ -1341,7 +1353,7 @@ def _run_review_tests(
             )
             output = f"{outcome.stdout}\n{outcome.stderr}"
             hang = (
-                _review_hang(output, copy.root, copied_files, file)
+                _review_hang(outcome.stderr, copy.root, copied_files, file)
                 if outcome.timed_out
                 else _review_crash(output, copy.root, copied_files, file)
                 if outcome.exit_code != 0
@@ -1399,11 +1411,17 @@ def _run_review_tests(
             skipped_files=skipped,
             skipped_names=skipped_names,
         )
+    stderr = _REVIEW_DUMP.sub("", outcome.stderr)
     tail = "\n".join(
-        part
-        for part in (outcome.stdout, outcome.stderr, outcome.stopped, outcome.workspace_full)
-        if part
-    )
+        part for part in (outcome.stdout, stderr, outcome.stopped, outcome.workspace_full) if part
+    )[-4_000:]
+    if outcome.timed_out:
+        for dump in reversed(_REVIEW_DUMP.findall(outcome.stderr)):
+            # An interrupted dump can end at its header, thread heading or a partial frame.
+            if dump.endswith("\n") and re.search(r'(?m)^  File ".+", line \d+ in .+\n$', dump):
+                dump = dump.rstrip()[:3_999]
+                tail = "\n".join(filter(None, (tail, dump)))[-4_000:]
+                break
     return ReviewTestRun(
         ran=True,
         exit_code=outcome.exit_code,
@@ -1417,7 +1435,7 @@ def _run_review_tests(
         executor_setup_error=parsed.executor_setup_error if parsed else None,
         script_import_error=parsed.script_import_error if parsed else None,
         failing=parsed.failing if parsed else [],
-        tail=tail[-4_000:],
+        tail=tail,
         timed_out=outcome.timed_out,
         hang=hang,
         workspace_full=outcome.workspace_full,

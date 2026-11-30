@@ -34,7 +34,7 @@ from rich.text import Text
 from rich.theme import Theme
 
 from desman import i18n
-from desman.i18n import t
+from desman.i18n import t, tn
 from desman.settings_actions import Setting
 from desman.thread_output import Routed, redirect_stderr, redirect_stdout
 
@@ -1188,19 +1188,21 @@ def provider_wait(seconds: float, as_json: bool = False) -> None:
 
 
 def display_task_reason(reason: str) -> str:
-    duration, separator, detail = reason.partition(" minutes: ")
-    cause, _, minutes = duration.rpartition(" for ")
-    if separator and minutes.isdecimal():
+    match = re.fullmatch(r"(.*?) for ([0-9]+) minutes?: (.*)", reason, re.DOTALL)
+    if match is not None:
+        cause, minutes, detail = match.groups()
         if cause == "the sandbox has been unavailable":
-            return t(
-                "the sandbox has been unavailable for {minutes} minutes: {reason}",
-                minutes=minutes,
+            return tn(
+                int(minutes),
+                "the sandbox has been unavailable for {n} minute: {reason}",
+                "the sandbox has been unavailable for {n} minutes: {reason}",
                 reason=detail,
             )
         if cause == "disk space has been too low":
-            return t(
-                "disk space has been too low for {minutes} minutes: {reason}",
-                minutes=minutes,
+            return tn(
+                int(minutes),
+                "disk space has been too low for {n} minute: {reason}",
+                "disk space has been too low for {n} minutes: {reason}",
                 reason=detail,
             )
     return reason
