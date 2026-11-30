@@ -1347,12 +1347,12 @@ def test_low_disk_pauses_without_asking_reviewer_again(
             if row["action"] == "review_failed"
         ]
         assert [f["failure"] for f in failures] == ["outage"] * 10 + ["permanent"]
-        reason = "disk space has been too low for 37 minutes: disk space too low"
+        reason = "disk space has been too low for 19 minutes: disk space too low"
         assert failures[-1]["cause"] == reason
         [reported] = task_report(store, task_id).subtasks
         assert reported.reason is not None and reported.reason.startswith(reason)
         assert ui.display_task_reason(reason) == (
-            "Seit 37 Minuten ist zu wenig Speicherplatz verfügbar: disk space too low"
+            "Seit 19 Minuten ist zu wenig Speicherplatz verfügbar: disk space too low"
         )
 
 
@@ -2752,10 +2752,11 @@ def test_review_executor_function_input_failure(
 
 
 @pytest.mark.parametrize(
-    ("disk_pauses", "minutes"), [([False, True] * 5, 2), ([False] * 7 + [True] * 3, 6)]
+    ("disk_pauses", "overnight", "minutes"),
+    [([False, True] * 5, False, 2), ([False] * 7 + [True] * 3, False, 6), ([True] * 10, True, 11)],
 )
 def test_mixed_review_outages_use_current_kind_duration(
-    store: Store, clock: FakeClock, disk_pauses: list[bool], minutes: int
+    store: Store, clock: FakeClock, disk_pauses: list[bool], overnight: bool, minutes: int
 ) -> None:
     task_id = submitted(store)
     sandbox_outage = "backend went away"
@@ -2770,12 +2771,12 @@ def test_mixed_review_outages_use_current_kind_duration(
         ),
         sleep=clock.sleep,
     )
-    for disk_low in disk_pauses:
+    for index, disk_low in enumerate(disk_pauses):
         sandbox_outage = "" if disk_low else "backend went away"
         assert coord.tick(task_id, [])
         [sub] = store.list_subtasks(task_id)
         assert sub.status is SubtaskStatus.PAUSED
-        clock.advance(2 * 60)
+        clock.advance(12 * 60 * 60 if overnight and index == 4 else 60 if overnight else 120)
     assert coord.tick(task_id, [])
     failures = [
         json.loads(row["details_json"])
@@ -2787,3 +2788,72 @@ def test_mixed_review_outages_use_current_kind_duration(
     assert failures[-1]["cause"] == (
         f"disk space has been too low for {minutes} minutes: disk space too low"
     )
+
+
+@pytest.mark.parametrize("kind", ["spawn", "mixed", "fixture"])
+def test_review_report_environment_errors(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    task_id = submitted(store)
+    Workspace(tmp_path, task_id).write("calc.py", "import sys\ndef main(): return sys.argv[1]\n")
+    sandbox = Sandbox()
+    module = "def test_answer(): pass"
+    if kind == "mixed":
+        module += "\ndef test_assertion(): assert False"
+    elif kind == "fixture":
+        module = (
+            "import pytest\nimport calc\n@pytest.fixture\n"
+            "def fixture(): return calc.main()\ndef test_answer(fixture): pass"
+        )
+
+    def run(command: list[str], cwd: Path, **_: object) -> Outcome:
+        if kind == "fixture":
+            issue = (
+                '<error message="failed on setup with IndexError">'
+                "test_review.py:4: in fixture\ncalc.py:2: in main\n"
+                "E   IndexError: list index out of range</error>"
+            )
+            summary = "1 error"
+        else:
+            issue = (
+                '<failure message="OSError: [Errno 58] Not supported">'
+                "test_review.py:2: in test_answer\n"
+                "/usr/local/lib/python3.12/subprocess.py:548: in run\n"
+                "/usr/local/lib/python3.12/subprocess.py:820: in __init__\n"
+                "E   OSError: [Errno 58] Not supported</failure>"
+            )
+            summary = "1 failed"
+        cases = f'<testcase classname="test_review" name="test_answer">{issue}</testcase>'
+        if kind == "mixed":
+            cases += (
+                '<testcase classname="test_review" name="test_assertion">'
+                '<failure message="assert False"/></testcase>'
+            )
+            summary = "2 failed"
+        write_report(command, cwd, cases)
+        return Outcome(1, f"{summary} in 0.01s", "")
+
+    monkeypatch.setattr(sandbox, "unavailable", lambda: None)
+    monkeypatch.setattr(sandbox, "run", run)
+    coord = Coordinator(
+        store,
+        unread,
+        lambda *_: Review(verdict=Verdict.ACCEPT, tests=module),
+        workspaces=tmp_path,
+        access=executor_access([Permission.SHELL]),
+        review_tests=partial(_run_review_tests, sandbox),
+    )
+    assert coord.tick(task_id, [])
+    [sub] = store.list_subtasks(task_id)
+    note = last_review_tests(store, sub.id)
+    assert note is not None and not note["report_unverified"]
+    assert sub.attempts.quality == int(kind == "mixed")
+    assert sub.attempts.transient == int(kind != "mixed")
+    assert note["failing"] == (["test_review::test_assertion"] if kind == "mixed" else [])
+    if kind == "spawn":
+        assert note["review_cannot_spawn"] == "OSError: [Errno 58] Not supported"
+        assert "Use runpy" in note["could_not_run"]
+    elif kind == "fixture":
+        assert note["script_import_error"] is None
+        assert note["executor_setup_error"] is None
+        assert "IndexError" in note["could_not_run"]

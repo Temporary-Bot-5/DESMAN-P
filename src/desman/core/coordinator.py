@@ -244,6 +244,7 @@ class ReviewTestRun(BaseModel):
     collection_setup_error: str | None = None
     executor_setup_error: str | None = None
     script_import_error: str | None = Field(default=None, max_length=500)
+    review_cannot_spawn: str | None = Field(default=None, max_length=500)
     failing: list[Annotated[str, Field(max_length=250)]] = Field(
         default_factory=list, max_length=20
     )
@@ -1102,12 +1103,20 @@ class Coordinator:
         elif verified and (
             result.executor_setup_error
             or result.failing
-            or (result.failed and not result.script_import_error)
+            or (result.failed and not (result.script_import_error or result.review_cannot_spawn))
         ):
             reason = (
                 result.executor_setup_error
                 or ", ".join(result.failing)
                 or f"pytest exited {result.exit_code}"
+            )
+        elif result.review_cannot_spawn:
+            return Failure(
+                kind=FailureKind.TRANSIENT,
+                reason=(
+                    "this sandbox cannot start processes "
+                    f"({result.review_cannot_spawn}). Use runpy as described in the test prompt."
+                ),
             )
         elif result.script_import_error:
             return Failure(
@@ -1155,7 +1164,7 @@ class Coordinator:
             else result.reason_not_run or "review sandbox unavailable"
         )
         # Older pauses may carry the kind only in the review_tests note written immediately before.
-        [previous, first_pause] = self.store.conn.execute(
+        outages = self.store.conn.execute(
             """WITH outages AS (
                    SELECT pause.seq, pause.ts, COALESCE(
                        json_extract(pause.details_json, '$.disk_low'),
@@ -1178,19 +1187,21 @@ class Coordinator:
                                      AND NOT COALESCE(
                                          json_extract(details_json, '$.sandbox_unavailable'), 0
                                      )))), 0)
-               ), current_run AS (
-                   SELECT seq, ts FROM outages WHERE seq > COALESCE(
-                       (SELECT MAX(seq) FROM outages WHERE disk_low != :disk_low), 0
-                   )
                )
-               SELECT COUNT(*), (SELECT ts FROM current_run ORDER BY seq LIMIT 1)
-               FROM outages""",
+               SELECT ts, disk_low FROM outages ORDER BY seq DESC""",
             {"subtask_id": subtask.id, "disk_low": int(result.disk_low)},
-        ).fetchone()
-        if previous >= 10:
-            now = self.store.clock()
-            elapsed = now - (db.parse_iso(first_pause) if first_pause is not None else now)
-            minutes = max(1, int(elapsed.total_seconds() // 60))
+        ).fetchall()
+        if len(outages) >= 10:
+            next_pause = self.store.clock()
+            elapsed = 0.0
+            for ts, disk_low in outages:
+                if bool(disk_low) != result.disk_low:
+                    break
+                pause = db.parse_iso(ts)
+                gap = (next_pause - pause).total_seconds()
+                elapsed += min(max(0, gap), 2 * SANDBOX_RETRY_SECONDS)
+                next_pause = pause
+            minutes = max(1, int(elapsed // 60))
             prefix = (
                 "disk space has been too low"
                 if result.disk_low

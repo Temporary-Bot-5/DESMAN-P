@@ -954,12 +954,12 @@ MESSAGES: dict[str, Forms] = {
     ),
     "fake LLM script ran out: {error}": "नकली LLM स्क्रिप्ट खत्म हो गई: {error}",
     "the sandbox has been unavailable for {n} minute: {reason}": (
-        "सैंडबॉक्स {n} मिनटिनट से उपलब्ध नहीं है: {reason}",
-        "सैंडबॉक्स {n} मिनटिनट से उपलब्ध नहीं है: {reason}",
+        "सैंडबॉक्स {n} मिनट से उपलब्ध नहीं है: {reason}",
+        "सैंडबॉक्स {n} मिनट से उपलब्ध नहीं है: {reason}",
     ),
     "disk space has been too low for {n} minute: {reason}": (
-        "डिस्क में {n} मिनटिनट से पर्याप्त जगह नहीं है: {reason}",
-        "डिस्क में {n} मिनटिनट से पर्याप्त जगह नहीं है: {reason}",
+        "डिस्क में {n} मिनट से पर्याप्त जगह नहीं है: {reason}",
+        "डिस्क में {n} मिनट से पर्याप्त जगह नहीं है: {reason}",
     ),
     "Waiting {seconds} s for the sandbox. {reason}": "सैंडबॉक्स के लिए {seconds} सेकंड की प्रतीक्षा। {reason}",
     "Waiting for the sandbox until {until}. {reason} (desman resume {ref})": "{until} तक सैंडबॉक्स की प्रतीक्षा। {reason} (desman resume {ref})",

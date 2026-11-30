@@ -1011,6 +1011,7 @@ class _ReviewReport:
     collection_setup_error: str | None
     executor_setup_error: str | None
     script_import_error: str | None
+    review_cannot_spawn: str | None
     verified: bool
 
 
@@ -1064,6 +1065,16 @@ def _review_issue_text(issue: ET.Element) -> str:
     )[:500]
 
 
+def _review_spawn_error(trace: str, error: str) -> bool:
+    if not error.startswith(("OSError:", "NotImplementedError:", "PermissionError:")):
+        return False
+    # Short pytest traces retain stdlib frames. Check the innermost frame, including zip paths.
+    frames = re.findall(r"(?m)^(\S[^\n]*?\.py):[0-9]+(?::[^\n]*)?$", trace)
+    return bool(
+        frames and re.search(r"(?:^|/)python[0-9]+(?:\.[0-9]+|\.zip)/subprocess\.py$", frames[-1])
+    )
+
+
 def _read_review_report(
     workspace: Workspace,
     report: str,
@@ -1103,6 +1114,7 @@ def _read_review_report(
     collection_setup_error = None
     executor_setup_error = None
     script_import_error = None
+    review_cannot_spawn = None
     previous_failure: tuple[str, str] | None = None
     for case in suite.iterfind("testcase"):
         name = case.get("name", "")
@@ -1156,25 +1168,27 @@ def _read_review_report(
         if issue is None:
             continue
         error_text = _review_issue_text(issue)
+        if issue is failure and _review_spawn_error(issue.text or "", error_text):
+            if review_cannot_spawn is None:
+                review_cannot_spawn = error_text
+            all_issues_need_packages = False
+            continue
         missing = None
         if collection_error or setup_error or failure is not None:
             frames = _review_trace_frames(issue.text or "")
             # The innermost workspace frame owns the error even if a package raised it.
             if frames and frames[-1][0] in copied_files:
                 path, lineno, _ = frames[-1]
-                importing = (
-                    collection_error
-                    or setup_error
-                    or any(
-                        file in copied_files and function == "<module>"
-                        for file, _, function in frames
-                    )
+                importing = collection_error or any(
+                    file in copied_files and function == "<module>" for file, _, function in frames
                 )
                 with suppress(OSError, PathEscapeError):
                     lines = workspace.read(path).splitlines()
                     if 1 <= lineno <= len(lines):
-                        if importing and _review_script_input_error(lines[lineno - 1], error_text):
-                            if script_import_error is None:
+                        if (importing or setup_error) and _review_script_input_error(
+                            lines[lineno - 1], error_text
+                        ):
+                            if importing and script_import_error is None:
                                 script_import_error = f"{path}: {error_text}"[:500]
                             # Keep the pytest count for verification and omit the executor failure.
                             all_issues_need_packages = False
@@ -1201,6 +1215,7 @@ def _read_review_report(
         collection_setup_error,
         executor_setup_error,
         script_import_error,
+        review_cannot_spawn,
         # A timeout can interrupt the terminal summary after pytest writes its XML report.
         names_match and (timed_out or _summary_matches(stdout, counts)),
     )
@@ -1445,6 +1460,7 @@ def _run_review_tests(
         collection_setup_error=parsed.collection_setup_error if parsed else None,
         executor_setup_error=parsed.executor_setup_error if parsed else None,
         script_import_error=parsed.script_import_error if parsed else None,
+        review_cannot_spawn=parsed.review_cannot_spawn if parsed else None,
         failing=parsed.failing if parsed else [],
         tail=tail,
         timed_out=outcome.timed_out,

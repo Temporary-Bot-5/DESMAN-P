@@ -12,7 +12,7 @@
 "policy.toml" = "7813a26348d64d2e4b1101cf5c8d78933baccfd066e4b7ef963b680523c49474"
 "core/policy.py" = "f05e222d40b3ec68582960f9095fd826a90f0edccd907d8fec8441957f6223da"
 # The reviewer (and the executor it judges).
-"agents.py" = "4fc176c030533b7f7adbe39f7544d226373c08d6cf57d0e38c73ed03451640b2"
+"agents.py" = "ccdabcf9d4dabf90a080f71ec516a52e41a6cb58d107104d11d7536b69a9b370"
 # Security rules: the sandbox for generated code, the workspace guard for files.
 "core/sandbox.py" = "151ad217d57c4018796596c1b46ecadc4773b8eda2af547389ab5a7aaa45af20"
 "core/seccomp.py" = "ad8bdca57118b7f2af27ad445525f8182d6ae7918c6e4ed79ec7aa9c0e3ef93a"

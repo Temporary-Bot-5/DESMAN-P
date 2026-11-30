@@ -49,7 +49,9 @@ permissions. The reviewer has no tools.
      test or names the executor's defect. If a script reads its command line or input when
      imported and fails with an input-related exception, the reviewer is asked to run it with
      subprocess, including when a test imports the script in its body. The note keeps the
-     reason. Genuine failures in the same run still go back to the executor.
+     reason. When subprocess cannot start a process, the reviewer is asked to use
+     `runpy.run_path` with patched arguments and input. Genuine failures in the same run still
+     go back to the executor.
    - D. Tests that cannot run (permissions, sandbox unavailable, missing package, copy over
      quota) → the model's verdict stands with the reason recorded. Required runs (`runs_code`)
      go to the person. A missing import counts as a package only when its top-level name is
@@ -57,8 +59,9 @@ permissions. The reviewer has no tools.
    - Low disk space pauses every qualifying review, including when copying fails. Reviews
      skip the model call while free space remains below the recorded threshold. An unavailable
      sandbox also pauses required reviews. After ten consecutive outage pauses, a continuing
-     outage goes to the person with the current cause and the elapsed whole minutes since the
-     first pause in the current run of that kind (at least one). A non-outage test note or any
+     outage goes to the person with the current cause and the duration of the current run of that kind
+     in whole minutes (at least one). Each gap between pauses, including the gap to escalation,
+     contributes at most twice the retry interval. A non-outage test note or any
      verdict resets the count for that execution attempt.
 
 ## Consequences
