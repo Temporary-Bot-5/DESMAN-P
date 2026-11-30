@@ -1251,3 +1251,54 @@ def test_health_names_the_failed_step_over_timers(setup: tuple[Path, FakeRunner]
             details={"step": "health", "rollback_errors": [{"step": "start timers"}]},
         )
         assert update.update_health(conn).message == "failed health"
+
+
+def test_interrupt_inside_rollback_restarts_an_untouched_registry(
+    setup: tuple[Path, FakeRunner], clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory, fake = setup
+
+    def backup(directory: Path, now: datetime) -> Path:
+        raise OSError("disk full")
+
+    def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        if args[:3] == ["systemctl", "--user", "restart"]:
+            raise SystemExit(143)  # SIGTERM while rolling back
+        return fake(args, cwd=cwd)
+
+    monkeypatch.setattr(update, "_backup", backup)
+    with pytest.raises(SystemExit):
+        update.update(directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock())
+    assert ["systemctl", "--user", "start", "desman-registry.service"] in fake.calls
+    assert not (directory / store.UPDATE_MARKER).exists()
+
+
+def test_daily_timer_restarts_after_manual_recovery(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    directory, fake = setup
+    fake.head = NEW_COMMIT  # the owner finished the release by hand
+    with store.connection(directory / store.DB_NAME) as conn:
+        store.log(
+            conn,
+            "update_failed",
+            details={"step": "health", "rolled_back": False, "rollback_errors": []},
+        )
+    assert update.update(directory, app=fake.app, runner=fake, now=clock())[1]
+    assert ["systemctl", "--user", "start", *update.TIMERS] in fake.calls
+    assert [e.action for e in entries(directory)][-2:] == [
+        "update_timers_started",
+        "update_current",
+    ]
+
+
+def test_waiting_with_stopped_timers_is_a_failure(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    directory, fake = setup
+    fake.schema = len(store.MIGRATIONS) + 1
+    fake.fail = update.DAILY_TIMER
+    with store.connection(directory / store.DB_NAME) as conn:
+        store.log(conn, "update_failed", details={"step": "start timers"})
+    message, ok = update.update(directory, app=fake.app, runner=fake, now=clock())
+    assert not ok and "waits" in message

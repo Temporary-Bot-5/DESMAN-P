@@ -402,7 +402,7 @@ def _update(
                 "update_waiting",
                 {"tag": tag, "from_schema": current, "to_schema": target},
             )
-        return waiting_message(tag, unknown=target is None), True
+        return waiting_message(tag, unknown=target is None), not timers_down
     python = str(app / ".venv/bin/python")
     try:
         has_pip = runner([python, "-m", "pip", "--version"], cwd=app).returncode == 0
@@ -425,6 +425,7 @@ def _update(
     service = "desman-registry.service"
     health_command = [str(app / ".venv/bin/desman-registry"), "--dir", str(directory), "health"]
     touched = False  # the service was stopped: a failure must start it again
+    interrupted = True  # cleared when the try or its rollback handler ends normally
     try:
         _command(runner, app, ["systemctl", "--user", "stop", *TIMERS])
         step = "stop service"
@@ -449,6 +450,7 @@ def _update(
         if not allow_schema and _changed_schema(directory / store.DB_NAME, current):
             raise RuntimeError("database schema changed without consent")
         marker.unlink()
+        interrupted = False
     except _RECOVERABLE as e:
         failure = e
         rolled_back = True
@@ -495,14 +497,13 @@ def _update(
             except (OSError, subprocess.SubprocessError, RuntimeError) as e:
                 rollback_errors.append({"step": "health", "reason": str(e)[:500]})
                 rolled_back = False
-    except BaseException:
-        # Interrupted (Ctrl+C, SIGTERM as SystemExit): without a marker nothing was changed,
-        # so the old release must serve again; with one, manual recovery is reported.
-        if touched and not marker.exists():
+        interrupted = False
+    finally:
+        if interrupted and touched and not marker.exists():
+            # Ctrl+C or SIGTERM (SystemExit), even inside the rollback: without a marker
+            # nothing was changed, so the old release must serve again.
             with suppress(OSError, subprocess.SubprocessError):
                 runner(["systemctl", "--user", "start", service], cwd=app)
-        raise
-    finally:
         try:
             # Health keeps running so monitoring sees a pending recovery; the daily writer
             # stays paused while the marker exists.
@@ -561,7 +562,12 @@ def _timers_down(conn: sqlite3.Connection) -> bool:
     for action, raw in rows:
         if action in ("update_refused", "update_waiting", "update_current"):
             continue  # these runs never stop or start the timers
-        return bool(action == "update_failed" and _timers_failed(_details(raw)))
+        details = _details(raw)
+        # rolled_back False: the run kept the marker (daily paused) or only the timers failed
+        return bool(
+            action == "update_failed"
+            and (_timers_failed(details) or details.get("rolled_back") is False)
+        )
     return False
 
 
