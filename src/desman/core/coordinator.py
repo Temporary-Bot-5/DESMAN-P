@@ -243,6 +243,7 @@ class ReviewTestRun(BaseModel):
     report_unverified: bool = False
     collection_setup_error: str | None = None
     executor_setup_error: str | None = None
+    script_import_error: str | None = Field(default=None, max_length=500)
     failing: list[Annotated[str, Field(max_length=250)]] = Field(
         default_factory=list, max_length=20
     )
@@ -1098,6 +1099,14 @@ class Coordinator:
             reason = result.hang
         elif result.report_missing and result.hang:
             reason = result.hang  # the produced code crashed the interpreter
+        elif result.script_import_error:
+            return Failure(
+                kind=FailureKind.TRANSIENT,
+                reason=(
+                    "your tests imported a script that reads its command line or input "
+                    f"when loaded ({result.script_import_error}). Run it with subprocess."
+                ),
+            )
         elif verified and (result.failed or result.executor_setup_error):
             reason = (
                 result.executor_setup_error
@@ -1141,27 +1150,36 @@ class Coordinator:
             if result.disk_low
             else result.reason_not_run or "review sandbox unavailable"
         )
-        [previous] = self.store.conn.execute(
-            """SELECT COUNT(*) FROM audit_log AS pause
-               WHERE pause.subtask_id = ? AND pause.action = 'review_failed'
-                 AND pause.to_status = 'paused'
-                 AND json_extract(pause.details_json, '$.failure') = 'outage'
-                 AND pause.seq > COALESCE(
-                     (SELECT MAX(seq) FROM audit_log
-                      WHERE subtask_id = pause.subtask_id
-                        AND (action IN ('attempt_started', 'verdict')
-                             OR (action = 'review_tests'
-                                 AND NOT COALESCE(json_extract(details_json, '$.disk_low'), 0)
-                                 AND NOT COALESCE(
-                                     json_extract(details_json, '$.sandbox_unavailable'), 0
-                                 )))), 0)""",
+        [previous, first_pause] = self.store.conn.execute(
+            """WITH outages AS (
+                   SELECT pause.seq, pause.ts FROM audit_log AS pause
+                   WHERE pause.subtask_id = ? AND pause.action = 'review_failed'
+                     AND pause.to_status = 'paused'
+                     AND json_extract(pause.details_json, '$.failure') = 'outage'
+                     AND pause.seq > COALESCE(
+                         (SELECT MAX(seq) FROM audit_log
+                          WHERE subtask_id = pause.subtask_id
+                            AND (action IN ('attempt_started', 'verdict')
+                                 OR (action = 'review_tests'
+                                     AND NOT COALESCE(json_extract(details_json, '$.disk_low'), 0)
+                                     AND NOT COALESCE(
+                                         json_extract(details_json, '$.sandbox_unavailable'), 0
+                                     )))), 0)
+               )
+               SELECT COUNT(*), (SELECT ts FROM outages ORDER BY seq LIMIT 1) FROM outages""",
             (subtask.id,),
         ).fetchone()
         if previous >= 10:
-            minutes = previous * SANDBOX_RETRY_SECONDS // 60
+            elapsed = self.store.clock() - db.parse_iso(first_pause)
+            minutes = max(1, int(elapsed.total_seconds() // 60))
+            prefix = (
+                "disk space has been too low"
+                if result.disk_low
+                else "the sandbox has been unavailable"
+            )
             return Failure(
                 kind=FailureKind.PERMANENT,
-                reason=f"the sandbox has been unavailable for {minutes} minutes: {reason}",
+                reason=f"{prefix} for {minutes} minutes: {reason}",
             )
         return Failure(
             kind=FailureKind.OUTAGE,

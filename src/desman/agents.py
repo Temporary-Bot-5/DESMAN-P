@@ -197,11 +197,14 @@ REVIEWER_SYSTEM = (
 REVIEWER_TESTS = (
     ' On accept, include "tests": a Python pytest module (at most 20000 characters with '
     "synchronous top-level test* functions or test* methods in Test* classes without __init__). "
-    "Import the produced code from the workspace root, the working directory. "
+    "Import produced Python modules from the workspace root, the working directory. "
     "The sandbox has only Python's standard library and pytest, with "
     "no network. Tests must not need other packages or network access. "
     "Write independent tests; do not copy or invoke the executor's tests. "
-    "For required runs of non-Python code, you may launch the program with subprocess "
+    "If a produced Python script reads sys.argv, input() or sys.stdin or parses arguments when "
+    "loaded, run it from the workspace root with subprocess.run([sys.executable, "
+    "'<file>.py', ...], input=..., capture_output=True, text=True, timeout=10) without importing it. "
+    "For required runs of non-Python code, also launch the program with subprocess "
     "inside the same networkless sandbox and check its output and exit code; always pass "
     "timeout= (at most 10 seconds) to subprocess calls. Each test should finish within a "
     f"few seconds; all of them together have {REVIEW_TEST_TIMEOUT} seconds. "

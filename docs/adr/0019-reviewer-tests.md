@@ -35,14 +35,19 @@ permissions. The reviewer has no tools.
 4. **One decision table.**
    - A. A verified pass → accept.
    - B. A test failure or an import error in the executor's own file → back to the executor.
-     A timed-out test also goes back to the executor when the innermost workspace frame in its
-     last faulthandler dump is in a copied executor file. The ini requests a stack dump after 50 s of one test (the whole run has 60 s), so a dump
-     belongs to the test still running when the run was stopped; a hang that starts later goes
-     to the reviewer (C). A run the produced code kills (a segfault or abort: pytest's
-     faulthandler prints the stack, no report is written) goes to the executor the same way.
+     A timeout is attributed to the executor when the innermost workspace frame in the
+     faulthandler dump is in a copied executor file and a reviewer frame links it to the tests.
+     A runner arms one watchdog before importing pytest, including for collection and late
+     tests. It uses a wall-clock deadline set at launch (60 s minus a 5 s margin), with
+     the remaining delay clamped to 1–55 s. Backend startup counts against that deadline.
+     An executor import that hangs can therefore go back to the executor. A run the produced
+     code kills (a segfault or abort: pytest's faulthandler prints the stack, no report is
+     written) goes back the same way.
    - C. Ambiguous results (reviewer collection or setup errors, zero tests, missing reports,
      other timeouts, stopped runs and full workspaces) → back to the reviewer, who fixes its
-     test or names the executor's defect. The note keeps the reason.
+     test or names the executor's defect. If a script reads its command line or input when
+     imported and raises an error, the reviewer is asked to run it with subprocess.
+     The note keeps the reason.
    - D. Tests that cannot run (permissions, sandbox unavailable, missing package, copy over
      quota) → the model's verdict stands with the reason recorded. Required runs (`runs_code`)
      go to the person. A missing import counts as a package only when its top-level name is
@@ -50,15 +55,16 @@ permissions. The reviewer has no tools.
    - Low disk space pauses every qualifying review, including when copying fails. Reviews
      skip the model call while free space remains below the recorded threshold. An unavailable
      sandbox also pauses required reviews. After ten consecutive outage pauses, a continuing
-     outage goes to the person. A non-outage test note or any verdict resets the count for
-     that execution attempt.
+     outage goes to the person with a disk-space or sandbox reason and the elapsed whole minutes
+     since the first counted pause (at least one). A non-outage test note or any verdict resets
+     the count for that execution attempt.
 
 ## Consequences
 
 - A correct program can still be sent back by a wrong reviewer test; the prompt limits tests to
   stated behaviour, and the next reviewer sees its previous tests and their output.
-- A dump at 50 s can still belong to a test that then finished, if the next one hangs in
-  the last seconds; the blame is then wrong once and the next review sees why.
+- The watchdog samples the stack shortly before the deadline. If the run changes frames
+  after the sample, attribution may still point to work that finished before termination.
 - The copy is read from the live workspace without a lock: a sibling subtask running at the
   same time may be changing a file being copied (as it already could during the executor's
   own runs).

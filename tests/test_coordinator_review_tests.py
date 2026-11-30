@@ -160,6 +160,13 @@ def unread(work: Work) -> Success:
             "ImportError",
             True,
         ),
+        (
+            ReviewTestRun(
+                ran=True, exit_code=2, errors=1, script_import_error="calc.py: SystemExit: 2"
+            ),
+            "when loaded (calc.py: SystemExit: 2). Run it with subprocess",
+            True,
+        ),
         (ReviewTestRun(ran=True, exit_code=5), "pytest verified nothing: 0 passed", True),
         (
             ReviewTestRun(ran=True, exit_code=0, passed=1, errors=1),
@@ -490,8 +497,7 @@ def test_runner_writes_module_and_parses_pytest(
             "python3",
             "-I",
             "-B",
-            "-m",
-            "pytest",
+            f"{review_dir}/run_review.py",
             "-c",
             ini,
             "--rootdir",
@@ -507,7 +513,9 @@ def test_runner_writes_module_and_parses_pytest(
         assert not stale.exists() and fresh.exists()
         locations.append(cwd)
         copy = Workspace(cwd.parent, cwd.name)
-        assert copy.files() == sorted([path, ini, "answer.py", "delete.txt", "run.sh", *included])
+        assert copy.files() == sorted(
+            [path, ini, command[3], "answer.py", "delete.txt", "run.sh", *included]
+        )
         assert (cwd / "empty/nested").is_dir()
         assert not (cwd / "__pycache__").exists()
         if os.name != "nt":
@@ -519,7 +527,6 @@ def test_runner_writes_module_and_parses_pytest(
             "python_files = test_*.py *_test.py",
             "python_classes = Test*",
             "python_functions = test*",
-            "faulthandler_timeout = 50",
         ]
         copy.write("answer.py", "changed")
         (cwd / "delete.txt").unlink()
@@ -1182,11 +1189,12 @@ def test_review_infrastructure_failure(
 
     def run(command: list[str], cwd: Path, *, timeout: float, limits: Limits) -> Outcome:
         assert not quota and reason not in {"write-error", "copy-enospc", "optional-copy-edquot"}
-        assert limits.workspace_files == (6 if above_quota else 5)
+        assert limits.workspace_files == (7 if above_quota else 6)
         assert limits.workspace_bytes == (
             (102 if above_quota else 100)
             + len(MODULE.encode())
             + (cwd / command[command.index("-c") + 1]).stat().st_size
+            + (cwd / command[3]).stat().st_size
             + 1024 * 1024
         )
         if reason in {"fits", "already-over-quota"}:
@@ -1303,13 +1311,27 @@ def test_low_disk_pauses_without_asking_reviewer_again(
         assert store.get_subtask(sub.id).status is SubtaskStatus.DONE
         assert len(llm.calls) == 2
     else:
+        monkeypatch.setattr(i18n, "_current", i18n.CATALOGS["de"])
         for _ in range(9):
-            clock.sleep(60)
+            clock.sleep(4 * 60)
             assert coord.tick(task_id, [])
         settled = store.get_subtask(sub.id)
         assert settled.status is SubtaskStatus.NEEDS_HUMAN
         assert settled.attempts == sub.attempts
         assert len(llm.calls) == 1
+        failures = [
+            json.loads(row["details_json"])
+            for row in store.audit_log(task_id)
+            if row["action"] == "review_failed"
+        ]
+        assert [f["failure"] for f in failures] == ["outage"] * 10 + ["permanent"]
+        reason = "disk space has been too low for 37 minutes: disk space too low"
+        assert failures[-1]["cause"] == reason
+        [reported] = task_report(store, task_id).subtasks
+        assert reported.reason is not None and reported.reason.startswith(reason)
+        assert ui.display_task_reason(reason) == (
+            "Seit 37 Minuten ist zu wenig Speicherplatz verfügbar: disk space too low"
+        )
 
 
 def test_lost_reservation_keeps_final_verdict_without_test_note(
@@ -2327,7 +2349,7 @@ def test_recorded_pytest_hang(
     def run(command: list[str], cwd: Path, *, limits: Limits, **_: object) -> Outcome:
         ini = cwd / command[command.index("-c") + 1]
         config = ini.read_text()
-        assert "faulthandler_timeout = 50" in config
+        assert "faulthandler_timeout" not in config
         # Captured faulthandler excerpts with paths and thread IDs normalized.
         reviewer = f"/workspace/{command[-1]}"
         header = "Timeout (0:00:00.080000)!\nThread 0x00007f0000000000 (most recent call first):\n"
@@ -2408,3 +2430,93 @@ def test_recorded_interpreter_crash(
     else:
         assert sub.status is SubtaskStatus.REVIEW and sub.attempts.transient == 1
         assert note["hang"] is None
+
+
+@confined
+@pytest.mark.parametrize("during_import", [True, False])
+def test_whole_review_watchdog_in_real_sandbox(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, during_import: bool
+) -> None:
+    monkeypatch.setattr("desman.runs.REVIEW_TEST_TIMEOUT", 14)
+    task_id = submitted(store)
+    workspace = Workspace(tmp_path, task_id)
+    if during_import:
+        workspace.write("calc.py", "while True: pass\n")
+        module = "import calc\ndef test_answer(): pass\n"
+        hang = "import of calc.py hung in calc.py:1"
+    else:
+        workspace.write("calc.py", "def calculate():\n    while True: pass\n")
+        module = (
+            "import time\nfrom calc import calculate\n"
+            "def test_first(): time.sleep(3)\n"
+            "def test_second(): time.sleep(3)\n"
+            "def test_third(): calculate()\n"
+        )
+        hang = "test test_third hung in calc.py:2"
+    coord = Coordinator(
+        store,
+        unread,
+        lambda *_: Review(verdict=Verdict.ACCEPT, tests=module),
+        workspaces=tmp_path,
+        access=executor_access([Permission.SHELL]),
+        review_tests=partial(_run_review_tests, Sandbox()),
+    )
+    assert coord.tick(task_id, [])
+    [sub] = store.list_subtasks(task_id)
+    note = last_review_tests(store, sub.id)
+    assert note is not None and note["timed_out"]
+    assert note["hang"] == hang, note["tail"]
+    assert sub.attempts.quality == 1 and sub.attempts.transient == 0
+    [verdict] = [row for row in store.audit_log(task_id) if row["action"] == "verdict"]
+    assert hang in json.loads(verdict["details_json"])["feedback"]
+
+
+@confined
+@pytest.mark.parametrize(
+    "script",
+    [
+        "import sys\nprint(int(sys.argv[1]))\n",
+        "import argparse\np = argparse.ArgumentParser()\np.add_argument('n', type=int)\n"
+        "print(p.parse_args().n)\n",
+        "print(int(input()))\n",
+    ],
+)
+def test_review_runs_input_script_with_subprocess(
+    store: Store, tmp_path: Path, clock: FakeClock, script: str
+) -> None:
+    task_id = submitted(store)
+    workspace = Workspace(tmp_path, task_id)
+    workspace.write("calc.py", script)
+    modules = iter(
+        [
+            "import calc\ndef test_answer(): pass\n",
+            "import sys, subprocess\n"
+            "def test_answer():\n"
+            "    result = subprocess.run([sys.executable, 'calc.py', '4'], "
+            "input='4\\n', capture_output=True, text=True, timeout=10)\n"
+            "    assert result.returncode == 0, result.stderr\n"
+            "    assert result.stdout == '4\\n'\n",
+        ]
+    )
+    coord = Coordinator(
+        store,
+        unread,
+        lambda *_: Review(verdict=Verdict.ACCEPT, tests=next(modules)),
+        workspaces=tmp_path,
+        access=executor_access([Permission.SHELL]),
+        review_tests=partial(_run_review_tests, Sandbox()),
+    )
+    assert coord.tick(task_id, [])
+    [sub] = store.list_subtasks(task_id)
+    assert sub.attempts.transient == 1 and sub.attempts.quality == 0
+    note = last_review_tests(store, sub.id)
+    assert note is not None and note["executor_setup_error"] is None
+    assert note["script_import_error"].startswith("calc.py:"), note["tail"]
+    [failure] = [row for row in store.audit_log(task_id) if row["action"] == "review_failed"]
+    reason = json.loads(failure["details_json"])["cause"]
+    assert "when loaded (calc.py:" in reason and "Run it with subprocess" in reason
+    clock.sleep(60)
+    assert coord.tick(task_id, [])
+    assert store.get_subtask(sub.id).status is SubtaskStatus.DONE
+    note = last_review_tests(store, sub.id)
+    assert note is not None and note["passed"] == 1 and not note["report_unverified"]

@@ -974,6 +974,7 @@ MESSAGES: dict[str, Forms] = {
     ),
     "fake LLM script ran out: {error}": "scenariusz udawanego LLM się skończył: {error}",
     "the sandbox has been unavailable for {minutes} minutes: {reason}": "Piaskownica jest niedostępna od {minutes} min: {reason}",
+    "disk space has been too low for {minutes} minutes: {reason}": "Od {minutes} min brakuje miejsca na dysku: {reason}",
     "Waiting {seconds} s for the sandbox. {reason}": "Oczekiwanie na piaskownicę przez {seconds} s. {reason}",
     "Waiting for the sandbox until {until}. {reason} (desman resume {ref})": "Oczekiwanie na piaskownicę do {until}. {reason} (desman resume {ref})",
     "Waiting for the sandbox until {until}. {reason} (/resume {ref})": "Oczekiwanie na piaskownicę do {until}. {reason} (/resume {ref})",

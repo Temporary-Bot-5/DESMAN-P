@@ -767,6 +767,54 @@ def _personalize() -> bool:
 
 _REVIEW_COPY_PREFIX = "review-"
 _REVIEW_REPORT_LIMIT = 1024 * 1024
+_REVIEW_DUMP_MARGIN = 5
+_REVIEW_RUNNER = "run_review.py"
+_REVIEW_SCRIPT_INPUT = re.compile(
+    rb"\b(?:sys\.(?:argv|stdin)\b|(?:input|parse_args|getopt)\s*\(|getopt\.)"
+)
+
+
+def _review_runner(deadline: float) -> str:
+    return f"""\
+import os
+import sys
+import time
+import traceback
+
+try:
+    import faulthandler
+    stderr_fd = os.dup(2)
+    remaining = max(1, min({REVIEW_TEST_TIMEOUT - _REVIEW_DUMP_MARGIN}, {deadline!r} - time.time()))
+    faulthandler.dump_traceback_later(remaining, file=stderr_fd, exit=False)
+except (ImportError, AttributeError, OSError, RuntimeError):
+    pass
+
+args = sys.argv[1:]
+if sys.platform == "wasi":
+    sys.path.append("/site")
+    args += ["--capture=sys", "-p", "no:faulthandler", "-p", "no:logging"]
+else:
+    # bwrap and Docker mount pytest here. Isolated Python ignores PYTHONPATH.
+    sys.path.insert(0, "/opt/desman/python")
+
+import pytest
+
+
+class CollectionExit:
+    @pytest.hookimpl(wrapper=True)
+    def pytest_make_collect_report(self, collector):
+        # pytest normally turns a collection-time SystemExit into an internal error.
+        try:
+            return (yield)
+        except SystemExit as error:
+            stack = "".join(traceback.format_tb(error.__traceback__))
+            return pytest.CollectReport(
+                collector.nodeid, "failed", stack + f"E   SystemExit: {{error}}", []
+            )
+
+
+sys.exit(pytest.main(args, plugins=[CollectionExit()]))
+"""
 
 
 def _review_trace_frame(trace: str) -> tuple[str, int] | None:
@@ -878,6 +926,7 @@ def _blame_stack(
         r"((?:  File [^\n]+\n?)+)",
         dump,
     )
+    runner = posixpath.join(posixpath.dirname(reviewer_file), _REVIEW_RUNNER)
     for stack in stacks:
         frames = []
         for path, line, function in re.findall(
@@ -886,6 +935,8 @@ def _blame_stack(
             normalized = posixpath.normpath(path.replace("\\", "/"))
             relative = normalized.removeprefix(f"{MOUNT_POINT}/")
             relative = relative.removeprefix(f"{root.as_posix()}/")
+            if relative == runner:
+                continue
             if relative != normalized or relative in copied_files or relative == reviewer_file:
                 frames.append((relative, line, function))
         if not frames or frames[0][0] not in copied_files:
@@ -896,6 +947,8 @@ def _blame_stack(
         path, line, _ = frames[0]
         test = next((name for name in reviewer_frames if name.startswith("test")), None)
         where = f"{path}:{line}"
+        if not test and "<module>" in reviewer_frames:
+            return f"import of {path} {what} in {where}"
         return f"test {test} {what} in {where}" if test else f"test {what} in {where}"
     return None
 
@@ -931,6 +984,7 @@ class _ReviewReport:
     executor_packages: set[str]
     collection_setup_error: str | None
     executor_setup_error: str | None
+    script_import_error: str | None
     verified: bool
 
 
@@ -1011,6 +1065,7 @@ def _read_review_report(
     all_cases_in_module = True
     collection_setup_error = None
     executor_setup_error = None
+    script_import_error = None
     previous_failure: tuple[str, str] | None = None
     for case in suite.iterfind("testcase"):
         name = case.get("name", "")
@@ -1082,10 +1137,19 @@ def _read_review_report(
                 path, lineno = frame
                 if path in copied_files:
                     with suppress(OSError, PathEscapeError):
-                        if 1 <= lineno <= len(workspace.read(path).splitlines()):
-                            missing, feedback = _missing_review_import(error_text, local_names)
-                            if missing is None and executor_setup_error is None:
-                                executor_setup_error = feedback
+                        lines = workspace.read(path).splitlines()
+                        if 1 <= lineno <= len(lines):
+                            if (
+                                error_text.partition(":")[0] in {"EOFError", "SystemExit"}
+                                or "reading from stdin while output is captured" in error_text
+                                or _REVIEW_SCRIPT_INPUT.search(lines[lineno - 1])
+                            ):
+                                if script_import_error is None:
+                                    script_import_error = f"{path}: {error_text}"[:500]
+                            else:
+                                missing, feedback = _missing_review_import(error_text, local_names)
+                                if missing is None and executor_setup_error is None:
+                                    executor_setup_error = feedback
         if missing is None:
             all_issues_need_packages = False
         else:
@@ -1101,6 +1165,7 @@ def _read_review_report(
         missing_packages if all_issues_need_packages else set(),
         collection_setup_error,
         executor_setup_error,
+        script_import_error,
         # A timeout can interrupt the terminal summary after pytest writes its XML report.
         names_match and (timed_out or _summary_matches(stdout, counts)),
     )
@@ -1217,33 +1282,36 @@ def _run_review_tests(
             copy.mkdir(review_dir)
             file = f"{review_dir}/test_review.py"
             ini = f"{review_dir}/pytest.ini"
+            runner = f"{review_dir}/{_REVIEW_RUNNER}"
             report = f"{review_dir}/{secrets.token_hex(16)}.xml"
             config = (
                 "[pytest]\npythonpath = ..\npython_files = test_*.py *_test.py\n"
-                "python_classes = Test*\npython_functions = test*\nfaulthandler_timeout = 50\n"
+                "python_classes = Test*\npython_functions = test*\n"
                 f"addopts = --junitxml={report}\n"
             )
             copy.write(file, module)
             copy.write(ini, config)
+            cover(REVIEW_TEST_TIMEOUT)
+            runner_source = _review_runner(time.time() + REVIEW_TEST_TIMEOUT - _REVIEW_DUMP_MARGIN)
+            copy.write(runner, runner_source)
             review_limits = replace(
                 limits,
                 # A faulthandler traceback lists its innermost frames before pytest's stack.
                 stderr_chars=max(limits.stderr_chars, 128_000),
-                workspace_files=limits.workspace_files + 4,
+                workspace_files=limits.workspace_files + 5,
                 workspace_bytes=limits.workspace_bytes
                 + len(module.encode())
                 + len(config)
+                + len(runner_source)
                 + _REVIEW_REPORT_LIMIT,
             )
-            cover(REVIEW_TEST_TIMEOUT)
             # python3 is the interpreter name supplied by every Sandbox backend.
             outcome = sandbox.run(
                 [
                     "python3",
                     "-I",
                     "-B",
-                    "-m",
-                    "pytest",
+                    runner,
                     "-c",
                     ini,
                     "--rootdir",
@@ -1334,6 +1402,7 @@ def _run_review_tests(
         report_unverified=parsed is not None and not parsed.verified,
         collection_setup_error=parsed.collection_setup_error if parsed else None,
         executor_setup_error=parsed.executor_setup_error if parsed else None,
+        script_import_error=parsed.script_import_error if parsed else None,
         failing=parsed.failing if parsed else [],
         tail=tail[-4_000:],
         timed_out=outcome.timed_out,

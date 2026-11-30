@@ -941,6 +941,7 @@ MESSAGES: dict[str, Forms] = {
     "Using {provider} · {model} ({n} key)": ("{provider} · {model} を使用中（キー {n} 個）",),
     "fake LLM script ran out: {error}": "偽 LLM のスクリプトが尽きました: {error}",
     "the sandbox has been unavailable for {minutes} minutes: {reason}": "サンドボックスは {minutes} 分間利用できません: {reason}",
+    "disk space has been too low for {minutes} minutes: {reason}": "ディスクの空き容量が {minutes} 分間不足しています: {reason}",
     "Waiting {seconds} s for the sandbox. {reason}": "サンドボックスを {seconds} 秒待機します。{reason}",
     "Waiting for the sandbox until {until}. {reason} (desman resume {ref})": "{until} までサンドボックスを待機します。{reason} (desman resume {ref})",
     "Waiting for the sandbox until {until}. {reason} (/resume {ref})": "{until} までサンドボックスを待機します。{reason} (/resume {ref})",
