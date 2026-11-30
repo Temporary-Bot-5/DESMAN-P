@@ -11,11 +11,13 @@ import json
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import subprocess
+import threading
 import time
 from collections.abc import Callable
-from contextlib import closing
+from contextlib import closing, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
@@ -30,6 +32,7 @@ from desman.registry import admin, store
 DAILY_TIMER = "desman-registry-daily.timer"
 HEALTH_TIMER = "desman-registry-health.timer"
 TIMERS = [DAILY_TIMER, HEALTH_TIMER]
+_RECOVERABLE = (OSError, subprocess.SubprocessError, RuntimeError, ValueError, sqlite3.Error)
 # Journal entries that leave an Update warning in health until a later run clears them.
 WARNINGS = ("update_waiting", "update_failed", "update_refused")
 
@@ -249,10 +252,18 @@ def update(
             )
         )
     with (directory / "update.lock").open("a+b") as lock:
-        try:
-            filelock.lock(lock.fileno(), blocking=False)
-        except BlockingIOError:
-            return t("Another registry update is running."), True
+        for attempt in range(10):
+            try:
+                filelock.lock(lock.fileno(), blocking=False)
+                break
+            except BlockingIOError:
+                # health and daily probe this lock for a moment (store.update_running)
+                if attempt == 9:
+                    return t("Another registry update is running."), True
+                sleep(0.2)
+        previous = None
+        if threading.current_thread() is threading.main_thread():
+            previous = signal.signal(signal.SIGTERM, _terminate)
         try:
             return _update(
                 directory,
@@ -268,7 +279,13 @@ def update(
         except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, sqlite3.Error) as e:
             raise admin.AdminError(t("Registry update refused: {error}", error=str(e)[:500])) from e
         finally:
+            if previous is not None:
+                signal.signal(signal.SIGTERM, previous)
             filelock.unlock(lock.fileno())
+
+
+def _terminate(signum: int, frame: object) -> None:
+    raise SystemExit(128 + signum)  # unwinds through the updater's cleanup
 
 
 def _update(
@@ -310,6 +327,8 @@ def _update(
     if to is not None and to not in tags:
         raise RuntimeError(t("The release tag must be on origin/master."))
     if not tags:
+        if timers_down:
+            return t("Registry update failed at {step}.", step=step_message("start timers")), False
         return t("Registry is up to date."), True
     tag = to or tags[0]
     old = git("rev-parse", "HEAD")
@@ -430,7 +449,7 @@ def _update(
         if not allow_schema and _changed_schema(directory / store.DB_NAME, current):
             raise RuntimeError("database schema changed without consent")
         marker.unlink()
-    except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, sqlite3.Error) as e:
+    except _RECOVERABLE as e:
         failure = e
         rolled_back = True
         service_stopped = True
@@ -476,6 +495,13 @@ def _update(
             except (OSError, subprocess.SubprocessError, RuntimeError) as e:
                 rollback_errors.append({"step": "health", "reason": str(e)[:500]})
                 rolled_back = False
+    except BaseException:
+        # Interrupted (Ctrl+C, SIGTERM as SystemExit): without a marker nothing was changed,
+        # so the old release must serve again; with one, manual recovery is reported.
+        if touched and not marker.exists():
+            with suppress(OSError, subprocess.SubprocessError):
+                runner(["systemctl", "--user", "start", service], cwd=app)
+        raise
     finally:
         try:
             # Health keeps running so monitoring sees a pending recovery; the daily writer
@@ -614,13 +640,16 @@ def health_message(code: str) -> str:
 
 
 def update_health(conn: sqlite3.Connection) -> admin.HealthCheck:
-    if _timers_down(conn):
-        # Stopped maintenance outranks a later wait or refusal: no backups, no trust list.
-        return admin.HealthCheck("update", "warn", "failed start timers")
+    timers_down = _timers_down(conn)
     row = conn.execute(
         "SELECT action, details_json FROM registry_log WHERE action GLOB 'update_*' "
         "AND action != 'update_timers_started' ORDER BY seq DESC LIMIT 1"
     ).fetchone()
+    failed_step = _details(row[1]).get("step") if row and row[0] == "update_failed" else None
+    if timers_down and failed_step in (None, "start timers"):
+        # Stopped maintenance outranks a later wait or refusal: no backups, no trust list.
+        # A failure at an earlier step is shown instead (its run also left the timers down).
+        return admin.HealthCheck("update", "warn", "failed start timers")
     if row is None or row[0] not in WARNINGS:
         return admin.HealthCheck("update", "ok", "current")
     details = _details(row[1])

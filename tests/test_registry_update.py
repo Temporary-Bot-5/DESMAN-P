@@ -5,10 +5,12 @@ from __future__ import annotations
 import configparser
 import json
 import shlex
+import signal
 import sqlite3
 import subprocess
 import sys
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -1179,3 +1181,73 @@ def test_health_shows_stopped_timers_over_later_entries(setup: tuple[Path, FakeR
         assert update.update_health(conn).message == "failed start timers"
         store.log(conn, "update_timers_started", details={})
         assert update.update_health(conn).message == "waiting v3"
+
+
+@pytest.mark.parametrize("where", ["backup", "pip"])
+def test_interrupted_update_restarts_an_untouched_registry(
+    setup: tuple[Path, FakeRunner],
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+    where: str,
+) -> None:
+    directory, fake = setup
+    real_backup = update._backup
+
+    def backup(directory: Path, now: datetime) -> Path:
+        if where == "backup":
+            raise KeyboardInterrupt
+        return real_backup(directory, now)
+
+    def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        if where == "pip" and "install" in args:
+            raise KeyboardInterrupt
+        return fake(args, cwd=cwd)
+
+    monkeypatch.setattr(update, "_backup", backup)
+    with pytest.raises(KeyboardInterrupt):
+        update.update(directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock())
+    started = ["systemctl", "--user", "start", "desman-registry.service"] in fake.calls
+    if where == "backup":  # nothing changed: the old release serves again
+        assert started and not (directory / store.UPDATE_MARKER).exists()
+    else:  # the checkout changed: manual recovery, health timer still runs
+        assert not started and (directory / store.UPDATE_MARKER).exists()
+        assert fake.calls[-1] == ["systemctl", "--user", "start", update.HEALTH_TIMER]
+
+
+def test_sigterm_unwinds_the_updater(setup: tuple[Path, FakeRunner], clock: FakeClock) -> None:
+    directory, fake = setup
+    before = signal.getsignal(signal.SIGTERM)
+    during: list[object] = []
+
+    def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        during.append(signal.getsignal(signal.SIGTERM))
+        return fake(args, cwd=cwd)
+
+    update.update(directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock())
+    assert during[0] is update._terminate
+    assert signal.getsignal(signal.SIGTERM) is before
+    with pytest.raises(SystemExit):
+        update._terminate(signal.SIGTERM, None)
+
+
+def test_no_tags_does_not_hide_stopped_timers(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    directory, fake = setup
+    fake.tags = ""
+    fake.fail = update.DAILY_TIMER  # the retry fails once
+    with store.connection(directory / store.DB_NAME) as conn:
+        store.log(conn, "update_failed", details={"step": "start timers"})
+    message, ok = update.update(directory, app=fake.app, runner=fake, now=clock())
+    assert not ok and "start timers" in message
+
+
+def test_health_names_the_failed_step_over_timers(setup: tuple[Path, FakeRunner]) -> None:
+    directory, _ = setup
+    with store.connection(directory / store.DB_NAME) as conn:
+        store.log(
+            conn,
+            "update_failed",
+            details={"step": "health", "rollback_errors": [{"step": "start timers"}]},
+        )
+        assert update.update_health(conn).message == "failed health"
