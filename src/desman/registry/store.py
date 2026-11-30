@@ -479,8 +479,10 @@ def default_dir() -> Path:
 
 
 def update_running(directory: Path) -> bool:
-    """Whether the update lock is held now: by an update, or by an admin command for as long as
-    it runs (admin.outside_update). Read only: never creates the file."""
+    """Whether the update lock is held now (read only: never creates the file).
+
+    Without the marker an admin command may hold it too (admin.outside_update); while the
+    marker exists only the updater takes it, and only health probes it."""
     try:
         with (directory / UPDATE_LOCK).open("r+b") as f:
             try:

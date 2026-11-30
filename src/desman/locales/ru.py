@@ -456,6 +456,8 @@ MESSAGES: dict[str, Forms] = {
     "Provider limit until {until}.": "Ограничение провайдера до {until}.",
     "Waiting {seconds} s for a provider limit…": "Ожидание {seconds} с до снятия ограничения провайдера…",
     "Allow a release that changes the registry database schema.": "Разрешить выпуск, изменяющий схему базы реестра.",
+    "A registry update is running or needs manual recovery (desman-registry health says which).": "Идёт обновление реестра или оно требует ручного восстановления (какое из двух — скажет desman-registry health).",
+    "The registry database at {path} could not be checked: {error}": "Не удалось проверить базу данных реестра в {path}: {error}",
     "The registry database reported an error: {error}": "База данных реестра сообщила об ошибке: {error}",
     "The registry is busy (an update or another admin command); try again in a moment.": "Реестр занят (обновление или другая команда администратора); попробуйте чуть позже.",
     "This release changes the registry database, and the update in progress has no consent for that (desman-registry update --allow-schema).": "Этот выпуск меняет базу данных реестра, а у идущего обновления нет на это согласия (desman-registry update --allow-schema).",

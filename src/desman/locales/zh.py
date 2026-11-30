@@ -447,6 +447,8 @@ MESSAGES: dict[str, Forms] = {
     "Provider limit until {until}.": "提供商限制持续到 {until}。",
     "Waiting {seconds} s for a provider limit…": "正在等待提供商限额重置，剩余 {seconds} 秒…",
     "Allow a release that changes the registry database schema.": "允许更改注册表数据库结构的版本。",
+    "A registry update is running or needs manual recovery (desman-registry health says which).": "注册表更新正在运行或需要手动恢复（desman-registry health 会说明是哪一种）。",
+    "The registry database at {path} could not be checked: {error}": "无法检查 {path} 处的注册表数据库：{error}",
     "The registry database reported an error: {error}": "注册表数据库报告了错误：{error}",
     "The registry is busy (an update or another admin command); try again in a moment.": "注册表正忙（更新或其他管理命令）；请稍后再试。",
     "This release changes the registry database, and the update in progress has no consent for that (desman-registry update --allow-schema).": "此版本会更改注册表数据库，而正在进行的更新未获得此同意（desman-registry update --allow-schema）。",

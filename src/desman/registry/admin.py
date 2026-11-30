@@ -596,19 +596,17 @@ def outside_update(
     rollback: a write made meanwhile would be lost. So no command opens the database while
     an update runs or its marker waits for manual recovery, and no update starts during one.
     The lock is exclusive (Windows has no shared one): commands take turns, waiting up to
-    `wait` seconds; the updater waits only a moment and tries again on its next run.
+    `wait` seconds; the updater waits up to ten minutes.
     """
     marker = directory / store.UPDATE_MARKER
     if marker.exists():
-        # Never take the lock then: health tells "update running" from "recovery needed"
-        # by whether it is held.
-        try:
-            running = store.update_running(directory)
-        except OSError:
-            running = False
-        if running:
-            raise AdminError(t("A registry update is running."))
-        raise AdminError(t("A previous registry update needs manual recovery."))
+        # Never touch the lock then, not even to probe it: health tells "update running" from
+        # "recovery needed" by whether the updater holds it.
+        raise AdminError(
+            t(
+                "A registry update is running or needs manual recovery (desman-registry health says which)."
+            )
+        )
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (directory / store.UPDATE_LOCK).open("a+b") as lock:
         attempts = max(1, int(wait / 0.2))
@@ -639,8 +637,12 @@ def schema_error(path: Path) -> str:
     try:
         with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
             version = int(conn.execute("PRAGMA user_version").fetchone()[0])
-    except (sqlite3.Error, OSError, ValueError):
-        version = len(store.MIGRATIONS) + 1  # unreadable: say the plainer thing
+    except (sqlite3.Error, OSError, ValueError) as e:
+        return t(
+            "The registry database at {path} could not be checked: {error}",
+            path=str(path),
+            error=str(e),
+        )
     if version > len(store.MIGRATIONS):
         return t(
             "The registry database at {path} was created by a newer desman-registry; update desman-registry.",
@@ -669,14 +671,6 @@ def daily(
     sleep: Callable[[float], None] = time.sleep,
 ) -> Daily:
     """Signing failure must not prevent the independent backup."""
-    if (directory / store.UPDATE_MARKER).exists():
-        try:
-            running = store.update_running(directory)
-        except OSError:
-            running = False
-        if running:
-            raise AdminError(t("A registry update is running."))
-        raise AdminError(t("A previous registry update needs manual recovery."))
     if not 1 <= keep <= 365:
         raise ValueError("keep must be between 1 and 365")
     # A long admin command (release accept) or an update may hold the lock for minutes.

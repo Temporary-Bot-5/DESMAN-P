@@ -447,6 +447,8 @@ MESSAGES: dict[str, Forms] = {
     "Provider limit until {until}.": "공급자 제한은 {until}까지입니다.",
     "Waiting {seconds} s for a provider limit…": "제공업체 제한 해제까지 {seconds}초 대기 중…",
     "Allow a release that changes the registry database schema.": "레지스트리 데이터베이스 구조를 변경하는 릴리스를 허용합니다.",
+    "A registry update is running or needs manual recovery (desman-registry health says which).": "레지스트리 업데이트가 실행 중이거나 수동 복구가 필요합니다(어느 쪽인지는 desman-registry health가 알려 줍니다).",
+    "The registry database at {path} could not be checked: {error}": "{path}의 레지스트리 데이터베이스를 확인할 수 없습니다: {error}",
     "The registry database reported an error: {error}": "레지스트리 데이터베이스가 오류를 보고했습니다: {error}",
     "The registry is busy (an update or another admin command); try again in a moment.": "레지스트리가 사용 중입니다(업데이트 또는 다른 관리 명령). 잠시 후 다시 시도하세요.",
     "This release changes the registry database, and the update in progress has no consent for that (desman-registry update --allow-schema).": "이 릴리스는 레지스트리 데이터베이스를 변경하지만, 진행 중인 업데이트에는 그에 대한 동의가 없습니다(desman-registry update --allow-schema).",

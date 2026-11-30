@@ -447,6 +447,8 @@ MESSAGES: dict[str, Forms] = {
     "Provider limit until {until}.": "Sağlayıcı sınırı {until} tarihine kadar.",
     "Waiting {seconds} s for a provider limit…": "Sağlayıcı sınırı için {seconds} sn bekleniyor…",
     "Allow a release that changes the registry database schema.": "Kayıt sunucusunun veritabanı şemasını değiştiren bir sürüme izin ver.",
+    "A registry update is running or needs manual recovery (desman-registry health says which).": "Bir kayıt sunucusu güncellemesi çalışıyor ya da elle kurtarma gerekiyor (hangisi olduğunu desman-registry health söyler).",
+    "The registry database at {path} could not be checked: {error}": "{path} konumundaki kayıt sunucusu veritabanı denetlenemedi: {error}",
     "The registry database reported an error: {error}": "Kayıt sunucusu veritabanı bir hata bildirdi: {error}",
     "The registry is busy (an update or another admin command); try again in a moment.": "Kayıt sunucusu meşgul (bir güncelleme veya başka bir yönetici komutu); biraz sonra yeniden deneyin.",
     "This release changes the registry database, and the update in progress has no consent for that (desman-registry update --allow-schema).": "Bu sürüm kayıt sunucusu veritabanını değiştiriyor ve süren güncellemenin buna onayı yok (desman-registry update --allow-schema).",

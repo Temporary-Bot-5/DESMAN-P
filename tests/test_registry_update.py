@@ -1471,6 +1471,7 @@ def test_read_command_reports_an_unknown_schema(ready: Path) -> None:
 
 def test_marker_refusal_never_takes_the_lock(ready: Path, clock: FakeClock) -> None:
     (ready / store.UPDATE_MARKER).write_text("no-schema", encoding="ascii")
+    (ready / store.UPDATE_LOCK).touch()  # as a real update leaves it
     taken: list[int] = []
     real = filelock.lock
 
@@ -1493,3 +1494,30 @@ def test_read_command_verifies_the_schema(ready: Path) -> None:
         conn.execute("ALTER TABLE nodes ADD COLUMN stray TEXT")
     result = CliRunner().invoke(cli, ["--dir", str(ready), "nodes"])
     assert result.exit_code == 1 and "Traceback" not in result.output
+
+
+def test_update_waits_for_an_admin_command(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    # daily's backup may take longer than a moment: the update waits instead of losing a day.
+    directory, runner = setup
+    lock = (directory / store.UPDATE_LOCK).open("a+b")
+    filelock.lock(lock.fileno(), blocking=False)
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        if len(waits) == 100 and not lock.closed:  # 20 s later the command ends
+            filelock.unlock(lock.fileno())
+            lock.close()
+
+    try:
+        message, ok = update.update(
+            directory, app=runner.app, runner=runner, sleep=sleep, now=clock()
+        )
+    finally:
+        if not lock.closed:
+            filelock.unlock(lock.fileno())
+            lock.close()
+    assert ok, message
+    assert len([w for w in waits if w == 0.2]) == 100

@@ -450,6 +450,8 @@ MESSAGES: dict[str, Forms] = {
     "Provider limit until {until}.": "Limite du fournisseur jusqu’à {until}.",
     "Waiting {seconds} s for a provider limit…": "Attente de {seconds} s pour une limite du fournisseur…",
     "Allow a release that changes the registry database schema.": "Autoriser une version qui modifie le schéma de la base du registre.",
+    "A registry update is running or needs manual recovery (desman-registry health says which).": "Une mise à jour du registre est en cours ou nécessite une récupération manuelle (desman-registry health indique laquelle).",
+    "The registry database at {path} could not be checked: {error}": "Impossible de vérifier la base de données du registre dans {path} : {error}",
     "The registry database reported an error: {error}": "La base de données du registre a signalé une erreur : {error}",
     "The registry is busy (an update or another admin command); try again in a moment.": "Le registre est occupé (une mise à jour ou une autre commande d'administration) ; réessayez dans un instant.",
     "This release changes the registry database, and the update in progress has no consent for that (desman-registry update --allow-schema).": "Cette version modifie la base de données du registre, et la mise à jour en cours n'a pas de consentement pour cela (desman-registry update --allow-schema).",

@@ -281,14 +281,15 @@ def update(
             )
         )
     with (directory / store.UPDATE_LOCK).open("a+b") as lock:
-        for attempt in range(10):
+        # An admin command (daily's backup, release accept) holds the lock while it runs
+        # (admin.outside_update), health probes it for a moment: wait up to ten minutes.
+        attempts = 3000
+        for attempt in range(attempts):
             try:
                 filelock.lock(lock.fileno(), blocking=False)
                 break
             except BlockingIOError:
-                # health and daily probe this lock for a moment (store.update_running);
-                # an admin command holds it while it runs (admin.outside_update)
-                if attempt == 9:
+                if attempt == attempts - 1:
                     # Nothing was checked or installed: not a success, whoever ran it (a
                     # timer run tries again tomorrow).
                     return t(

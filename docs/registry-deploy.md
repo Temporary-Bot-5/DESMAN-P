@@ -373,8 +373,9 @@ lock prevents overlapping updates. Administrative commands (`assign`, `revoke`, 
 the same lock while they run and refuse while an update runs or its marker is in place: a
 write made after the pre-update backup would be lost to a rollback. Commands that only read
 (`log`, `nodes`, `operators`, `reports`, `trust show`, ...) still work then, read only;
-`jobs`, `inbox` and `clusters` sweep expired leases as they list, so they wait too. An update that finds such a command
-running reports that the registry is busy and exits non-zero; the next timer run tries again. The unit intentionally omits `NoNewPrivileges` because
+`jobs`, `inbox` and `clusters` sweep expired leases as they list, so they wait too. An update waits up to ten minutes for
+such a command; if it still runs, the update reports that the registry is busy and exits
+non-zero (seen in `journalctl`, not in the registry journal); the next timer run tries again. The unit intentionally omits `NoNewPrivileges` because
 it controls other user units through `systemctl --user`.
 
 If an interrupted update leaves the marker, automatic updates report that manual

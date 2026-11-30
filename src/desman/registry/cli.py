@@ -55,7 +55,7 @@ class RegistryGroup(click.Group):
     def invoke(self, ctx: click.Context) -> Any:
         try:
             return super().invoke(ctx)
-        except sqlite3.Error as e:
+        except (sqlite3.Error, ValidationError) as e:
             # e.g. a read during an update's recovery, on a schema this code does not know
             raise click.ClickException(
                 t("The registry database reported an error: {error}", error=str(e))
@@ -493,6 +493,8 @@ def _open_registry(path: Path) -> sqlite3.Connection:
         return store.open_registry(path)
     except db.SchemaVersionError as e:
         raise click.ClickException(admin.schema_error(path)) from e
+    except db.SchemaMismatchError as e:
+        raise click.ClickException(str(e)) from e
 
 
 def _read_db(ctx: click.Context) -> sqlite3.Connection:
@@ -506,12 +508,13 @@ def _read_db(ctx: click.Context) -> sqlite3.Connection:
     path = directory / store.DB_NAME
     if not path.is_file():
         return _open_db(ctx)  # a fresh registry: create it the usual way
+    conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
     try:
-        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
         conn.row_factory = sqlite3.Row
         version = int(conn.execute("PRAGMA user_version").fetchone()[0])
-    except sqlite3.Error as e:
-        raise click.ClickException(str(e)) from e
+    except BaseException:
+        conn.close()  # RegistryGroup.invoke tells a sqlite3.Error
+        raise
     if (directory / store.UPDATE_MARKER).exists():
         return conn  # recovery: read what is there
     if version == len(store.MIGRATIONS):
