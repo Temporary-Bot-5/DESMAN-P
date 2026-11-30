@@ -595,6 +595,14 @@ def daily(
     directory: Path, *, days: int, keep: int, now: datetime, root_key: Path | None = None
 ) -> Daily:
     """Signing failure must not prevent the independent backup."""
+    if (directory / store.UPDATE_MARKER).exists():
+        try:
+            running = store.update_running(directory)
+        except OSError:
+            running = False
+        if running:
+            raise AdminError(t("A registry update is running."))
+        raise AdminError(t("A previous registry update needs manual recovery."))
     if not 1 <= keep <= 365:
         raise ValueError("keep must be between 1 and 365")
     signed = None
@@ -668,6 +676,7 @@ def health(
     """Inspect only: no schema migration, key creation, expiry sweep or journal writes."""
     result: list[HealthCheck] = []
     path = directory / store.DB_NAME
+    recovery_needed = (directory / store.UPDATE_MARKER).exists()
     try:
         conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
         conn.row_factory = sqlite3.Row
@@ -754,11 +763,23 @@ def health(
                     clusters.cluster_tasks(conn, "operator")
                 )
                 result.append(HealthCheck("inbox", "warn" if count else "ok", str(count)))
-                result.append(update_health(conn))
+                if not recovery_needed:
+                    result.append(update_health(conn))
         finally:
             conn.close()
     except (sqlite3.Error, OSError, ValueError) as e:
         result.append(HealthCheck("database", "fail", str(e)))
+    if recovery_needed:
+        try:
+            running = store.update_running(directory)
+        except OSError:
+            running = False
+        # Recovery = nodes get only 503: a failure, so monitoring on the exit status sees it.
+        result.append(
+            HealthCheck("update", "warn", "in progress")
+            if running
+            else HealthCheck("update", "fail", "recovery needed")
+        )
     try:
         stamps = [
             stamp

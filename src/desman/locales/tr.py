@@ -458,6 +458,8 @@ MESSAGES: dict[str, Forms] = {
     "The database is newer than the release schema.": "Veritabanı sürümün şemasından daha yeni.",
     "The registry checkout has uncommitted changes.": "Kayıt sunucusunun çalışma kopyasında kaydedilmemiş değişiklikler var.",
     "The registry git checkout (default: installed source).": "Kayıt sunucusunun git çalışma kopyası (varsayılan: kurulu kaynak).",
+    "A previous registry update needs manual recovery.": "Önceki kayıt sunucusu güncellemesi elle kurtarma gerektiriyor.",
+    "The release tag has no valid registry root signature.": "Sürüm etiketinde geçerli bir kayıt sunucusu kök imzası yok.",
     "The release tag must be on origin/master.": "Sürüm etiketi origin/master üzerinde olmalıdır.",
     "Update": "Güncelleme",
     "Update the registry to the newest release tag, with rollback on failure.": "Kayıt sunucusunu en yeni sürüm etiketine güncelle; başarısızlıkta geri al.",
@@ -2198,6 +2200,10 @@ MESSAGES.update(
         "restart": "yeniden başlatma",
         "health": "sağlık denetimi",
         "start timers": "zamanlayıcıları başlatma",
+        "stop service": "hizmeti durdurma",
+        "Release {tag} was refused: it has no valid registry root signature.": "{tag} sürümü reddedildi: geçerli bir kayıt kök imzası yok.",
+        "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.": "Kayıt {tag} sürümüne güncellendi, ancak bakım zamanlayıcıları başlamadı; sonraki güncelleme çalışması yeniden deneyecek.",
+        "A registry update is running.": "Bir kayıt güncellemesi çalışıyor.",
     }
 )
 

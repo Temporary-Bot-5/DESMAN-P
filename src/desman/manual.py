@@ -348,6 +348,14 @@ _TOPICS = (
         "Chat changes need confirmation.",
     ),
     Topic(
+        "registryupdate",
+        "Automatic server updates for the registry owner",
+        "The registry updater requires a Git release tag signed by the network root owner. "
+        "The check reads the migration declaration as source. A new or unknown database "
+        "schema needs the owner's consent. See the server deployment guide for signing "
+        "and installing release tags.",
+    ),
+    Topic(
         "operator",
         "Operator setup, network work, moderation and registry records",
         "`/operator status` shows the key fingerprint, public key, registry, scopes and assignment expiry. "

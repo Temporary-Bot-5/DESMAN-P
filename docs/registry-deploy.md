@@ -303,8 +303,8 @@ the restored registry hands out every record a list still names.
 
 ## Updating the server
 
-For the user service, install the automatic release updater (after installing a version
-that includes `update`):
+For the user service, install the automatic release updater after manually deploying
+a reviewed version that verifies root-signed registry tags:
 
 ```bash
 cp ~/desman-registry-app/docs/systemd/desman-registry-update.* ~/.config/systemd/user/
@@ -314,10 +314,32 @@ systemctl --user enable --now desman-registry-update.timer
 ```
 
 At 03:30 (server time, plus up to ten minutes), it fetches release tags and chooses the
-newest `v*` tag merged into `origin/master`. It requires a clean checkout and advances only
-from an ancestor of that release. Tags are published after full CI. `--to TAG` selects an
-eligible tag explicitly. `--check` fetches tags and probes the candidate in a temporary
-worktree, but does not apply it or write the registry journal.
+newest `v*` tag merged into `origin/master`. To advance, the registry requires a valid root
+signature binding the selected tag name to its full commit ID, a clean checkout and
+forward ancestry. `--to TAG` selects an eligible tag explicitly. `--check` reads the
+migration declaration from the signed commit as source. It leaves the checkout and
+registry journal untouched.
+
+The root owner can publish a new annotated tag after full CI for the reviewed commit.
+Run this from a trusted installation that includes the registry verifier. Set
+`tag` to the release name, `commit` to its full reviewed commit ID and `root_key` to
+the path to the owner's root key:
+
+```bash
+signature=$(.venv/bin/python -c '
+import sys
+from pathlib import Path
+from desman.registry.admin import load_root_key
+from desman.registry.update import release_message
+tag, commit, root_key = sys.argv[1:]
+print(load_root_key(Path(root_key)).sign(release_message(tag, commit)).hex())
+' "$tag" "$commit" "$root_key") &&
+git -c tag.gpgSign=false tag --annotate --message "$signature" "$tag" "$commit" &&
+git push origin "refs/tags/$tag"
+```
+
+Publish a new tag for a signed release when an earlier tag already exists.
+The registry updater refuses unsigned tags that would advance its checkout.
 
 A release that adds database migrations, or whose schema cannot be probed, waits for the
 owner. A failed probe is reported as an unknown schema, separately from a known schema change. Repeated checks of the same waiting release do not duplicate the journal entry. `update --check` reports whether it would apply or wait and whether `--allow-schema` is needed. An explicit `--to` refuses older or sideways releases and identifies an already installed release. `desman-registry health` shows an Update warning with the command:
@@ -326,16 +348,31 @@ owner. A failed probe is reported as an unknown schema, separately from a known 
 ~/desman-registry-app/.venv/bin/desman-registry update --app ~/desman-registry-app --allow-schema
 ```
 
-The updater stops maintenance timers, saves an integrity-checked pre-update backup in
+The updater stops the service and maintenance timers, saves an integrity-checked pre-update backup in
 `backups/registry-preupdate-*.db` (keeps the latest 14), installs the release and restarts
-the server. The new code's health command is retried for up to about one minute. A failure restores
-the previous code; if an allowed migration changed the database version, it stops the
-service and restores the backup too. Timers are started again even on failure. Inspect
+the server. The `update-in-progress` marker in the registry data directory records whether
+the owner gave schema consent (its text is `allow-schema` or `no-schema`; health says
+"running" (a warning) while the updater holds `update.lock`, and "manual recovery" (a failure,
+so `health` exits non-zero) otherwise; an update that changed nothing never leaves the marker). Without consent, the service requires an exact schema
+match before listening. While the marker exists, the service answers only health checks.
+The updater clears the marker after a healthy installation
+or a verified rollback. An update failure triggers restoration of the previous code
+and, if the database version changed, the backup. Maintenance resumes after a healthy
+installation or verified rollback. Inspect
 `desman-registry log` and `journalctl --user -u desman-registry-update` for the outcome;
-an Update warning remains after failure until a later update succeeds or confirms the checkout is current. The update runs
+an Update warning remains after a failure, or after a release tag without a valid root signature was refused, until a later update succeeds or confirms the checkout is current; when the maintenance timers failed to start, each later run retries them without blocking the update, and the warning stays while they fail. The update runs
 in its own oneshot service, so restarting the registry does not kill the updater. A file
 lock prevents overlapping updates. The unit intentionally omits `NoNewPrivileges` because
 it controls other user units through `systemctl --user`.
+
+If an interrupted update leaves the marker, automatic updates report that manual
+recovery is needed. Inspect the updater journal and registry checkout. With the
+service stopped, finish installing the verified release or restore the previous
+checkout and its matching database backup if the schema changed. Start the service
+with the marker still in place and run `desman-registry health --json`: the `database` and
+`server` checks must be `ok` (the `update` check stays a failure while the marker exists).
+Then remove the marker, run `desman-registry health` again (it must pass), and start
+`desman-registry-daily.timer` (the health timer keeps running during recovery).
 
 The manual fallback follows. Stop the update timer first to avoid competing with it:
 

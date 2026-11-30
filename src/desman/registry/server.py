@@ -229,6 +229,8 @@ class Registry:
         clusters.tick(conn, self.appointer, self.root, now, self.online)
 
     def expire_search(self) -> None:
+        if self.path.with_name(store.UPDATE_MARKER).exists():
+            return
         with store.connection(self.path) as conn:
             search.expire(conn, self._clock())
 
@@ -250,6 +252,8 @@ class Registry:
                 return Reply(200, {"status": "ok"})
             except (sqlite3.Error, OSError):
                 return Reply(503, {"status": "unavailable"})
+        if self.path.with_name(store.UPDATE_MARKER).exists():
+            return _problem(HTTPStatus.SERVICE_UNAVAILABLE, "update_in_progress")
         path = target.split("?", 1)[0]
         route = self._routes.get(path)
         operator_route = operator.ROUTES.get(path)

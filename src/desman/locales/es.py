@@ -461,6 +461,8 @@ MESSAGES: dict[str, Forms] = {
     "The database is newer than the release schema.": "La base de datos es más reciente que el esquema de la versión.",
     "The registry checkout has uncommitted changes.": "La copia del registro tiene cambios sin confirmar.",
     "The registry git checkout (default: installed source).": "Copia git del registro (por defecto: fuentes instaladas).",
+    "A previous registry update needs manual recovery.": "Una actualización anterior del registro requiere recuperación manual.",
+    "The release tag has no valid registry root signature.": "La etiqueta de versión no tiene una firma raíz válida del registro.",
     "The release tag must be on origin/master.": "La etiqueta de versión debe estar en origin/master.",
     "Update": "Actualización",
     "Update the registry to the newest release tag, with rollback on failure.": "Actualizar el registro a la última versión, con reversión si falla.",
@@ -2301,6 +2303,10 @@ MESSAGES.update(
         "restart": "reiniciar",
         "health": "comprobar estado",
         "start timers": "iniciar temporizadores",
+        "stop service": "detener el servicio",
+        "Release {tag} was refused: it has no valid registry root signature.": "La versión {tag} fue rechazada: no tiene una firma raíz válida del registro.",
+        "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.": "Registro actualizado a {tag}, pero sus temporizadores de mantenimiento no se iniciaron; la próxima actualización lo reintentará.",
+        "A registry update is running.": "Se está actualizando el registro.",
     }
 )
 

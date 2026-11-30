@@ -458,6 +458,8 @@ MESSAGES: dict[str, Forms] = {
     "The database is newer than the release schema.": "データベースがリリースの構造より新しいです。",
     "The registry checkout has uncommitted changes.": "レジストリの作業コピーに未コミットの変更があります。",
     "The registry git checkout (default: installed source).": "レジストリの git 作業コピー（既定：インストール済みのソース）。",
+    "A previous registry update needs manual recovery.": "以前のレジストリ更新には手動での復旧が必要です。",
+    "The release tag has no valid registry root signature.": "リリースタグにレジストリの有効なルート署名がありません。",
     "The release tag must be on origin/master.": "リリースタグは origin/master 上にある必要があります。",
     "Update": "更新",
     "Update the registry to the newest release tag, with rollback on failure.": "レジストリを最新のリリースタグに更新し、失敗時はロールバックします。",
@@ -2154,6 +2156,10 @@ MESSAGES.update(
         "restart": "再起動",
         "health": "正常性確認",
         "start timers": "タイマー開始",
+        "stop service": "サービス停止",
+        "Release {tag} was refused: it has no valid registry root signature.": "リリース {tag} は拒否されました: レジストリのルート署名が有効ではありません。",
+        "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.": "レジストリを {tag} に更新しましたが、保守タイマーが起動しませんでした。次回の更新で再試行します。",
+        "A registry update is running.": "レジストリの更新を実行中です。",
     }
 )
 

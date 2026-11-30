@@ -45,12 +45,13 @@ from typing import Any, Final, Literal
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from desman.core import db
+from desman.core import db, filelock
 from desman.net import protocol, sign
 from desman.net.protocol import Capability
 
 DIR_ENV: Final = "DESMAN_REGISTRY_DIR"
 DB_NAME: Final = "registry.db"
+UPDATE_MARKER: Final = "update-in-progress"
 ROOT_KEY: Final = "root.key"
 OPERATOR_KEY: Final = "operator.key"
 APPOINTER_KEY: Final = "appointer.key"
@@ -472,11 +473,36 @@ def default_dir() -> Path:
     return Path(configured) if configured else Path.home() / ".local" / "share" / "desman-registry"
 
 
+def update_running(directory: Path) -> bool:
+    """Whether `desman-registry update` holds its lock now (read only: never creates it)."""
+    try:
+        with (directory / "update.lock").open("r+b") as f:
+            try:
+                filelock.lock(f.fileno(), blocking=False)
+            except BlockingIOError:
+                return True
+            filelock.unlock(f.fileno())
+            return False
+    except FileNotFoundError:
+        return False
+
+
 def open_registry(path: Path) -> sqlite3.Connection:
     """Connect, bring the schema up to date and check it."""
     conn = db.connect(path)
     try:
-        db.migrate(conn, MIGRATIONS)
+        try:
+            update_consent = path.with_name(UPDATE_MARKER).read_text(encoding="ascii").strip()
+        except FileNotFoundError:
+            update_consent = "allow-schema"
+        if update_consent != "allow-schema":
+            current = db.schema_version(conn)
+            if current != len(MIGRATIONS):
+                raise db.SchemaVersionError(
+                    f"registry schema v{current} differs from v{len(MIGRATIONS)} during update"
+                )
+        else:
+            db.migrate(conn, MIGRATIONS)
         db.verify_schema(conn, MIGRATIONS, fresh=FRESH)
     except BaseException:
         conn.close()

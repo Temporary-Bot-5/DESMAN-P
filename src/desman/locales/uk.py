@@ -471,6 +471,8 @@ MESSAGES: dict[str, Forms] = {
     "The database is newer than the release schema.": "База даних новіша за схему випуску.",
     "The registry checkout has uncommitted changes.": "У робочій копії реєстру є незакомічені зміни.",
     "The registry git checkout (default: installed source).": "Робоча копія git реєстру (типово: встановлені джерела).",
+    "A previous registry update needs manual recovery.": "Попереднє оновлення реєстру потребує ручного відновлення.",
+    "The release tag has no valid registry root signature.": "Тег випуску не має дійсного підпису кореневого ключа реєстру.",
     "The release tag must be on origin/master.": "Тег випуску має бути в origin/master.",
     "Update": "Оновлення",
     "Update the registry to the newest release tag, with rollback on failure.": "Оновити реєстр до останнього випуску з відкатом у разі збою.",
@@ -2339,6 +2341,10 @@ MESSAGES.update(
         "restart": "перезапуск",
         "health": "перевірка стану",
         "start timers": "запуск таймерів",
+        "stop service": "зупинка служби",
+        "Release {tag} was refused: it has no valid registry root signature.": "Реліз {tag} відхилено: він не має чинного кореневого підпису реєстру.",
+        "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.": "Реєстр оновлено до {tag}, але його таймери обслуговування не запустилися; наступний запуск оновлення спробує знову.",
+        "A registry update is running.": "Триває оновлення реєстру.",
     }
 )
 

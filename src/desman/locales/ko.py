@@ -458,6 +458,8 @@ MESSAGES: dict[str, Forms] = {
     "The database is newer than the release schema.": "데이터베이스가 릴리스 구조보다 새롭습니다.",
     "The registry checkout has uncommitted changes.": "레지스트리 작업 사본에 커밋되지 않은 변경 사항이 있습니다.",
     "The registry git checkout (default: installed source).": "레지스트리 git 작업 사본(기본값: 설치된 소스).",
+    "A previous registry update needs manual recovery.": "이전 레지스트리 업데이트를 수동으로 복구해야 합니다.",
+    "The release tag has no valid registry root signature.": "릴리스 태그에 유효한 레지스트리 루트 서명이 없습니다.",
     "The release tag must be on origin/master.": "릴리스 태그는 origin/master에 있어야 합니다.",
     "Update": "업데이트",
     "Update the registry to the newest release tag, with rollback on failure.": "레지스트리를 최신 릴리스 태그로 업데이트하며 실패 시 롤백합니다.",
@@ -2166,6 +2168,10 @@ MESSAGES.update(
         "restart": "다시 시작",
         "health": "상태 확인",
         "start timers": "타이머 시작",
+        "stop service": "서비스 중지",
+        "Release {tag} was refused: it has no valid registry root signature.": "릴리스 {tag}이(가) 거부되었습니다: 유효한 레지스트리 루트 서명이 없습니다.",
+        "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.": "레지스트리를 {tag}(으)로 업데이트했지만 유지 관리 타이머가 시작되지 않았습니다. 다음 업데이트 실행 때 다시 시도합니다.",
+        "A registry update is running.": "레지스트리 업데이트가 진행 중입니다.",
     }
 )
 

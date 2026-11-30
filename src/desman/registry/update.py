@@ -6,25 +6,35 @@ are injectable; importing this module never contacts git, systemd or the live re
 
 from __future__ import annotations
 
+import ast
 import json
+import os
 import re
 import shutil
+import signal
 import sqlite3
 import subprocess
-import sys
-import tempfile
+import threading
 import time
 from collections.abc import Callable
-from contextlib import closing
+from contextlib import closing, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
+from cryptography.exceptions import InvalidSignature
+
 from desman.core import filelock
 from desman.i18n import t
+from desman.net import sign
 from desman.registry import admin, store
 
-TIMERS = ["desman-registry-daily.timer", "desman-registry-health.timer"]
+DAILY_TIMER = "desman-registry-daily.timer"
+HEALTH_TIMER = "desman-registry-health.timer"
+TIMERS = [DAILY_TIMER, HEALTH_TIMER]
+_RECOVERABLE = (OSError, subprocess.SubprocessError, RuntimeError, ValueError, sqlite3.Error)
+# Journal entries that leave an Update warning in health until a later run clears them.
+WARNINGS = ("update_waiting", "update_failed", "update_refused")
 
 
 class Runner(Protocol):
@@ -32,6 +42,8 @@ class Runner(Protocol):
 
 
 def run(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+    if args[0] == "git":
+        args = ["git", "--no-replace-objects", "-c", f"core.hooksPath={os.devnull}", *args[1:]]
     return subprocess.run(
         args,
         cwd=cwd,
@@ -77,26 +89,79 @@ def _log(directory: Path, action: str, details: dict[str, Any]) -> None:
         conn.close()
 
 
-def _probe(app: Path, commit: str, runner: Runner) -> int | None:
-    with tempfile.TemporaryDirectory(prefix="desman-registry-update-") as temp:
-        tree = Path(temp) / "candidate"
-        value = None
-        try:
-            _command(runner, app, ["git", "worktree", "add", "--detach", str(tree), commit])
-            script = (
-                f"import sys; sys.path.insert(0, {str(tree / 'src')!r}); "
-                "from desman.registry.store import MIGRATIONS; print(len(MIGRATIONS))"
-            )
-            parsed = int(_command(runner, app, [sys.executable, "-I", "-c", script]))
-            value = parsed if parsed >= 0 else None
-        except (OSError, subprocess.SubprocessError, RuntimeError, ValueError):
-            pass
-        finally:
-            try:
-                _command(runner, app, ["git", "worktree", "remove", "--force", str(tree)])
-            except (OSError, subprocess.SubprocessError, RuntimeError):
-                value = None
-        return value
+def release_message(tag: str, commit: str) -> bytes:
+    """Signed bytes for the owner and verifier of an annotated registry tag."""
+    if not re.fullmatch(r"v[0-9A-Za-z._+-]+", tag) or not re.fullmatch(
+        r"[0-9a-f]{40}|[0-9a-f]{64}", commit
+    ):
+        raise ValueError("Expected a release tag and a full commit ID.")
+    return f"DESMAN-REGISTRY-UPDATE-v1\n{tag}\n{commit}\n".encode("ascii")
+
+
+def _verify_release(git: Callable[..., str], tag: str, commit: str) -> None:
+    try:
+        _, _, signature = git("cat-file", "tag", f"refs/tags/{tag}").partition("\n\n")
+        if not re.fullmatch(r"[0-9a-f]{128}", signature):
+            raise ValueError("expected a hexadecimal signature")
+        sign.load_root(sign.ROOT_PUB).verify(bytes.fromhex(signature), release_message(tag, commit))
+    except (InvalidSignature, OSError, RuntimeError, ValueError) as e:
+        raise RuntimeError(t("The release tag has no valid registry root signature.")) from e
+
+
+def _binds(node: ast.AST) -> str | None:
+    """A name bound by a definition, handler or match pattern."""
+    named = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.ExceptHandler
+    if isinstance(node, named | ast.MatchAs | ast.MatchStar):
+        name = node.name
+        return name if isinstance(name, str) else None
+    if isinstance(node, ast.MatchMapping):
+        return node.rest
+    return None
+
+
+def _candidate_schema(source: str) -> int | None:
+    """Recognize the registry's annotated tuple without evaluating any expression."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+    declarations = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id == "MIGRATIONS"
+    ]
+    if len(declarations) != 1:
+        return None
+    declaration = declarations[0]
+    if any(
+        isinstance(node, ast.Name)
+        and node.id == "MIGRATIONS"
+        and not isinstance(node.ctx, ast.Load)
+        and node is not declaration.target
+        or isinstance(node, ast.alias)
+        and (node.asname or node.name.split(".")[0]) in {"MIGRATIONS", "*"}
+        or _binds(node) == "MIGRATIONS"
+        or isinstance(node, ast.Attribute)
+        and (
+            node.attr == "modules"
+            or node.attr == "MIGRATIONS"
+            and not isinstance(node.ctx, ast.Load)
+        )
+        or isinstance(node, ast.Name)
+        and node.id in {"globals", "vars", "setattr", "exec", "eval", "__import__"}
+        for node in ast.walk(tree)
+    ):
+        return None
+    value = declaration.value
+    if isinstance(value, ast.Tuple) and all(
+        isinstance(item, ast.JoinedStr)
+        or (isinstance(item, ast.Constant) and isinstance(item.value, str))
+        for item in value.elts
+    ):
+        return len(value.elts)
+    return None
 
 
 def _backup(directory: Path, now: datetime) -> Path:
@@ -132,6 +197,39 @@ def _restore(directory: Path, backup: Path) -> None:
     path.chmod(0o600)
 
 
+def _wait_health(
+    app: Path,
+    runner: Runner,
+    sleep: Callable[[float], None],
+    command: list[str],
+    *,
+    rollback: bool = False,
+) -> None:
+    if rollback:
+        command = [*command, "--json"]
+    for attempt in range(30):
+        result = runner(command, cwd=app)
+        if result.returncode == 0 or (rollback and _registry_ready(result.stdout)):
+            return
+        if attempt < 29:
+            sleep(2)
+    raise RuntimeError("health failed")
+
+
+def _registry_ready(output: str) -> bool:
+    try:
+        value = json.loads(output)
+    except ValueError:
+        return False
+    checks = value.get("checks") if isinstance(value, dict) else None
+    if not isinstance(checks, list):
+        return False
+    core = [c for c in checks if isinstance(c, dict) and c.get("name") in ("database", "server")]
+    return {c["name"] for c in core if c.get("level") == "ok"} == {"database", "server"} and all(
+        c.get("level") == "ok" for c in core
+    )
+
+
 def update(
     directory: Path,
     *,
@@ -154,10 +252,18 @@ def update(
             )
         )
     with (directory / "update.lock").open("a+b") as lock:
-        try:
-            filelock.lock(lock.fileno(), blocking=False)
-        except BlockingIOError:
-            return t("Another registry update is running."), True
+        for attempt in range(10):
+            try:
+                filelock.lock(lock.fileno(), blocking=False)
+                break
+            except BlockingIOError:
+                # health and daily probe this lock for a moment (store.update_running)
+                if attempt == 9:
+                    return t("Another registry update is running."), True
+                sleep(0.2)
+        previous = None
+        if threading.current_thread() is threading.main_thread():
+            previous = signal.signal(signal.SIGTERM, _terminate)
         try:
             return _update(
                 directory,
@@ -173,7 +279,13 @@ def update(
         except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, sqlite3.Error) as e:
             raise admin.AdminError(t("Registry update refused: {error}", error=str(e)[:500])) from e
         finally:
+            if previous is not None:
+                signal.signal(signal.SIGTERM, previous)
             filelock.unlock(lock.fileno())
+
+
+def _terminate(signum: int, frame: object) -> None:
+    raise SystemExit(128 + signum)  # unwinds through the updater's cleanup
 
 
 def _update(
@@ -187,11 +299,26 @@ def _update(
     now: datetime,
     which: Callable[[str], str | None],
 ) -> tuple[str, bool]:
+    marker = directory / store.UPDATE_MARKER
+    if marker.exists():
+        raise RuntimeError(t("A previous registry update needs manual recovery."))
     source = Path(__file__).resolve().parent if app is None else app.resolve()
     app = Path(_command(runner, source, ["git", "rev-parse", "--show-toplevel"]))
 
     def git(*args: str) -> str:
         return _command(runner, app, ["git", *args])
+
+    # Timers rule: an earlier run that left the maintenance timers stopped is retried on every
+    # real run until a start succeeds (journaled once as update_timers_started, which health
+    # and the warning logic skip). A failed retry never blocks the update itself and keeps
+    # "current" from clearing the warning.
+    timers_down = False
+    if not check and _timers_pending(directory):
+        try:
+            _command(runner, app, ["systemctl", "--user", "start", *TIMERS])
+            _log(directory, "update_timers_started", {})
+        except (OSError, subprocess.SubprocessError, RuntimeError):
+            timers_down = True
 
     git("fetch", "--tags", "origin")
     tags = git(
@@ -200,6 +327,8 @@ def _update(
     if to is not None and to not in tags:
         raise RuntimeError(t("The release tag must be on origin/master."))
     if not tags:
+        if timers_down:
+            return t("Registry update failed at {step}.", step=step_message("start timers")), False
         return t("Registry is up to date."), True
     tag = to or tags[0]
     old = git("rev-parse", "HEAD")
@@ -213,18 +342,34 @@ def _update(
                 "Release {tag} is older than the installed version or on another branch: refused.",
                 tag=tag,
             ), False
+        if timers_down:
+            return t("Registry update failed at {step}.", step=step_message("start timers")), False
         if not check:
             row = _latest(directory)
-            if row is not None and row[0] in ("update_waiting", "update_failed"):
+            if row is not None and row[0] in WARNINGS:
                 _log(directory, "update_current", {"tag": tag, "commit": old})
         if to is not None:
             return t("Registry is already at release {tag}.", tag=tag), True
         return t("Registry is up to date."), True
+    try:
+        _verify_release(git, tag, commit)
+    except RuntimeError:
+        if not check:
+            row = _latest(directory)
+            details = _details(row[1]) if row is not None else {}
+            if not (
+                row is not None
+                and row[0] == "update_refused"
+                and details.get("tag") == tag
+                and details.get("commit") == commit
+            ):
+                _log(directory, "update_refused", {"tag": tag, "commit": commit})
+        raise
     if git("status", "--porcelain"):
         raise RuntimeError(t("The registry checkout has uncommitted changes."))
     current = _schema(directory / store.DB_NAME)
     try:
-        target = _probe(app, commit, runner)
+        target = _candidate_schema(git("show", f"{commit}:src/desman/registry/store.py"))
     except (OSError, subprocess.SubprocessError, RuntimeError):
         target = None
     if target is not None and target < current:
@@ -257,7 +402,7 @@ def _update(
                 "update_waiting",
                 {"tag": tag, "from_schema": current, "to_schema": target},
             )
-        return waiting_message(tag, unknown=target is None), True
+        return waiting_message(tag, unknown=target is None), not timers_down
     python = str(app / ".venv/bin/python")
     try:
         has_pip = runner([python, "-m", "pip", "--version"], cwd=app).returncode == 0
@@ -277,74 +422,100 @@ def _update(
     rollback_errors: list[dict[str, str]] = []
     backup: Path | None = None
     changed = False
-    timers_started = False
+    service = "desman-registry.service"
+    health_command = [str(app / ".venv/bin/desman-registry"), "--dir", str(directory), "health"]
+    touched = False  # the service was stopped: a failure must start it again
+    interrupted = True  # cleared when the try or its rollback handler ends normally
     try:
         _command(runner, app, ["systemctl", "--user", "stop", *TIMERS])
+        step = "stop service"
+        touched = True
+        _command(
+            runner, app, ["systemctl", "--user", "stop", service, "desman-registry-daily.service"]
+        )
         step = "backup"
         backup = _backup(directory, now)
         step = "checkout"
+        # The marker goes down only now: an interruption before this point leaves the old
+        # code and database untouched, so the next start must not be quarantined.
+        marker.write_text("allow-schema" if allow_schema else "no-schema", encoding="ascii")
         changed = True  # checkout may partially succeed before reporting failure
         git("checkout", "--detach", commit)
         step = "pip"
         _command(runner, app, installer)
         step = "restart"
-        _command(runner, app, ["systemctl", "--user", "restart", "desman-registry.service"])
+        _command(runner, app, ["systemctl", "--user", "restart", service])
         step = "health"
-        for attempt in range(30):
-            health = runner(
-                [str(app / ".venv/bin/desman-registry"), "--dir", str(directory), "health"], cwd=app
-            )
-            if health.returncode == 0:
-                break
-            if attempt == 29:
-                raise RuntimeError("health failed")
-            sleep(2)
-        step = "start timers"
-        _command(runner, app, ["systemctl", "--user", "start", *TIMERS])
-        timers_started = True
-    except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, sqlite3.Error) as e:
+        _wait_health(app, runner, sleep, health_command)
+        if not allow_schema and _changed_schema(directory / store.DB_NAME, current):
+            raise RuntimeError("database schema changed without consent")
+        marker.unlink()
+        interrupted = False
+    except _RECOVERABLE as e:
         failure = e
         rolled_back = True
+        service_stopped = True
         if changed:
             try:
+                _command(runner, app, ["systemctl", "--user", "stop", service])
+            except (OSError, subprocess.SubprocessError, RuntimeError) as e:
+                rollback_errors.append({"step": "stop candidate", "reason": str(e)[:500]})
+                rolled_back = service_stopped = False
+        if changed and service_stopped:
+            try:
                 git("checkout", "--detach", old)
-                _command(runner, app, installer)
-            except (
-                OSError,
-                subprocess.SubprocessError,
-                RuntimeError,
-                ValueError,
-                sqlite3.Error,
-            ) as e:
-                rollback_errors.append({"step": "checkout/install", "reason": str(e)[:500]})
+            except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as e:
+                rollback_errors.append({"step": "checkout", "reason": str(e)[:500]})
                 rolled_back = False
+            if rolled_back:
+                try:
+                    _command(runner, app, installer)
+                except (OSError, subprocess.SubprocessError, RuntimeError) as e:
+                    # The install is editable: the old checkout's code runs anyway (e.g. PyPI
+                    # unreachable). The rollback health check below decides.
+                    rollback_errors.append({"step": "reinstall", "reason": str(e)[:500]})
         try:
             if (
-                allow_schema
+                service_stopped
                 and backup is not None
                 and _changed_schema(directory / store.DB_NAME, current)
             ):
-                _command(runner, app, ["systemctl", "--user", "stop", "desman-registry.service"])
                 _restore(directory, backup)
         except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, sqlite3.Error) as e:
             rollback_errors.append({"step": "restore database", "reason": str(e)[:500]})
             rolled_back = False
         try:
-            _command(runner, app, ["systemctl", "--user", "restart", "desman-registry.service"])
+            if rolled_back and touched:
+                _command(runner, app, ["systemctl", "--user", "restart", service])
         except (OSError, subprocess.SubprocessError, RuntimeError) as e:
             rollback_errors.append({"step": "restart", "reason": str(e)[:500]})
             rolled_back = False
+        if rolled_back and touched:
+            try:
+                _wait_health(app, runner, sleep, health_command, rollback=True)
+                marker.unlink(missing_ok=True)
+            except (OSError, subprocess.SubprocessError, RuntimeError) as e:
+                rollback_errors.append({"step": "health", "reason": str(e)[:500]})
+                rolled_back = False
+        interrupted = False
     finally:
+        if interrupted and touched and not marker.exists():
+            # Ctrl+C or SIGTERM (SystemExit), even inside the rollback: without a marker
+            # nothing was changed, so the old release must serve again.
+            with suppress(OSError, subprocess.SubprocessError):
+                runner(["systemctl", "--user", "start", service], cwd=app)
         try:
-            if not timers_started:
-                _command(runner, app, ["systemctl", "--user", "start", *TIMERS])
+            # Health keeps running so monitoring sees a pending recovery; the daily writer
+            # stays paused while the marker exists.
+            timers = [HEALTH_TIMER] if marker.exists() else TIMERS
+            _command(runner, app, ["systemctl", "--user", "start", *timers])
         except (OSError, subprocess.SubprocessError, RuntimeError) as e:
-            rolled_back = False
             rollback_errors.append({"step": "start timers", "reason": str(e)[:500]})
             if failure is None:
                 failure = e
                 step = "start timers"
     if failure is not None:
+        installed = step == "start timers"  # only the timers failed: the release serves
         _log(
             directory,
             "update_failed",
@@ -353,8 +524,14 @@ def _update(
                 "reason": str(failure)[:500],
                 "rolled_back": rolled_back,
                 "rollback_errors": rollback_errors,
+                **({"installed": tag} if installed else {}),
             },
         )
+        if installed:
+            return t(
+                "Registry updated to {tag}, but its maintenance timers did not start; the next update run retries them.",
+                tag=tag,
+            ), False
         return t(
             "Registry update failed at {step}; rolled back: {rollback}.",
             step=step_message(step),
@@ -366,6 +543,40 @@ def _update(
         {"from": old, "to": tag, "backup": backup.name if backup else None},
     )
     return t("Registry updated to {tag}.", tag=tag), True
+
+
+def _timers_pending(directory: Path) -> bool:
+    """Whether the newest run that touched the timers left them stopped."""
+    conn = sqlite3.connect((directory / store.DB_NAME).resolve().as_uri() + "?mode=ro", uri=True)
+    try:
+        return _timers_down(conn)
+    finally:
+        conn.close()
+
+
+def _timers_down(conn: sqlite3.Connection) -> bool:
+    rows = conn.execute(
+        "SELECT action, details_json FROM registry_log WHERE action GLOB 'update_*' "
+        "ORDER BY seq DESC"
+    )
+    for action, raw in rows:
+        if action in ("update_refused", "update_waiting", "update_current"):
+            continue  # these runs never stop or start the timers
+        details = _details(raw)
+        # rolled_back False: the run kept the marker (daily paused) or only the timers failed
+        return bool(
+            action == "update_failed"
+            and (_timers_failed(details) or details.get("rolled_back") is False)
+        )
+    return False
+
+
+def _timers_failed(details: dict[str, Any]) -> bool:
+    errors = details.get("rollback_errors")
+    return details.get("step") == "start timers" or (
+        isinstance(errors, list)
+        and any(isinstance(e, dict) and e.get("step") == "start timers" for e in errors)
+    )
 
 
 def _details(raw: object) -> dict[str, Any]:
@@ -383,7 +594,7 @@ def _latest(directory: Path) -> tuple[str, object] | None:
     try:
         row = conn.execute(
             "SELECT action, details_json FROM registry_log WHERE action GLOB 'update_*' "
-            "ORDER BY seq DESC LIMIT 1"
+            "AND action != 'update_timers_started' ORDER BY seq DESC LIMIT 1"
         ).fetchone()
         return None if row is None else (str(row[0]), row[1])
     finally:
@@ -405,6 +616,7 @@ def waiting_message(tag: str, *, unknown: bool) -> str:
 def step_message(step: str) -> str:
     return {
         "stop timers": t("stop timers"),
+        "stop service": t("stop service"),
         "backup": t("backup"),
         "checkout": t("checkout"),
         "pip": t("install packages"),
@@ -417,6 +629,15 @@ def step_message(step: str) -> str:
 def health_message(code: str) -> str:
     if code == "current":
         return t("Current.")
+    if code == "in progress":
+        return t("A registry update is running.")
+    if code == "recovery needed":
+        return t("A previous registry update needs manual recovery.")
+    if code.startswith("refused "):
+        return t(
+            "Release {tag} was refused: it has no valid registry root signature.",
+            tag=code.removeprefix("refused "),
+        )
     if code.startswith("waiting unknown schema "):
         return waiting_message(code.removeprefix("waiting unknown schema "), unknown=True)
     if code.startswith("waiting "):
@@ -425,14 +646,22 @@ def health_message(code: str) -> str:
 
 
 def update_health(conn: sqlite3.Connection) -> admin.HealthCheck:
+    timers_down = _timers_down(conn)
     row = conn.execute(
         "SELECT action, details_json FROM registry_log WHERE action GLOB 'update_*' "
-        "ORDER BY seq DESC LIMIT 1"
+        "AND action != 'update_timers_started' ORDER BY seq DESC LIMIT 1"
     ).fetchone()
-    if row is None or row[0] not in ("update_waiting", "update_failed"):
+    failed_step = _details(row[1]).get("step") if row and row[0] == "update_failed" else None
+    if timers_down and failed_step in (None, "start timers"):
+        # Stopped maintenance outranks a later wait or refusal: no backups, no trust list.
+        # A failure at an earlier step is shown instead (its run also left the timers down).
+        return admin.HealthCheck("update", "warn", "failed start timers")
+    if row is None or row[0] not in WARNINGS:
         return admin.HealthCheck("update", "ok", "current")
     details = _details(row[1])
-    if row[0] == "update_waiting":
+    if row[0] == "update_refused":
+        message = f"refused {details.get('tag') or '?'}"
+    elif row[0] == "update_waiting":
         prefix = "waiting unknown schema" if details.get("to_schema") is None else "waiting"
         message = f"{prefix} {details.get('tag') or '?'}"
     else:
