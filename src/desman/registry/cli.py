@@ -52,6 +52,15 @@ class RegistryGroup(click.Group):
         i18n.translate_commands(self)
         return super().main(*args, **kwargs)
 
+    def invoke(self, ctx: click.Context) -> Any:
+        try:
+            return super().invoke(ctx)
+        except sqlite3.Error as e:
+            # e.g. a read during an update's recovery, on a schema this code does not know
+            raise click.ClickException(
+                t("The registry database could not be read: {error}", error=str(e))
+            ) from e
+
 
 def _now() -> datetime:
     return datetime.now(UTC)

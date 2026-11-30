@@ -6,6 +6,10 @@ decisions and append-only root-signed releases (migration 7); rejection reasons 
 The same rules as the node's database (`core/db.py`, whose helpers it uses): append-only
 migrations, WAL, `BEGIN IMMEDIATE` for writes, a schema check on open.
 
+`desman-registry update` reads `MIGRATIONS` from this file without running it
+(`update._candidate_schema`): keep its imports to `update._STORE_IMPORTS`, use no dunder
+attribute or reflection, or every release waits for `--allow-schema` as an unknown schema.
+
 - `nodes`: every node that registered — its public key, whether it takes part (`active`) or
   `left`, what it lends, when it was seen last. A node is never deleted: its history is the
   log's.

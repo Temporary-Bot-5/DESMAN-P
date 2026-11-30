@@ -447,6 +447,7 @@ MESSAGES: dict[str, Forms] = {
     "Provider limit until {until}.": "प्रदाता की सीमा {until} तक।",
     "Waiting {seconds} s for a provider limit…": "प्रदाता की सीमा के लिए {seconds} सेकंड प्रतीक्षा…",
     "Allow a release that changes the registry database schema.": "रजिस्ट्री डेटाबेस की संरचना बदलने वाली रिलीज़ की अनुमति दें।",
+    "The registry database could not be read: {error}": "रजिस्ट्री का डेटाबेस पढ़ा नहीं जा सका: {error}",
     "The registry is busy (another update or an admin command); the next run tries again.": "रजिस्ट्री व्यस्त है (दूसरा अपडेट या कोई व्यवस्थापक आदेश); अगली बार चलने पर फिर कोशिश होगी।",
     "The registry is busy (an update or another admin command); try again in a moment.": "रजिस्ट्री व्यस्त है (कोई अपडेट या दूसरा व्यवस्थापक आदेश); थोड़ी देर बाद फिर कोशिश करें।",
     "This release changes the registry database, and the update in progress has no consent for that (desman-registry update --allow-schema).": "यह रिलीज़ रजिस्ट्री का डेटाबेस बदलती है, और चल रहे अपडेट के पास इसकी सहमति नहीं है (desman-registry update --allow-schema)।",

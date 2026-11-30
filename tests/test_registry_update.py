@@ -1110,6 +1110,10 @@ def test_timer_retry_keeps_an_install_failure_visible(
         "import desman.registry.store as s\ns.__dict__['MIGRATIONS'] = ()",
         "from inspect import currentframe\ncurrentframe().f_globals['MIGRATIONS'] = ()",
         "import gc\nd = [o for o in gc.get_objects() if isinstance(o, dict)]",
+        "import pickle\npickle.loads(b'')",
+        "import marshal",
+        "from . import x",
+        "from functools import cache",
         "from importlib import import_module",
         "getattr(x, 'y')",
         "locals()['MIGRATIONS'] = ()",
@@ -1446,7 +1450,11 @@ def test_cli_writes_refused_and_reads_kept_during_recovery(ready: Path, tmp_path
     assert result.exit_code == 0, result.output
 
 
-def test_serve_tells_a_schema_refusal(ready: Path) -> None:
+def test_serve_tells_a_schema_refusal(ready: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def listen(*args: object) -> None:
+        raise AssertionError("serve must refuse before listening")
+
+    monkeypatch.setattr(server, "make_server", listen)
     with closing(sqlite3.connect(ready / store.DB_NAME)) as conn, conn:
         conn.execute(f"PRAGMA user_version={len(store.MIGRATIONS) + 1}")
     result = CliRunner().invoke(cli, ["--dir", str(ready), "serve", "--port", "0"])
@@ -1458,3 +1466,57 @@ def test_serve_tells_a_schema_refusal(ready: Path) -> None:
         conn.execute(f"PRAGMA user_version={len(store.MIGRATIONS) - 1}")
     result = CliRunner().invoke(cli, ["--dir", str(ready), "serve", "--port", "0"])
     assert result.exit_code == 1 and "--allow-schema" in result.output
+
+
+def test_install_counts_checks_of_the_same_name(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    # The operator's assignment had expired; the release breaks the appointer's: two
+    # `assignments` failures where there was one roll it back. `disk` never counts.
+    directory, fake = setup
+
+    def runner(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        if args[-2:] == ["health", "--json"]:
+            new = fake.checked_out == NEW_COMMIT
+            fails = ["assignments"] + (["assignments", "disk"] if new else [])
+            checks = [{"name": "database", "level": "ok"}, {"name": "server", "level": "ok"}]
+            checks += [{"name": name, "level": "fail"} for name in fails]
+            return subprocess.CompletedProcess(args, 1, json.dumps({"checks": checks}), "")
+        return fake(args, cwd=cwd)
+
+    assert not update.update(
+        directory, app=fake.app, runner=runner, sleep=clock.sleep, now=clock()
+    )[1]
+    assert entries(directory)[-1].details["step"] == "health"
+    assert (
+        update._failing(
+            json.dumps(
+                {"checks": [{"name": "disk", "level": "fail"}, {"name": "update", "level": "fail"}]}
+            )
+        )
+        == {}
+    )
+
+
+def test_explicit_update_reports_busy_as_not_done(
+    setup: tuple[Path, FakeRunner], clock: FakeClock
+) -> None:
+    directory, runner = setup
+    with (directory / store.UPDATE_LOCK).open("a+b") as lock:
+        filelock.lock(lock.fileno(), blocking=False)
+        try:
+            message, ok = update.update(
+                directory, app=runner.app, runner=runner, sleep=clock.sleep, to="v2"
+            )
+            assert "busy" in message and not ok
+        finally:
+            filelock.unlock(lock.fileno())
+
+
+def test_read_command_reports_an_unknown_schema(ready: Path) -> None:
+    (ready / store.UPDATE_MARKER).write_text("allow-schema", encoding="ascii")
+    with closing(sqlite3.connect(ready / store.DB_NAME)) as conn, conn:
+        conn.execute("DROP TABLE nodes")
+    result = CliRunner().invoke(cli, ["--dir", str(ready), "nodes"])
+    assert result.exit_code == 1 and "could not be read" in result.output
+    assert "Traceback" not in result.output

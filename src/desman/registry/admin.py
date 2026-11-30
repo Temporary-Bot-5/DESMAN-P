@@ -606,9 +606,9 @@ def outside_update(
                 filelock.lock(lock.fileno(), blocking=False)
                 break
             except BlockingIOError:
+                if (directory / store.UPDATE_MARKER).exists():
+                    raise AdminError(t("A registry update is running.")) from None
                 if attempt == attempts - 1:
-                    if (directory / store.UPDATE_MARKER).exists():
-                        raise AdminError(t("A registry update is running.")) from None
                     raise AdminError(
                         t(
                             "The registry is busy (an update or another admin command); try again in a moment."

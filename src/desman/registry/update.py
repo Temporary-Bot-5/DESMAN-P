@@ -16,6 +16,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable
 from contextlib import closing, suppress
 from datetime import UTC, datetime, timedelta
@@ -120,21 +121,24 @@ def _binds(node: ast.AST) -> str | None:
 
 
 # The reader refuses a module that could reach its own globals by another road than the
-# name (frames, __dict__, the garbage collector...). A release is root-signed and its schema
-# is checked again after installation; this only keeps the consent question honest.
+# name (frames, __dict__, exec through pickle...): store.py may import only these, and use no
+# dunder attribute (its docstring says so; a test reads the real file). This keeps the
+# consent question honest for ordinary code; the guard is the root signature and the schema
+# check after installation, which rolls back a change made without consent.
 _REFLECTION = frozenset(
     {"globals", "locals", "vars", "setattr", "getattr", "delattr", "exec", "eval", "compile"}
     | {"__import__", "__builtins__", "breakpoint"}
 )
 _FRAME_ATTRS = ("f_", "gi_", "cr_", "ag_", "tb_")
-_INTROSPECTION = frozenset(
-    {"gc", "inspect", "sys", "ctypes", "builtins", "importlib", "operator", "functools"}
+_STORE_IMPORTS = frozenset(
+    {"__future__", "bisect", "hashlib", "json", "os", "sqlite3", "uuid", "collections"}
+    | {"contextlib", "dataclasses", "datetime", "pathlib", "typing", "cryptography", "desman"}
 )
 
 
 def _imported(node: ast.Import | ast.ImportFrom) -> list[str]:
     if isinstance(node, ast.ImportFrom):
-        return [node.module or ""]
+        return [node.module or ""] if node.level == 0 else [""]  # relative: refused
     return [alias.name for alias in node.names]
 
 
@@ -173,7 +177,7 @@ def _candidate_schema(source: str) -> int | None:
         or isinstance(node, ast.Attribute)
         and (node.attr.startswith("__") or node.attr.startswith(_FRAME_ATTRS))
         or isinstance(node, ast.Import | ast.ImportFrom)
-        and any(name.split(".")[0] in _INTROSPECTION for name in _imported(node))
+        and any(name.split(".")[0] not in _STORE_IMPORTS for name in _imported(node))
         for node in ast.walk(tree)
     ):
         return None
@@ -225,20 +229,20 @@ def _wait_health(
     runner: Runner,
     sleep: Callable[[float], None],
     command: list[str],
-    baseline: frozenset[str] | None = None,
+    baseline: Counter[str] | None = None,
 ) -> None:
     """Wait until the database and the server answer, and nothing else fails anew.
 
     Checks that failed before the update (an expired assignment, an old backup, little disk
     space) say nothing about the release and would roll a good one back. `baseline`: the
-    checks that failed then; None (a rollback, or no baseline) waits for the core only.
+    checks that failed then; None (a rollback) waits for the core only.
     """
     command = [*command, "--json"]
     for attempt in range(30):
         result = runner(command, cwd=app)
         if result.returncode == 0 or (
             _registry_ready(result.stdout)
-            and (baseline is None or _failing(result.stdout) <= baseline)
+            and (baseline is None or not _failing(result.stdout) - baseline)
         ):
             return
         if attempt < 29:
@@ -260,31 +264,39 @@ def _registry_ready(output: str) -> bool:
     )
 
 
-def _failing(output: str) -> frozenset[str]:
-    """Names of the checks at level fail in `health --json` (unreadable: none)."""
+# The updater's own backup and install use disk: a `disk` failure during the update is not
+# the release's. `update` is the updater's own state.
+_NOT_THE_RELEASE = frozenset({"disk", "update"})
+
+
+def _failing(output: str) -> Counter[str]:
+    """How many checks of each name are at level fail in `health --json` (unreadable: none).
+
+    Counted, not a set: `assignments` and `backup` may each appear twice.
+    """
     try:
         value = json.loads(output)
     except ValueError:
-        return frozenset()
+        return Counter()
     checks = value.get("checks") if isinstance(value, dict) else None
     if not isinstance(checks, list):
-        return frozenset()
-    return frozenset(
+        return Counter()
+    return Counter(
         str(c.get("name"))
         for c in checks
-        if isinstance(c, dict) and c.get("level") == "fail" and c.get("name") != "update"
+        if isinstance(c, dict)
+        and c.get("level") == "fail"
+        and c.get("name") not in _NOT_THE_RELEASE
     )
 
 
-def _baseline(app: Path, runner: Runner, command: list[str]) -> frozenset[str] | None:
-    """The checks failing before the update, or None when health could not be read."""
+def _baseline(app: Path, runner: Runner, command: list[str]) -> Counter[str]:
+    """The checks failing before the update; unreadable (the old server down): none."""
     try:
         result = runner([*command, "--json"], cwd=app)
     except (OSError, subprocess.SubprocessError):
-        return None
-    if not _registry_ready(result.stdout):
-        return None
-    return _failing(result.stdout)
+        return Counter()
+    return _failing(result.stdout) if _registry_ready(result.stdout) else Counter()
 
 
 def update(
@@ -317,9 +329,11 @@ def update(
                 # health and daily probe this lock for a moment (store.update_running);
                 # an admin command holds it while it runs (admin.outside_update)
                 if attempt == 9:
+                    # A timer run tries again tomorrow; an explicit request did not happen.
+                    explicit = to is not None or allow_schema
                     return t(
                         "The registry is busy (another update or an admin command); the next run tries again."
-                    ), True
+                    ), not explicit
                 sleep(0.2)
         previous = None
         if threading.current_thread() is threading.main_thread():
@@ -487,7 +501,7 @@ def _update(
     changed = False
     service = "desman-registry.service"
     health_command = [str(app / ".venv/bin/desman-registry"), "--dir", str(directory), "health"]
-    baseline: frozenset[str] | None = None
+    baseline: Counter[str] = Counter()
     touched = False  # the service was stopped: a failure must start it again
     interrupted = True  # cleared when the try or its rollback handler ends normally
     try:

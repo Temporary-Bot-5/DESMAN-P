@@ -447,6 +447,7 @@ MESSAGES: dict[str, Forms] = {
     "Provider limit until {until}.": "プロバイダー制限は {until} まで。",
     "Waiting {seconds} s for a provider limit…": "プロバイダーの制限が解除されるまで {seconds} 秒待機中…",
     "Allow a release that changes the registry database schema.": "レジストリのデータベース構造を変更するリリースを許可します。",
+    "The registry database could not be read: {error}": "レジストリのデータベースを読み取れませんでした: {error}",
     "The registry is busy (another update or an admin command); the next run tries again.": "レジストリは使用中です（別の更新または管理コマンド）。次回の実行で再試行します。",
     "The registry is busy (an update or another admin command); try again in a moment.": "レジストリは使用中です（更新または別の管理コマンド）。しばらくしてからもう一度お試しください。",
     "This release changes the registry database, and the update in progress has no consent for that (desman-registry update --allow-schema).": "このリリースはレジストリのデータベースを変更しますが、実行中の更新にはその同意がありません（desman-registry update --allow-schema）。",

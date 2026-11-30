@@ -460,6 +460,7 @@ MESSAGES: dict[str, Forms] = {
     "Provider limit until {until}.": "Limit dostawcy do {until}.",
     "Waiting {seconds} s for a provider limit…": "Oczekiwanie {seconds} s na limit dostawcy…",
     "Allow a release that changes the registry database schema.": "Zezwól na wydanie zmieniające schemat bazy rejestru.",
+    "The registry database could not be read: {error}": "Nie udało się odczytać bazy danych rejestru: {error}",
     "The registry is busy (another update or an admin command); the next run tries again.": "Rejestr jest zajęty (inna aktualizacja lub polecenie administratora); następne uruchomienie spróbuje ponownie.",
     "The registry is busy (an update or another admin command); try again in a moment.": "Rejestr jest zajęty (aktualizacja lub inne polecenie administratora); spróbuj ponownie za chwilę.",
     "This release changes the registry database, and the update in progress has no consent for that (desman-registry update --allow-schema).": "To wydanie zmienia bazę danych rejestru, a trwająca aktualizacja nie ma na to zgody (desman-registry update --allow-schema).",
