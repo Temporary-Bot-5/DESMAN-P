@@ -46,11 +46,43 @@ def test_the_shipped_hashes_match_the_files() -> None:
     assert stale == [], "update src/desman/protected.toml:\n" + "\n".join(stale)
 
 
-def test_the_list_holds_what_the_roadmap_names() -> None:
+def test_manifest_covers_the_minimum_protected_set() -> None:
+    """Audit finding 3: add a new security file here and to the protected manifest."""
     manifest = protected.load_manifest(protected.here())
-    for path in ("policy.toml", "core/policy.py", "agents.py", "core/protected.py"):
-        assert path in manifest.package
-    assert "tests/conftest.py" in manifest.checkout
+    for path in (
+        "policy.toml",
+        "core/policy.py",
+        "agents.py",
+        "core/sandbox.py",
+        "core/seccomp.py",
+        "core/wasi_runner.py",
+        "core/workspace.py",
+        "core/atomic.py",
+        "core/states.py",
+        "core/protected.py",
+        "bench.py",
+        "evaluation.py",
+        "applying.py",
+        "net/root.pub",
+        "net/sign.py",
+        "net/request.py",
+        "net/catalog.py",
+        "llm/fake.py",
+        "core/tools.py",
+        "core/coordinator.py",
+        "runs.py",
+        "core/web.py",
+        "core/webguard.py",
+        "docker_cli.py",
+        "sandbox_cli.py",
+    ):
+        assert path in manifest.package, path
+    for path in (
+        "tests/conftest.py",
+        "tests/faults.py",
+        "tests/helpers.py",
+    ):
+        assert path in manifest.checkout, path
 
 
 # ── A package of our own ─────────────────────────────────────────────────────

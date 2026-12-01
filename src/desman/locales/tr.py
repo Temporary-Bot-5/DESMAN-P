@@ -10,6 +10,7 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Open the address printed in the terminal that started DESMAN again.": "DESMAN’ın başlatıldığı terminalde gösterilen adresi yeniden açın.",
     "Code will be run for this task.": "Bu görev için kod çalıştırılacak.",
     "One master model does the whole task: {provider}/{model}": "Görevin tamamını tek bir ana model yapar: {provider}/{model}",
     "Fetch before starting: {url}": "Başlamadan önce getirilecek adres: {url}",
@@ -646,6 +647,7 @@ MESSAGES: dict[str, Forms] = {
     "Shortcut created: {path}": "Kısayol oluşturuldu: {path}",
     "Could not create shortcut: {error}": "Kısayol oluşturulamadı: {error}",
     "Shortcuts are not supported on this system yet.": "Bu sistemde kısayollar henüz desteklenmiyor.",
+    "To open the page again: {url}": "Sayfayı yeniden açmak için: {url}",
     "Open this address in your browser: {url}": "Bu adresi tarayıcınızda açın: {url}",
     "Use /worker to work on unfinished tasks until idle.": "Yapılacak iş kalmayana kadar tamamlanmamış görevleri işlemek için /worker kullanın.",
     "Create DESMAN shortcuts.": "DESMAN kısayolları oluştur.",

@@ -10,6 +10,7 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Open the address printed in the terminal that started DESMAN again.": "Öffnen Sie erneut die Adresse, die in dem Terminal ausgegeben wurde, in dem DESMAN gestartet wurde.",
     "Code will be run for this task.": "Für diese Aufgabe wird Code ausgeführt.",
     "One master model does the whole task: {provider}/{model}": "Ein Master-Modell bearbeitet die gesamte Aufgabe: {provider}/{model}",
     "Fetch before starting: {url}": "Vor dem Start abrufen: {url}",
@@ -655,6 +656,7 @@ MESSAGES: dict[str, Forms] = {
     "Shortcut created: {path}": "Verknüpfung erstellt: {path}",
     "Could not create shortcut: {error}": "Verknüpfung konnte nicht erstellt werden: {error}",
     "Shortcuts are not supported on this system yet.": "Verknüpfungen werden auf diesem System noch nicht unterstützt.",
+    "To open the page again: {url}": "Zum erneuten Öffnen der Seite: {url}",
     "Open this address in your browser: {url}": "Öffnen Sie diese Adresse in Ihrem Browser: {url}",
     "Use /worker to work on unfinished tasks until idle.": "Mit /worker werden offene Aufgaben bearbeitet, bis keine Arbeit mehr ansteht.",
     "Create DESMAN shortcuts.": "DESMAN-Verknüpfungen erstellen.",

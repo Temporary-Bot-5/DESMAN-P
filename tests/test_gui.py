@@ -4,15 +4,21 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import threading
 import webbrowser
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import click
 import pytest
 from click.testing import CliRunner
+from rich.console import Console
+from rich.table import Table
 from rich.text import Text
 
 from desman import i18n, runs, ui
@@ -39,20 +45,142 @@ def app() -> Server:
 def headers(app: Server, **extra: str) -> dict[str, str]:
     return {
         "Host": f"127.0.0.1:{app.port}",
-        "Cookie": f"desman={app.cookie}",
+        "Cookie": f"desman_{app.port}={app.cookie}",
+        "X-Desman-Session": app.session,
         "Origin": f"http://127.0.0.1:{app.port}",
         "Content-Type": "application/json",
         **extra,
     }
 
 
-def test_token_becomes_private_cookie_and_redirect(app: Server) -> None:
-    result = app.handle("GET", "/?token=" + app.token, {"Host": "localhost:12345"})
-    assert result.status == 303 and result.headers["Location"] == "/"
-    assert result.headers["Set-Cookie"] == f"desman={app.cookie}; HttpOnly; SameSite=Strict; Path=/"
-    assert app.token not in result.headers["Set-Cookie"]
-    assert app.handle("GET", "/?token=wrong", headers(app)).status == 403
+def test_token_becomes_private_cookie_and_redirect() -> None:
+    addresses: list[str] = []
+    app = Server(WebFront(), 12345, poll_timeout=0, on_new_address=addresses.append)
+    token = app.token
+    path = "/?token=" + token
+    request = {"Host": "localhost:12345"}
+    result = app.handle("GET", path, request)
+    assert result.status == 303
+    assert result.headers["Location"] == f"/#{app.session}"
+    assert len({token, app.token, app.cookie, app.session}) == 4
+    spent = app.handle("GET", path, request)
+    assert spent.status == 403
+    assert spent.headers["Content-Type"] == "text/plain; charset=utf-8"
+    assert (
+        spent.body.decode() == "Open the address printed in the terminal that started DESMAN again."
+    )
+    assert addresses == [app.url]
+    new_path = "/?" + urlsplit(addresses[0]).query
+    reopened = app.handle("GET", new_path, request)
+    assert reopened.status == 303
+    assert reopened.headers == result.headers
+    assert app.handle("GET", new_path, request).status == 403
+    assert len(addresses) == 2 and addresses[1] == app.url
+    assert result.headers["Set-Cookie"] == (
+        f"desman_12345={app.cookie}; HttpOnly; SameSite=Strict; Path=/"
+    )
+    assert token not in result.headers["Set-Cookie"]
+    assert token not in result.headers["Location"]
+    assert app.session not in result.headers["Set-Cookie"]
+    wrong = app.handle("GET", "/?token=wrong", headers(app))
+    assert wrong == spent
     assert app.handle("GET", "/?token=日本", headers(app)).status == 403
+
+
+def test_failed_address_print_keeps_launch_token_valid() -> None:
+    addresses: list[str] = []
+
+    def show_address(address: str) -> None:
+        addresses.append(address)
+        if len(addresses) == 1:
+            raise BrokenPipeError
+
+    app = Server(WebFront(), 12345, poll_timeout=0, on_new_address=show_address)
+    path = "/?token=" + app.token
+    request = {"Host": "localhost:12345"}
+    result = app.handle("GET", path, request)
+    assert result.status == 303
+    assert result.headers["Location"] == f"/#{app.session}"
+    assert result.headers["Set-Cookie"].split(";", 1)[0] == headers(app)["Cookie"]
+    assert addresses[0] != app.url
+    assert app.handle("GET", path, request) == result
+    assert app.handle("GET", path, request).status == 403
+    assert addresses[1] == app.url
+
+
+def test_concurrent_launch_token_use_has_one_winner(app: Server) -> None:
+    path = "/?token=" + app.token
+    barrier = threading.Barrier(2, timeout=5)
+
+    def open_page() -> int:
+        barrier.wait()
+        return app.handle("GET", path, {"Host": "127.0.0.1:12345"}).status
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [pool.submit(open_page) for _ in range(2)]
+        assert sorted(request.result() for request in requests) == [303, 403]
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/events?after=0"),
+        ("GET", "/sessions"),
+        ("GET", "/tasks"),
+        ("GET", "/modules"),
+        ("GET", "/settings"),
+        ("GET", "/usage"),
+        ("GET", "/operator"),
+        ("GET", "/registries"),
+        ("GET", "/local-models"),
+        ("GET", "/source-models"),
+        ("GET", "/img/unknown.png"),
+        ("POST", "/action"),
+        ("POST", "/answer"),
+        ("POST", "/stop"),
+        ("POST", "/attach"),
+        ("POST", "/detach"),
+        ("POST", "/app.js"),
+    ],
+)
+@pytest.mark.parametrize("session", [None, "wrong", "日本"])
+def test_data_requires_session_header(
+    app: Server, method: str, path: str, session: str | None
+) -> None:
+    request = headers(app)
+    if session is None:
+        del request["X-Desman-Session"]
+    else:
+        request["X-Desman-Session"] = session
+    assert app.handle(method, path, request, b"{}").status == 401
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/",
+        "/app.js",
+        "/app.css",
+        "/strings.json",
+        "/img/logo.png",
+        "/img/banner.png",
+        "/img/module.png",
+    ],
+)
+def test_assets_need_only_the_cookie(app: Server, path: str) -> None:
+    request = headers(app)
+    del request["X-Desman-Session"]
+    assert app.handle("GET", path, request).status == 200
+
+
+def test_page_fetches_data_through_session_helper() -> None:
+    source = Path("src/desman/gui/static/app.js").read_text(encoding="utf-8")
+    start = source.index("async function api(")
+    end = source.index("\n}\n", start)
+    assert 'headers.set("X-Desman-Session", session)' in source[start:end]
+    assert len(re.findall(r"\bfetch\s*\(", source[start:end])) == 1
+    outside = source[:start] + source[end:]
+    assert not re.search(r'\bfetch\s*\((?!"/strings\.json"\))', outside)
 
 
 @pytest.mark.parametrize(
@@ -63,19 +191,17 @@ def test_host_rejected_even_for_token(app: Server, host: str) -> None:
         assert app.handle("GET", path, headers(app, Host=host)).status == 403
 
 
-@pytest.mark.parametrize("cookie", ["", "desman=wrong", "other=value"])
+@pytest.mark.parametrize("cookie", ["", "desman_12345=wrong", "other=value"])
 def test_every_route_requires_cookie(app: Server, cookie: str) -> None:
-    for path in (
-        "/",
-        "/app.js",
-        "/app.css",
-        "/strings.json",
-        "/events?after=0",
-        "/answer",
-        "/stop",
-        "/missing",
-    ):
+    for path in ("/", "/app.js", "/app.css", "/strings.json"):
         assert app.handle("GET", path, headers(app, Cookie=cookie)).status == 403
+    for path in ("/events?after=0", "/answer", "/stop", "/missing"):
+        assert app.handle("GET", path, headers(app, Cookie=cookie)).status == 401
+
+
+def test_cookie_for_another_port_cannot_access_data(app: Server) -> None:
+    request = headers(app, Cookie=f"desman_12346={app.cookie}")
+    assert app.handle("GET", "/events", request).status == 401
 
 
 @pytest.mark.parametrize(
@@ -117,7 +243,8 @@ def test_security_headers_on_every_response_and_static_files(app: Server) -> Non
         if path in {"/app.js", "/app.css", "/strings.json"}:
             assert result.status == 200 and result.body
     assert SECURITY["Content-Security-Policy"] == (
-        "default-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; frame-ancestors 'none'"
+        "default-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; "
+        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
     )
     page = app.handle("GET", "/", headers(app)).body.decode()
     assert '<script src="/app.js" defer>' in page and "<style" not in page
@@ -347,10 +474,12 @@ def test_gui_cli_busy_port_still_offers_port_option(monkeypatch: pytest.MonkeyPa
     assert "Use another --port" in result.output
 
 
-def test_strings_follow_language() -> None:
+def test_strings_follow_language(app: Server) -> None:
     i18n.set_language("ru")
     try:
         assert strings()["send"] == "Отправить"
+        response = app.handle("GET", "/?token=wrong", headers(app))
+        assert response.body.decode() == strings()["reopen"]
     finally:
         i18n.set_language("en")
 
@@ -368,12 +497,18 @@ def test_real_loopback_request() -> None:
         connection.request("GET", "/?token=" + app.token)
         response = connection.getresponse()
         assert response.status == 303
+        assert response.getheader("Location") == f"/#{app.session}"
         cookie = response.getheader("Set-Cookie")
         response.read()
         assert cookie is not None
+        assert cookie.startswith(f"desman_{app.port}=")
         connection.request("GET", "/", headers={"Cookie": cookie.split(";", 1)[0]})
         response = connection.getresponse()
         assert response.status == 200 and b"/app.js" in response.read()
+        connection.request("GET", "/events", headers=headers(app))
+        response = connection.getresponse()
+        assert response.status == 200
+        assert "events" in json.loads(response.read())
     finally:
         connection.close()
         server.shutdown()
@@ -435,6 +570,10 @@ def test_app_runs_wizard_then_dispatcher_on_main_thread_and_cleans_up(
 
         def run(self) -> None:
             assert threading.current_thread() is threading.main_thread()
+            app = apps[0]
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                opened = pool.submit(app.handle, "GET", "/?token=" + app.token, headers(app))
+                assert opened.result().status == 303
             if interrupted:
                 raise KeyboardInterrupt
             click.echo("command output")
@@ -466,6 +605,9 @@ def test_app_runs_wizard_then_dispatcher_on_main_thread_and_cleans_up(
         browser.append(url)
         if browser_result is None:
             raise webbrowser.Error("No default browser")
+        if not browser_result:
+            app = apps[0]
+            assert app.handle("GET", "/?" + urlsplit(url).query, headers(app)).status == 303
         return browser_result
 
     monkeypatch.setattr("desman.gui.app.webbrowser.open", open_browser)
@@ -473,11 +615,14 @@ def test_app_runs_wizard_then_dispatcher_on_main_thread_and_cleans_up(
     [app] = apps
     assert seen == ["wizard", "banner", "chat", "pool start", "pool stop", "shutdown", "closed"]
     output = capsys.readouterr().out
-    assert browser == [app.url] and app.url in output
-    assert (f"Open this address in your browser: {app.url}" in output) is (not browser_result)
+    [launch_url] = browser
+    assert launch_url != app.url and launch_url in output
+    assert (f"Open this address in your browser: {launch_url}" in output) is (not browser_result)
+    assert f"To open the page again: {app.url}" in output
     assert pauses == [0.5] and app.front.ended
     assert list(app.front.events)[-1]["type"] == "end"
     captured = json.dumps(list(app.front.events))
+    assert app.url not in captured
     assert "wizard output" in captured
     assert ("command output" in captured) is not interrupted
     click.echo("restored")
@@ -503,9 +648,37 @@ def test_every_window_can_be_cancelled(kind: str) -> None:
     assert list(front.events)[-1]["type"] == "prompt_closed"
 
 
-def test_prose_is_not_hard_wrapped_but_tables_keep_their_layout() -> None:
-    from rich.table import Table
+@pytest.mark.parametrize("table_cell", [False, True])
+def test_output_drops_links_and_preserves_colour(table_cell: bool) -> None:
+    front = WebFront()
+    markup = "[red][link=https://example.invalid/]label[/link][/red]"
+    if table_cell:
+        table = Table("Column")
+        table.add_row(markup)
+        front.out(table)
+    else:
+        front.out(markup)
+    html = front.events[-1]["html"]
+    assert "label" in html and "color: #800000" in html
+    assert "<a" not in html and "<base" not in html and "example.invalid" not in html
 
+
+@pytest.mark.parametrize("attribute", ["_record_buffer", "_record_buffer_lock"])
+def test_render_without_rich_recording_internals_is_escaped(
+    monkeypatch: pytest.MonkeyPatch, attribute: str
+) -> None:
+    class ConsoleWithoutRecordingAttribute(Console):
+        def __init__(self, **kwargs: Any) -> None:
+            super().__init__(**kwargs)
+            delattr(self, attribute)
+
+    monkeypatch.setattr("desman.gui.front.Console", ConsoleWithoutRecordingAttribute)
+    html = WebFront.render(Text("<a>label</a>", style="link https://example.invalid/"))
+    assert html == "&lt;a&gt;label&lt;/a&gt;\n"
+    assert "<a" not in html
+
+
+def test_prose_is_not_hard_wrapped_but_tables_keep_their_layout() -> None:
     prose = "A long sentence with words. " * 20
     assert WebFront.render(Text(prose)).rstrip("\n") == prose
     table = Table("Column", width=100)

@@ -253,7 +253,7 @@ def test_module_page_strings() -> None:
 
 def test_modules_endpoint_requires_authentication(module_app: Any) -> None:
     app, _ = module_app
-    assert app.handle("GET", "/modules", headers(app, Cookie="")).status == 403
+    assert app.handle("GET", "/modules", headers(app, Cookie="")).status == 401
     assert app.handle("GET", "/modules", headers(app, Host="evil")).status == 403
 
 

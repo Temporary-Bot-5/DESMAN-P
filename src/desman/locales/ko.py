@@ -10,6 +10,7 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Open the address printed in the terminal that started DESMAN again.": "DESMAN을 시작한 터미널에 표시된 주소를 다시 여세요.",
     "Code will be run for this task.": "이 작업에서 코드가 실행됩니다.",
     "One master model does the whole task: {provider}/{model}": "마스터 모델 하나가 전체 작업을 수행합니다: {provider}/{model}",
     "Fetch before starting: {url}": "시작 전에 가져올 주소: {url}",
@@ -646,6 +647,7 @@ MESSAGES: dict[str, Forms] = {
     "Shortcut created: {path}": "바로 가기 생성됨: {path}",
     "Could not create shortcut: {error}": "바로 가기를 만들 수 없습니다: {error}",
     "Shortcuts are not supported on this system yet.": "이 시스템은 아직 바로 가기를 지원하지 않습니다.",
+    "To open the page again: {url}": "페이지를 다시 열려면: {url}",
     "Open this address in your browser: {url}": "브라우저에서 이 주소를 여세요: {url}",
     "Use /worker to work on unfinished tasks until idle.": "할 일이 없어질 때까지 미완료 작업을 처리하려면 /worker를 사용하세요.",
     "Create DESMAN shortcuts.": "DESMAN 바로 가기를 만듭니다.",

@@ -1073,9 +1073,9 @@ def _print_limits(lines: list[Line]) -> None:
             table.add_row(
                 provider if first else "",
                 label if first else "",
-                limit.name,
+                Text(limit.name),
                 Text(left, style="bad" if bad else row_style),
-                _usage_reset(limit.reset),
+                Text(_usage_reset(limit.reset)),
                 style=row_style,
             )
             first = False
@@ -1085,8 +1085,8 @@ def _print_limits(lines: list[Line]) -> None:
             table.add_row(
                 provider if first else "",
                 label if first else "",
-                header,
-                value,
+                Text(header),
+                Text(value),
                 "",
                 style=row_style,
             )

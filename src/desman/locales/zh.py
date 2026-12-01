@@ -10,6 +10,7 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Open the address printed in the terminal that started DESMAN again.": "请重新打开启动 DESMAN 的终端中显示的地址。",
     "Code will be run for this task.": "此任务将运行代码。",
     "One master model does the whole task: {provider}/{model}": "由一个主模型完成整个任务：{provider}/{model}",
     "Fetch before starting: {url}": "开始前获取：{url}",
@@ -646,6 +647,7 @@ MESSAGES: dict[str, Forms] = {
     "Shortcut created: {path}": "已创建快捷方式：{path}",
     "Could not create shortcut: {error}": "无法创建快捷方式：{error}",
     "Shortcuts are not supported on this system yet.": "此系统暂不支持快捷方式。",
+    "To open the page again: {url}": "重新打开页面：{url}",
     "Open this address in your browser: {url}": "请在浏览器中打开此地址：{url}",
     "Use /worker to work on unfinished tasks until idle.": "使用 /worker 处理未完成的任务，直到没有可处理的工作。",
     "Create DESMAN shortcuts.": "创建 DESMAN 快捷方式。",

@@ -105,7 +105,7 @@ def test_settings_snapshot_is_read_only_and_redacted(settings_app: Any) -> None:
         for form in {secret, escape(secret), json.dumps(secret)[1:-1]}:
             assert form not in raw
     assert store.conn.total_changes == before
-    assert app.handle("GET", "/settings", headers(app, Cookie="")).status == 403
+    assert app.handle("GET", "/settings", headers(app, Cookie="")).status == 401
 
 
 VALID: list[dict[str, Any]] = [

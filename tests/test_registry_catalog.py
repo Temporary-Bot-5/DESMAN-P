@@ -20,6 +20,7 @@ from desman.gui.front import WebFront
 from desman.gui.server import Server
 from desman.net import catalog, sign
 from desman.registry.cli import cli as registry_cli
+from test_gui import headers as gui_headers
 from test_wizard import DONE, KEEP_PERMISSIONS, wizard
 
 NOW = datetime(2026, 11, 28, tzinfo=UTC)
@@ -247,9 +248,9 @@ def test_registries_cli_json_and_authenticated_gui_route(
     assert not second["in_use"] and not second["answers"] and second["latency_ms"] is None
 
     app = Server(WebFront(), 12345)
-    headers = {"Host": "localhost:12345", "Cookie": f"desman={app.cookie}"}
+    headers = gui_headers(app, Host="localhost:12345")
     requests.clear()
-    assert app.handle("GET", "/registries", {"Host": "localhost:12345"}).status == 403
+    assert app.handle("GET", "/registries", {"Host": "localhost:12345"}).status == 401
     assert app.handle("GET", "/registries", headers).status == 200
     assert requests == []
     manager.save(Config(configured=True))

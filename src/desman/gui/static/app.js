@@ -1,6 +1,23 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
+for (const id of ["prompt", "pending"]) {
+  $(id).addEventListener("submit", event => event.preventDefault());
+}
+
+function readSession() {
+  const fragment = location.hash.slice(1);
+  if (fragment) {
+    try { sessionStorage.setItem("desman-session", fragment); } catch {}
+    history.replaceState(null, "", "/");
+    return fragment;
+  }
+  try { return sessionStorage.getItem("desman-session"); } catch { return null; }
+}
+
+const session = readSession();
+let sessionRejected = false;
+let panelsTimer = null;
 let words = {};
 let after = 0;
 let state = 0;
@@ -217,7 +234,7 @@ function rolePickers(parent, role, chosen, fingerprint) {
     const current = ++generation;
     try {
       const url = p.id === "ollama" ? `/local-models?q=${encodeURIComponent(query)}${query ? "" : "&installed=1"}` : `/source-models?provider=${encodeURIComponent(p.id)}&fingerprint=${encodeURIComponent(source.value)}`;
-      const response = await fetch(url);
+      const response = await api(url);
       if (!response.ok || current !== generation) return;
       const data = await response.json();
       if (current !== generation) return;
@@ -241,7 +258,7 @@ function rolePickers(parent, role, chosen, fingerprint) {
   provider.onopen = async () => {
     if (sources.some(s => s.value === "ollama")) return;
     try {
-      const response = await fetch("/local-models?installed=1");
+      const response = await api("/local-models?installed=1");
       if (!response.ok) return;
       const data = await response.json();
       if (!(data.options || []).some(m => m.downloaded)) return;
@@ -268,8 +285,27 @@ function rolePickers(parent, role, chosen, fingerprint) {
   return {provider, model, key, set};
 }
 
+function rejectSession() {
+  sessionRejected = true;
+  clearInterval(panelsTimer);
+  clearInterval(settingsTimer);
+  clearInterval(operatorTimer);
+  const message = words.reopen || "Open the address printed in the terminal that started DESMAN again.";
+  $("status").textContent = message;
+  if (operatorOpen) $("settings-result").textContent = message;
+}
+
+async function api(path, options = {}) {
+  if (!session || sessionRejected) throw new Error();
+  const headers = new Headers(options.headers);
+  headers.set("X-Desman-Session", session);
+  const response = await fetch(path, {...options, headers});
+  if (response.status === 401) rejectSession();
+  return response;
+}
+
 async function post(path, body) {
-  return fetch(path, {
+  return api(path, {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify(body),
@@ -290,7 +326,7 @@ async function editAttachments(prompt, files, remove = null) {
       const headers = {"X-Desman-Prompt": String(prompt)};
       if (remove) headers["X-Desman-File"] = remove;
       else headers["X-Desman-Filename"] = encodeURIComponent(file.name);
-      const response = await fetch(remove ? "/detach" : "/attach", {
+      const response = await api(remove ? "/detach" : "/attach", {
         method: "POST", headers, body: file,
       });
       if (!response.ok) {
@@ -346,7 +382,7 @@ async function answer(p, value, cancel = false) {
       promptId = null;
     }
   } catch {
-    if (!ended && !uninstallPending) $("status").textContent = words.invalid;
+    if (!ended && !sessionRejected && !uninstallPending) $("status").textContent = words.invalid;
   } finally {
     sending = false;
   }
@@ -516,7 +552,6 @@ function showPrompt(p, pending = false) {
     answer(p, null, true);
   });
   if (p.kind !== "line" && !input) form.querySelector("button")?.focus({preventScroll: true});
-  form.onsubmit = e => e.preventDefault();
 }
 
 function removeGreeting() {
@@ -570,18 +605,19 @@ async function poll() {
   }
 
   function updateThinking() {
-    if (!thinkingLine || thinkingSince == null) return;
+    if (sessionRejected || !thinkingLine || thinkingSince == null) return;
     const seconds = Math.max(0, Math.floor(Date.now() / 1000 - thinkingSince));
     thinkingLine.lastElementChild.textContent = words.thinking.replace("{seconds}", seconds);
   }
 
   const thinkingTimer = setInterval(updateThinking, 250);
 
-  while (!ended) {
+  while (!ended && !sessionRejected) {
     try {
-      const response = await fetch(`/events?after=${after}&state=${state}`);
+      const response = await api(`/events?after=${after}&state=${state}`);
       if (!response.ok) throw new Error();
       const data = await response.json();
+      if (sessionRejected) break;
       $("status").textContent = "";
       // Setup and language commands can change labels during the session.
       if (data.events.length && !data.ended) {
@@ -643,13 +679,14 @@ async function poll() {
       }
       updateBottomButton();
     } catch {
+      if (sessionRejected) break;
       $("status").textContent = words.offline;
       await new Promise(resolve => setTimeout(resolve, 1500));
     }
   }
   showThinking(null);
   clearInterval(thinkingTimer);
-  $("status").textContent = words.ended;
+  if (!sessionRejected) $("status").textContent = words.ended;
   $("prompt").replaceChildren();
   $("stop").hidden = true;
 }
@@ -657,14 +694,18 @@ async function poll() {
 (async () => {
   try {
     const response = await fetch("/strings.json");
+    if (response.ok) words = await response.json();
+    if (!session || response.status === 403) {
+      rejectSession();
+      return;
+    }
     if (!response.ok) throw new Error();
-    words = await response.json();
     // Stop asks the main chat thread to use its ordinary cancellation path.
     $("stop").textContent = words.stop;
     $("stop").onclick = () => post("/stop", {});
     setupPanels();
     refreshPanels();
-    setInterval(refreshPanels, 4000);
+    panelsTimer = setInterval(refreshPanels, 4000);
     document.addEventListener("visibilitychange", refreshPanels);
     await poll();
   } catch {
@@ -709,7 +750,7 @@ async function act(action) {
     lineOpen = false;
     updateActions();
   } catch {
-    const showInvalid = !ended && !uninstallPending;
+    const showInvalid = !ended && !sessionRejected && !uninstallPending;
     if (action.type === "settings") {
       settingsPending = null;
       settingsReceipt?.settled?.(false);
@@ -1009,10 +1050,10 @@ function filterPanels() {
 
 let panelsLoading = false;
 async function refreshPanels() {
-  if (document.visibilityState !== "visible" || panelsLoading || ended) return;
+  if (document.visibilityState !== "visible" || panelsLoading || ended || sessionRejected) return;
   panelsLoading = true;
   try {
-    const responses = await Promise.all([fetch("/sessions"), fetch("/tasks"), fetch("/modules")]);
+    const responses = await Promise.all([api("/sessions"), api("/tasks"), api("/modules")]);
     if (responses.every(r => r.ok)) {
       moduleSnapshot = await responses[2].json();
       showSessions(await responses[0].json());
@@ -1196,12 +1237,12 @@ function closeSettings() {
 }
 
 async function refreshSettings(redraw = false, languageChanged = false) {
-  if (ended || uninstallPending) return;
+  if (ended || sessionRejected || uninstallPending) return;
   try {
-    const response = await fetch("/settings");
+    const response = await api("/settings");
     if (!response.ok) throw new Error();
     const snapshot = await response.json();
-    if (ended || uninstallPending) return;
+    if (ended || sessionRejected || uninstallPending) return;
     const keyChanged = settingsData?.operator_key !== snapshot.operator_key;
     showOperatorButton(snapshot.operator_key);
     if (keyChanged && !operatorOpen) redraw = true;
@@ -1241,12 +1282,12 @@ async function refreshSettings(redraw = false, languageChanged = false) {
       drawSettings();
       if (languageChanged && focused) $("settings-nav").querySelector('[aria-current="true"]')?.focus({preventScroll: true});
     }
-  } catch { if (!ended && !uninstallPending) $("settings-result").textContent = words.invalid; }
+  } catch { if (!ended && !sessionRejected && !uninstallPending) $("settings-result").textContent = words.invalid; }
 }
 
 function startSettingsTimer() {
   clearInterval(settingsTimer);
-  if (ended || uninstallPending) return;
+  if (ended || sessionRejected || uninstallPending) return;
   settingsTimer = setInterval(() => {
     if (!document.hidden && (!operatorOpen || settingsPending)) refreshSettings();
   }, 1500);
@@ -1456,7 +1497,7 @@ function drawSettings() {
     async function load(q) {
       const id = ++request;
       try {
-        const response = await fetch(`/local-models?q=${encodeURIComponent(q)}`);
+        const response = await api(`/local-models?q=${encodeURIComponent(q)}`);
         if (!response.ok) throw new Error();
         const data = await response.json();
         if (id !== request || !model.isConnected) return;
@@ -1514,7 +1555,7 @@ function drawSettings() {
       });
       custom.addEventListener("input", updateActions);
       if (!$("settings-window").hidden) {
-        registryOptionsRequest ||= fetch("/registries").then(response => {
+        registryOptionsRequest ||= api("/registries").then(response => {
           if (!response.ok) throw new Error();
           return response.json();
         }).catch(error => { registryOptionsRequest = null; throw error; });
@@ -1624,7 +1665,7 @@ function openUsage() {
 async function refreshUsage(since, root) {
   const request = ++usageRequest;
   try {
-    const response = await fetch(`/usage?since=${encodeURIComponent(since)}`);
+    const response = await api(`/usage?since=${encodeURIComponent(since)}`);
     if (!response.ok) throw new Error();
     const data = await response.json();
     if (request !== usageRequest) return;
@@ -1718,13 +1759,13 @@ function operatorKeySettings(root, installed) {
 
 async function operatorRead(view, params = {}) {
   const query = new URLSearchParams({view, ...params});
-  const response = await fetch(`/operator?${query}`);
+  const response = await api(`/operator?${query}`);
   if (!response.ok) throw new Error();
   return response.json();
 }
 
 function openOperator() {
-  if (!operatorPresent || operatorOpen) return;
+  if (!operatorPresent || operatorOpen || sessionRejected) return;
   operatorOpen = true;
   operatorStatus = {};
   operatorTab = "status";
@@ -1734,13 +1775,13 @@ function openOperator() {
   drawOperator();
   refreshOperatorStatus();
   operatorTimer = setInterval(() => {
-    if (ended) clearInterval(operatorTimer);
+    if (ended || sessionRejected) clearInterval(operatorTimer);
     else if (!document.hidden && operatorOpen) refreshOperatorStatus();
   }, 30000);
 }
 
 async function refreshOperatorStatus() {
-  if (operatorStatusRequest) return;
+  if (sessionRejected || operatorStatusRequest) return;
   const epoch = operatorEpoch;
   const request = operatorRead("status");
   operatorStatusRequest = request;
@@ -1750,7 +1791,7 @@ async function refreshOperatorStatus() {
   finally {
     if (operatorStatusRequest === request) operatorStatusRequest = null;
   }
-  if (!operatorOpen || epoch !== operatorEpoch) return;
+  if (sessionRejected || !operatorOpen || epoch !== operatorEpoch) return;
   // A failed poll (timeout, 429) says nothing about the assignment: keep what was known, so
   // the panel is not redrawn and nothing typed in it is lost.
   if (status.has_key && status.error && !status.scopes && operatorStatus.scopes) {

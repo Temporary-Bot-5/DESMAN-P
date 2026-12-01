@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 import pytest
 
-from desman import modules_cli, providers, runs, tuning_cli, ui
+from desman import config_cli, modules_cli, providers, runs, tuning_cli, ui
 from desman.chat import Chat
 from desman.config import open_config
 from desman.core import calls, choices, db, holds
@@ -42,6 +42,23 @@ def page(tmp_path: Path) -> Any:
     )
     yield app, chat, cfg, identity
     conn.close()
+
+
+def test_usage_table_treats_provider_headers_as_literal_text(page: Any) -> None:
+    app, chat, cfg, _ = page
+    markup = "[link=x]literal[/link]"
+    calls.recorder(chat.store.conn)(
+        call(
+            key_id=key_id(SECRET),
+            limits={"x-ratelimit-note": markup, "x-ratelimit-reset-requests": "[bold]reset[/bold]"},
+        )
+    )
+    with ui.use(app.front):
+        config_cli.print_usage(cfg, calls.usage(chat.store.conn), None, "all")
+    html = "".join(event.get("html", "") for event in app.front.events)
+    assert markup in html
+    assert "[bold]reset[/bold]" in html
+    assert "<a" not in html
 
 
 def test_usage_json_masks_removed_and_current_keys_and_limits(page: Any) -> None:

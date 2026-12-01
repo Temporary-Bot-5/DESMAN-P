@@ -15,6 +15,7 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Open the address printed in the terminal that started DESMAN again.": "Снова откройте адрес, выведенный в терминале, из которого запустили DESMAN.",
     "Code will be run for this task.": "Для этой задачи будет запущен код.",
     "One master model does the whole task: {provider}/{model}": "Всю задачу выполнит одна модель-мастер: {provider}/{model}",
     "Fetch before starting: {url}": "Будет загружено перед запуском: {url}",
@@ -665,6 +666,7 @@ MESSAGES: dict[str, Forms] = {
     "Shortcut created: {path}": "Ярлык создан: {path}",
     "Could not create shortcut: {error}": "Не удалось создать ярлык: {error}",
     "Shortcuts are not supported on this system yet.": "Ярлыки для этой системы пока не поддерживаются.",
+    "To open the page again: {url}": "Чтобы снова открыть страницу: {url}",
     "Open this address in your browser: {url}": "Откройте этот адрес в браузере: {url}",
     "Use /worker to work on unfinished tasks until idle.": "Команда /worker обрабатывает незавершённые задачи, пока есть доступная работа.",
     "Create DESMAN shortcuts.": "Создать ярлыки DESMAN.",

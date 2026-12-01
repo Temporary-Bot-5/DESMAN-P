@@ -46,7 +46,7 @@ def panel_app(tmp_path: Path) -> Iterator[tuple[Server, Store]]:
 def test_panel_transport_guards(panel_app: tuple[Server, Store], path: str) -> None:
     app, _ = panel_app
     for method in ["GET", "POST"]:
-        assert app.handle(method, path, headers(app, Cookie=""), b"{}").status == 403
+        assert app.handle(method, path, headers(app, Cookie=""), b"{}").status == 401
         assert app.handle(method, path, headers(app, Host="evil"), b"{}").status == 403
     assert app.handle("POST", path, headers(app, Origin="evil"), b"{}").status == 403
     assert (
@@ -434,7 +434,7 @@ def test_stored_transcript_follows_new_output(tmp_path: Path) -> None:
     script = tmp_path / "follow.cjs"
     script.write_text(
         'const assert = require("node:assert/strict");\n'
-        "let after = 0, state = 0, transcriptVersion = null, ended = false;\n"
+        "let after = 0, state = 0, transcriptVersion = null, ended = false, sessionRejected = false;\n"
         "let followUntil = 0, shownSession = null, currentSession = null, waitingData = null;\n"
         "let canAttach = false; const showAttachments = () => {};\n"
         "let settingsPending = null, settingsTimer = null, uninstallPending = false;\n"
@@ -453,7 +453,7 @@ def test_stored_transcript_follows_new_output(tmp_path: Path) -> None:
         "const nearTranscriptBottom = () =>\n"
         "  messages.scrollTop + messages.clientHeight >= messages.scrollHeight - 120;\n"
         "const setTimeout = () => { throw new Error('poll failed'); };\n"
-        "const fetch = async () => ({ok: true, json: async () => replies.shift()});\n"
+        "const api = async () => ({ok: true, json: async () => replies.shift()});\n"
         + poll
         + """
 const reply = (version, rows, last = false, session = 's') => ({events: [], state: 0, ended: last,
