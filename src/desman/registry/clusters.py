@@ -319,7 +319,7 @@ def why_waiting(
     leader = next((node for node in pool if _may_lead(believed, node, excluded)), None)
     if leader is None:
         return "no_leader", len(pool)
-    if not _members(leader, pool, sign.MAX_MEMBERS):
+    if len(pool) >= NEEDED and not _members(leader, pool, sign.MAX_MEMBERS):
         return "too_few_owners", len(pool)
     return "free", len(pool)
 
@@ -737,7 +737,11 @@ def _renew(
     pool = free_nodes(conn, now, online)
     members = _members(leader, stay + pool, max(len(current.members), NEEDED - 1))
     if not members:
-        return
+        # Too few owners for now: keep the members still here rather than lose a healthy
+        # operator (a recheck may still go to any node of another owner).
+        members = [
+            m.fingerprint for m in stay if m.owner is not None and m.owner != leader.owner
+        ] or list(current.members)
     try:
         _appoint(conn, appointer, believed, found, current.operator, members, now, len(pool))
     except Refused:

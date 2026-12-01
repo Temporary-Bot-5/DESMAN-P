@@ -224,7 +224,15 @@ def supervise(
         if latest is None:
             send(
                 sign.RecordKind.CLUSTER_PLAN,
-                protocol.ClusterPlan(**ref, version=1, nodes=nodes(llm, task, state.note)),
+                protocol.ClusterPlan(
+                    **ref,
+                    version=1,
+                    # code runs only where the person who signed the task allowed it (ADR 0021)
+                    nodes=[
+                        n.model_copy(update={"runs_code": n.runs_code and task.code})
+                        for n in nodes(llm, task, state.note)
+                    ],
+                ),
             )
             return
         plan = protocol.ClusterPlan.model_validate(latest.record.body)
@@ -255,6 +263,9 @@ def supervise(
                 if not parts:
                     stuck("cannot_split")
                     return
+                if any(part.runs_code for part in parts):
+                    stuck("runs_code")  # a split never adds a code run (ADR 0021)
+                    return
                 # Keep accepted indices stable and append the replacement's continuation.
                 changed = _replace(plan.nodes, index, parts, set(accepted))
             else:
@@ -263,9 +274,10 @@ def supervise(
                 changed = plan.nodes[:prefix] + [
                     n.model_copy(
                         update={
+                            "runs_code": False,  # only version 1 may run code (ADR 0021)
                             "depends_on": sorted(
                                 set([*range(prefix), *(prefix + d for d in n.depends_on)])
-                            )
+                            ),
                         }
                     )
                     for n in fresh

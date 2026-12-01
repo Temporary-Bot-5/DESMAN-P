@@ -20,7 +20,9 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     StringConstraints,
+    model_serializer,
     model_validator,
 )
 
@@ -566,7 +568,16 @@ class ClusterTask(BaseModel):
     goal: str = Field(min_length=1, max_length=4000)
     acceptance_criteria: str = Field(min_length=1, max_length=2000)
     code: bool = False
+    """The person allows code to run in the cluster (ADR 0021). Left out of the signed body
+    when false, so nodes of the release before it still read such a task."""
     inputs: dict[InputName, str] = Field(default_factory=dict, max_length=16)
+
+    @model_serializer(mode="wrap")
+    def _without_default_code(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if not self.code:
+            data.pop("code", None)
+        return data
 
     @model_validator(mode="after")
     def _inputs_fit(self) -> ClusterTask:

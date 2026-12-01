@@ -181,7 +181,8 @@ def test_a_cluster_is_formed_once_three_nodes_are_free(
         why = clusters.why_waiting(
             conn, appointer, registry.root, clock(), registry.online, row(db_path, task)
         )
-    assert why == ("too_few_owners", 2)
+    # Too few nodes, not too few owners: the count says what is missing.
+    assert why == ("free", 2)
 
     b = member(registry, clock)
     found = row(db_path, task)
@@ -761,10 +762,7 @@ def test_cli_appointer_cluster_add_clusters_inbox_settle(
     with store.connection(db_path) as conn:
         admin.assign(conn, root, appointer_key.public, {sign.Scope.APPOINT}, days=30, now=clock())
     lead = member(registry, clock, lead=True)
-    assert (
-        "fewer than two other owners are free"
-        in json.loads(registry_cli("clusters", "--json").output)[0]["why"]
-    )
+    assert "1 of 3 free nodes" in json.loads(registry_cli("clusters", "--json").output)[0]["why"]
     member(registry, clock)
     member(registry, clock)
     shown = registry_cli("cluster", "show", task[:8])
@@ -1150,3 +1148,23 @@ def test_renewal_refills_only_with_independent_named_owners(
     assert state["role"] == "operator"
     assert current is not None and gone.fingerprint not in current.members
     assert set(current.members) == {stay.fingerprint, replacement.fingerprint}
+
+
+def test_renewal_without_a_second_owner_keeps_the_members_still_here(
+    registry: Registry,
+    db_path: Path,
+    operator: sign.NodeKey,
+    appointer: sign.NodeKey,
+    clock: FakeClock,
+) -> None:
+    task, lead, stay, gone = formed(registry, db_path, operator, clock)
+    with store.connection(db_path) as conn:
+        before = clusters.newest(conn, row(db_path, task).cluster)
+    assert before is not None
+    clock.advance(TERM / 2 + 1)
+    heartbeat(lead, stay)  # `gone` is late and no node of a third owner is free
+    assert mine(lead)["role"] == "operator"
+    with store.connection(db_path) as conn:
+        current = clusters.newest(conn, row(db_path, task).cluster)
+    assert current is not None and current.expires_at > before.expires_at
+    assert current.operator == lead.fingerprint and current.members == [stay.fingerprint]

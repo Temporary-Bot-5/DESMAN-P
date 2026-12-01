@@ -65,3 +65,13 @@ def test_a_cluster_job_and_result_name_their_cluster() -> None:
     ClusterResult(cluster=CLUSTER, task=TASK, plan=PLAN, version=1, result="f" * 32)
     with pytest.raises(ValidationError):
         ClusterResult(cluster=CLUSTER, task=TASK, plan=PLAN, version=1, result="nothex")
+
+
+def test_cluster_task_signs_code_only_when_allowed() -> None:
+    plain = protocol.ClusterTask(goal="g", acceptance_criteria="a")
+    # Left out when false: nodes of the release before ADR 0021 still read the task.
+    assert "code" not in plain.model_dump(mode="json")
+    assert protocol.ClusterTask.model_validate(plain.model_dump(mode="json")) == plain
+    allowed = protocol.ClusterTask(goal="g", acceptance_criteria="a", code=True)
+    assert allowed.model_dump(mode="json")["code"] is True
+    assert protocol.ClusterTask.model_validate(allowed.model_dump(mode="json")).code
