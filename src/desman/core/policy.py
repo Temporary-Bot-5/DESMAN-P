@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import tomllib
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import suppress
 from enum import StrEnum
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -56,8 +58,8 @@ class Role(StrEnum):
 
 
 class PolicyError(ValueError):
-    """policy.toml cannot be used. Never treated as "no policy": that would refuse everything
-    silently or, worse, be mistaken for permission."""
+    """policy.toml cannot be used. Never treated as "no policy" at a run's start: that would
+    refuse everything silently or, worse, be mistaken for permission."""
 
 
 class RolePolicy(BaseModel):
@@ -96,12 +98,16 @@ def load_policy(path: Path = POLICY_PATH, known_tools: Iterable[str] | None = No
     return policy
 
 
-def default_policy() -> Policy:
-    """The shipped policy, read on every call: the file is small, and an edit (a tool taken
-    away) must hold from the next run on, not from the next restart."""
+@cache
+def _known_tools() -> frozenset[str]:
     from desman.core.tools import builtin_registry
 
-    return load_policy(POLICY_PATH, known_tools=builtin_registry().names)
+    return frozenset(builtin_registry().names)
+
+
+def default_policy() -> Policy:
+    """Read the shipped policy. A live access checks it at every tool call."""
+    return load_policy(POLICY_PATH, known_tools=_known_tools())
 
 
 def switched_on(permissions: Mapping[str, Any]) -> frozenset[Permission]:
@@ -111,39 +117,36 @@ def switched_on(permissions: Mapping[str, Any]) -> frozenset[Permission]:
 
 
 class Access:
-    """What one role may use: the policy's list, bounded by the human's switches.
-
-    `switches` may be a callable, asked at every check: the switches as the human has them now
-    (a long-running worker sees a permission turned off at its next tool call). Whatever it
-    raises counts as every switch off."""
+    """The checked policy bounds live policy changes. Human switches can go either way."""
 
     def __init__(
         self,
         policy: Policy,
         role: Role,
-        switches: Iterable[Permission] | Callable[[], Iterable[Permission]] = (),
+        switches: Iterable[Permission] = (),
+        *,
+        read_policy: Callable[[], Policy] | None = None,
+        read_switches: Callable[[], Iterable[Permission]] | None = None,
     ) -> None:
         self.policy = policy
         self.role = role
-        self._current: Callable[[], Iterable[Permission]] | None = None
-        self._fixed: frozenset[Permission] = frozenset()
-        if callable(switches):
-            self._current = switches
-        else:
-            self._fixed = frozenset(switches)
+        self._allowed = policy.tools_for(role)
+        self._current_tools = self._allowed
+        self._read_policy = read_policy
+        self._switches = frozenset(switches)
+        self._read_switches = read_switches
 
     @property
     def switches(self) -> frozenset[Permission]:
-        if self._current is None:
-            return self._fixed
-        try:
-            return frozenset(self._current())
-        except Exception:
-            return frozenset()  # cannot tell what the human allows: nothing beyond the workspace
+        return self._switches if self._read_switches is None else frozenset(self._read_switches())
 
     def refusal(self, tool: Tool[Any]) -> str | None:
-        """Why `tool` may not be used, or None if it may."""
-        if tool.name not in self.policy.tools_for(self.role):
+        """Why the tool may not be used, or None if it may."""
+        if self._read_policy is not None:
+            # Keep the last successfully read policy if the file is temporarily unreadable.
+            with suppress(PolicyError):
+                self._current_tools = self._read_policy().tools_for(self.role)
+        if tool.name not in self._allowed or tool.name not in self._current_tools:
             return f"the tool policy does not give {tool.name!r} to the {self.role.value}"
         if tool.permission is not Permission.WORKSPACE and tool.permission not in self.switches:
             return (

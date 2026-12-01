@@ -771,7 +771,7 @@ def test_private_chat_command_journal_and_event(
     monkeypatch.setattr(
         global_cli, "send_report", lambda *a, **kw: p.ReportReceived(id="report", kind="bug")
     )
-    monkeypatch.setattr(Chat, "_confirmed", lambda self, proposal: confirmed)
+    monkeypatch.setattr(Chat, "_confirmed", lambda self, proposal, **_: confirmed)
     sessions = Sessions(conn)
     chat = Chat(sessions)
     chat.session_id = sessions.add(None, Role.USER, "send it").session_id

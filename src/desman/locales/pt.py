@@ -10,6 +10,12 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Code will be run for this task.": "Será executado código para esta tarefa.",
+    "One master model does the whole task: {provider}/{model}": "Um modelo mestre realiza toda a tarefa: {provider}/{model}",
+    "Fetch before starting: {url}": "Obter antes de começar: {url}",
+    "Start this task?": "Iniciar esta tarefa?",
+    "Nothing started.": "Nada foi iniciado.",
+    "The person declined. Nothing started.": "A pessoa recusou. Nada foi iniciado.",
     # Registry operator activity (O.4)
     "Appointer": "Nomeador",
     "Cluster results": "Resultados de clusters",
@@ -939,6 +945,7 @@ MESSAGES: dict[str, Forms] = {
     ),
     "Task {id}  {status}": "Tarefa {id}  {status}",
     "Task {id}  {status}  ({done}/{total} done)": "Tarefa {id}  {status}  ({done}/{total} concluídas)",
+    "Title: {title}": "Título: {title}",
     "Goal: {goal}": "Objetivo: {goal}",
     "History is incomplete:": "O histórico está incompleto:",
     "give either GOAL or --spec, not both": "informe GOAL ou --spec, não os dois",
@@ -1277,7 +1284,6 @@ MESSAGES: dict[str, Forms] = {
     "Nothing changed.": "Nada mudou.",
     "Remove key #{number} of {name}: {key}": "Remover a chave n.º {number} de {name}: {key}",
     "Show what agents may do, or --grant / --revoke a permission. Only you set them.": "Mostrar o que os agentes podem fazer, ou conceder (--grant) / retirar (--revoke) uma permissão. Só você as define.",
-    "Start a task: {goal}": "Iniciar uma tarefa: {goal}",
     "Executions: {executed}, reviews: {reviewed}.": "Execuções: {executed}, revisões: {reviewed}.",
     "How often a worker with nothing to do looks for work again.": "Com que frequência um worker sem trabalho volta a procurar trabalho.",
     "Stop once no task has work left that a worker could do (by default the worker keeps waiting for new work, and for paused work to resume).": "Parar quando nenhuma tarefa tiver trabalho para um worker (por padrão o worker espera por trabalho novo e pelo fim das pausas).",
@@ -1294,6 +1300,7 @@ MESSAGES: dict[str, Forms] = {
     "permission": "permissão",
     "unknown permission {names} (known: {known})": "permissão desconhecida {names} (conhecidas: {known})",
     "what agents may do": "o que os agentes podem fazer",
+    "The task was not started: {error}": "A tarefa não foi iniciada: {error}",
     "{command} did not run: {error}": "{command} não foi executado: {error}",
     "{command} ran.": "{command} executado.",
     "{command}: the person declined.": "{command}: a pessoa recusou.",

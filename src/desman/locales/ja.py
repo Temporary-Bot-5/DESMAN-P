@@ -10,6 +10,12 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Code will be run for this task.": "このタスクではコードが実行されます。",
+    "One master model does the whole task: {provider}/{model}": "1つのマスターモデルがタスク全体を担当します：{provider}/{model}",
+    "Fetch before starting: {url}": "開始前に取得する URL：{url}",
+    "Start this task?": "このタスクを開始しますか？",
+    "Nothing started.": "何も開始されませんでした。",
+    "The person declined. Nothing started.": "ユーザーが拒否しました。何も開始されませんでした。",
     # Registry operator activity (O.4)
     "Appointer": "任命者",
     "Cluster results": "クラスターの結果",
@@ -929,6 +935,7 @@ MESSAGES: dict[str, Forms] = {
     ),
     "Task {id}  {status}": "タスク {id}  {status}",
     "Task {id}  {status}  ({done}/{total} done)": "タスク {id}  {status}  （完了 {done}/{total}）",
+    "Title: {title}": "タイトル: {title}",
     "Goal: {goal}": "ゴール: {goal}",
     "History is incomplete:": "履歴が不完全です:",
     "give either GOAL or --spec, not both": "GOAL か --spec のどちらか一方を指定してください",
@@ -1237,7 +1244,6 @@ MESSAGES: dict[str, Forms] = {
     "Nothing changed.": "何も変わっていません。",
     "Remove key #{number} of {name}: {key}": "{name} のキー #{number} を削除: {key}",
     "Show what agents may do, or --grant / --revoke a permission. Only you set them.": "エージェントに許可されていることを表示するか、権限を付与（--grant）/ 取り消し（--revoke）します。設定できるのはあなただけです。",
-    "Start a task: {goal}": "タスクを開始: {goal}",
     "Executions: {executed}, reviews: {reviewed}.": "実行: {executed}、レビュー: {reviewed}。",
     "How often a worker with nothing to do looks for work again.": "作業のないワーカーが作業を探し直す間隔。",
     "Stop once no task has work left that a worker could do (by default the worker keeps waiting for new work, and for paused work to resume).": "ワーカーにできる作業がどのタスクにも残っていなければ停止します（既定では、ワーカーは新しい作業と一時停止の終了を待ち続けます）。",
@@ -1254,6 +1260,7 @@ MESSAGES: dict[str, Forms] = {
     "permission": "権限",
     "unknown permission {names} (known: {known})": "不明な権限 {names}（既知: {known}）",
     "what agents may do": "エージェントに許可されること",
+    "The task was not started: {error}": "タスクを開始できませんでした: {error}",
     "{command} did not run: {error}": "{command} は実行されませんでした: {error}",
     "{command} ran.": "{command} を実行しました。",
     "{command}: the person declined.": "{command}: 本人が断りました。",

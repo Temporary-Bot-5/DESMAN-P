@@ -10,6 +10,12 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Code will be run for this task.": "Bu görev için kod çalıştırılacak.",
+    "One master model does the whole task: {provider}/{model}": "Görevin tamamını tek bir ana model yapar: {provider}/{model}",
+    "Fetch before starting: {url}": "Başlamadan önce getirilecek adres: {url}",
+    "Start this task?": "Bu görev başlatılsın mı?",
+    "Nothing started.": "Hiçbir şey başlatılmadı.",
+    "The person declined. Nothing started.": "Kullanıcı reddetti. Hiçbir şey başlatılmadı.",
     # Registry operator activity (O.4)
     "Appointer": "Atayıcı",
     "Cluster results": "Küme sonuçları",
@@ -929,6 +935,7 @@ MESSAGES: dict[str, Forms] = {
     ),
     "Task {id}  {status}": "Görev {id}  {status}",
     "Task {id}  {status}  ({done}/{total} done)": "Görev {id}  {status}  ({done}/{total} tamamlandı)",
+    "Title: {title}": "Başlık: {title}",
     "Goal: {goal}": "Hedef: {goal}",
     "History is incomplete:": "Geçmiş eksik:",
     "give either GOAL or --spec, not both": "ya GOAL ya da --spec verin, ikisini birden değil",
@@ -1239,7 +1246,6 @@ MESSAGES: dict[str, Forms] = {
     "Nothing changed.": "Hiçbir şey değişmedi.",
     "Remove key #{number} of {name}: {key}": "{name} için {number} numaralı anahtar silinsin: {key}",
     "Show what agents may do, or --grant / --revoke a permission. Only you set them.": "Ajanların neler yapabileceğini göster ya da bir izni ver (--grant) / geri al (--revoke). İzinleri yalnızca siz belirlersiniz.",
-    "Start a task: {goal}": "Görev başlatılsın: {goal}",
     "Executions: {executed}, reviews: {reviewed}.": "Yürütmeler: {executed}, incelemeler: {reviewed}.",
     "How often a worker with nothing to do looks for work again.": "İşi olmayan bir worker'ın ne sıklıkla yeniden iş araması gerektiği.",
     "Stop once no task has work left that a worker could do (by default the worker keeps waiting for new work, and for paused work to resume).": "Hiçbir görevde bir worker'ın yapabileceği iş kalmayınca dur (varsayılan olarak worker yeni işi ve duraklamaların bitmesini bekler).",
@@ -1256,6 +1262,7 @@ MESSAGES: dict[str, Forms] = {
     "permission": "izin",
     "unknown permission {names} (known: {known})": "bilinmeyen izin {names} (bilinenler: {known})",
     "what agents may do": "ajanların yapabilecekleri",
+    "The task was not started: {error}": "Görev başlatılmadı: {error}",
     "{command} did not run: {error}": "{command} çalışmadı: {error}",
     "{command} ran.": "{command} çalıştı.",
     "{command}: the person declined.": "{command}: kişi reddetti.",

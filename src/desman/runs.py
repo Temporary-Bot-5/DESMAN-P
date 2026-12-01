@@ -40,7 +40,13 @@ from desman.agents import (
     llm_executor,
     llm_reviewer,
 )
-from desman.config import Config, ConfigError, MasterChoices, Tuning, open_config
+from desman.config import (
+    Config,
+    ConfigError,
+    MasterChoices,
+    Tuning,
+    open_config,
+)
 from desman.core import calls, holds, protected
 from desman.core import choices as module_choices
 from desman.core.context import DEFAULT_BUDGET_TOKENS, Knowledge
@@ -61,7 +67,15 @@ from desman.core.coordinator import (
 from desman.core.effects import evidence, last_review_tests, quote_sources
 from desman.core.models import Kind, Subtask, TaskSpec
 from desman.core.owner import current_owner, owner_is_gone
-from desman.core.policy import Access, PolicyError, Role, default_policy, switched_on
+from desman.core.policy import (
+    Access,
+    Permission,
+    Policy,
+    PolicyError,
+    Role,
+    default_policy,
+    switched_on,
+)
 from desman.core.retry import FailureKind, RetryPolicy, Strategy, strategy_for
 from desman.core.sandbox import MOUNT_POINT, Sandbox, SandboxUnavailable
 from desman.core.search import Tavily, client, open_sources
@@ -641,8 +655,31 @@ def label(llm: LLM) -> str:
     return str(getattr(llm, "label", llm.name))
 
 
+def _live_switches(
+    config: Config, load: Callable[[], Config]
+) -> Callable[[], frozenset[Permission]]:
+    """Read switches live, retaining the last good switches if a read fails."""
+    current = switched_on(config.permissions.model_dump())
+
+    def read() -> frozenset[Permission]:
+        nonlocal current
+        try:
+            current = switched_on(load().permissions.model_dump())
+        except FileNotFoundError:
+            current = frozenset()
+        except (OSError, ConfigError):
+            pass
+        return current
+
+    return read
+
+
 def executor_access(
-    config: Config, *, stderr: bool = False, sandbox: Sandbox | None = None
+    config: Config,
+    *,
+    stderr: bool = False,
+    sandbox: Sandbox | None = None,
+    load: Callable[[], Config] | None = None,
 ) -> Access:
     """What the executor's tools may do: the tool policy within the human's permissions. Warns
     about switches that are on but cannot work, and about admin_rights at every run."""
@@ -678,11 +715,20 @@ def executor_access(
             ),
             stderr=stderr,
         )
+    return Access(
+        _checked_policy(),
+        Role.EXECUTOR,
+        switched_on(permissions.model_dump()),
+        read_policy=default_policy,
+        read_switches=_live_switches(config, load) if load is not None else None,
+    )
+
+
+def _checked_policy() -> Policy:
     try:
-        policy = default_policy()
+        return default_policy()
     except PolicyError as e:
         raise click.ClickException(t("Cannot use the tool policy: {error}", error=e)) from e
-    return Access(policy, Role.EXECUTOR, switched_on(permissions.model_dump()))
 
 
 def guard(store: Store) -> None:
@@ -727,14 +773,16 @@ def web(
     return Web(engines=engines, sources=open_sources(http), cache=WebCache(store.conn, store.clock))
 
 
+def document_fetch_allowed(access: Access) -> bool:
+    fetch = builtin_registry().get("web_fetch")
+    return fetch is not None and access.refusal(fetch) is None
+
+
 def document_web(
     goal: str, config: Config, store: Store, access: Access, http: httpx.Client | None = None
 ) -> Web | None:
     """Prefetch only when the executor could use the registered fetch tool."""
-    if not documents.reading_urls(goal):
-        return None
-    fetch = builtin_registry().get("web_fetch")
-    if fetch is None or access.refusal(fetch) is not None:
+    if not documents.reading_urls(goal) or not document_fetch_allowed(access):
         return None
     return web(config, store, http)
 
@@ -1602,12 +1650,22 @@ def coordinator(
     )
 
 
+def network_executor_access(policy: Policy, config: Config, load: Callable[[], Config]) -> Access:
+    return Access(
+        policy,
+        Role.NETWORK_EXECUTOR,
+        read_policy=default_policy,
+        read_switches=_live_switches(config, load),
+    )
+
+
 def network_crew(
     store: Store,
     config: Config,
     load: Callable[[], Config],
     *,
     given: Models | None = None,
+    access: Access | None = None,
     cache: bool = True,
     clock: Callable[[], datetime] | None = None,
 ) -> Crew | None:
@@ -1640,10 +1698,6 @@ def network_crew(
         except router.NoProvider:
             return None
     crew_models = lent_models
-    try:
-        policy = default_policy()
-    except PolicyError as e:
-        raise click.ClickException(t("Cannot use the tool policy: {error}", error=e)) from e
     reviewer = crew_models.for_(calls.Role.REVIEWER)
     executor = llm_executor(
         crew_models.llm,
@@ -1664,9 +1718,7 @@ def network_crew(
             llm_reviewer(reviewer, clock=store.clock, tz=UTC),
             clock=store.clock,
         ),
-        # The person's switches as they are at each tool call, not at the worker's start: a
-        # permission turned off holds from the next call on (a config that fails: none on).
-        Access(policy, Role.NETWORK_EXECUTOR, lambda: switched_on(load().permissions.model_dump())),
+        access if access is not None else network_executor_access(_checked_policy(), config, load),
         strategies=functools.partial(strategy_for, other_model=crew_models.other is not None),
         providers=crew_models.labels,
         planner=crew_models.for_(calls.Role.NETWORK_PLANNER),

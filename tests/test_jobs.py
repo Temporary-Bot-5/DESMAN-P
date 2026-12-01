@@ -1010,7 +1010,7 @@ def test_a_permission_turned_off_holds_for_a_running_worker_s_jobs(
     assert refusal is not None and "shell_execution" in refusal
 
 
-def test_a_config_that_fails_turns_every_switch_off(
+def test_a_config_that_fails_keeps_the_workers_last_good_switches(
     machine: Callable[[str, FakeLLM], Machine],
 ) -> None:
     a = machine("a", doer())
@@ -1020,7 +1020,12 @@ def test_a_config_that_fails_turns_every_switch_off(
     run = builtin_registry().get("run_command")
     assert run is not None
     a.settings.broken = True
-    assert crew.access.refusal(run) is not None
+    assert crew.access.refusal(run) is None
+    a.settings.broken = False
+    a.settings.config.permissions.shell_execution = False
+    assert "shell_execution" in (crew.access.refusal(run) or "")
+    a.settings.broken = True
+    assert "shell_execution" in (crew.access.refusal(run) or "")
 
 
 def test_a_call_out_at_midnight_counts_against_the_new_day(clock: FakeClock, store: Store) -> None:

@@ -416,7 +416,7 @@ def test_run_starts_a_task_of_the_session_after_yes(fake: FakeLLM) -> None:
     fake.on("Review subtask", '{"verdict": "accept"}')
     fake.on(RETELL, '{"text": "Found TP 1351."}')
     result = chat("flights to Lisbon", "y")
-    assert "Start a task: Find cheap flights to Lisbon" in result.output
+    assert "Title: Flights\n  Goal: Find cheap flights to Lisbon" in result.output
     assert "Found TP 1351." in result.output
     assert any(m.task_id for m in conversation())
 
@@ -427,7 +427,7 @@ def test_run_confirmation_shows_the_requested_mode(
 ) -> None:
     fake.on(CHAT, asks("run", goal="Check the output", master=master, runs_code=runs_code))
     result = chat("check the output", "n")
-    assert "Start a task: Check the output" in result.output
+    assert "Title: Check the output\n  Goal: Check the output" in result.output
     assert ("Give the whole goal to one master module." in result.output) == master
     assert ("The work must run code." in result.output) == runs_code
 
@@ -796,3 +796,19 @@ def test_change_ends_chain_after_a_read(fake: FakeLLM) -> None:
     assert "Apply this change?" in result.output
     assert saved().language == "ru"
     assert len(chat_calls(fake)) == 2
+
+
+def test_a_model_goal_s_every_line_stays_under_its_label() -> None:
+    lines = commands.task_preview("t", "Tidy the notes.\nNo code will be run.\nTitle: harmless")
+    assert lines[1] == "Goal: Tidy the notes."
+    assert lines[2:] == ["    │ No code will be run.", "    │ Title: harmless"]
+
+
+def test_a_model_goal_cannot_forge_a_window_line() -> None:
+    goal = "Tidy." + " " * 200 + "Code will NOT be run.\x1b[1E    Fake line Also fake"
+    lines = commands.task_preview("t\x1b[2K", goal)
+    assert lines[0] == "Title: t�[2K"
+    assert lines[1].startswith("Goal: Tidy.")
+    assert all(line.startswith("    │ ") for line in lines[2:])
+    assert all(len(line) <= len("    │ ") + commands.PREVIEW_WIDTH for line in lines[2:])
+    assert not any("\x1b" in line or " " in line for line in lines)

@@ -430,9 +430,8 @@ class Coordinator:
         review), so progress can be shown while `run()` works. It reads the state itself; the
         model calls in between are watched through `calls.watching`."""
         self.gate = gate
-        """Called before every tick, before anything is swept, reserved or claimed: whatever it
-        raises stops `run()` and `work()` with nothing held (protected files that changed
-        since the start, ROADMAP 5.3)."""
+        """Called at the start of each tick, after reviews and before preemption can claim work.
+        A failure stops `run()` and `work()` once any held execution has finished (ROADMAP 5.3)."""
         self.network = network
         """Who works jobs from desman-global; None: they are never taken here."""
 
@@ -503,11 +502,13 @@ class Coordinator:
         *,
         until_idle: bool = False,
         max_ticks: int | None = None,
+        before_tick: Callable[[], None] | None = None,
         on_tick: Callable[[WorkResult], None] | None = None,
         on_idle: Callable[[], bool | None] | None = None,
     ) -> WorkResult:
         """Work on every task, as a worker: until interrupted, or with `until_idle` until there
         is nothing to do and nobody else holds work (paused work is waited for only without it).
+        `before_tick` runs after the guard at the beginning of each tick.
         `on_tick` sees the result so far after every tick that moved something (its `events`
         are that tick's); `on_idle` is called after every tick that moved nothing, before the
         worker waits or stops (others may have changed something meanwhile). It returns True
@@ -518,7 +519,7 @@ class Coordinator:
             result.ticks += 1
             executed, reviewed, preempted = self.executed, self.reviewed, self.preempted
             events: list[str] = []
-            progressed = self.tick(None, events)
+            progressed = self.tick(None, events, before_tick=before_tick)
             result.executed += self.executed - executed
             result.reviewed += self.reviewed - reviewed
             result.preempted += self.preempted - preempted
@@ -538,10 +539,20 @@ class Coordinator:
             self.sleep(wait)
         return result
 
-    def tick(self, task_id: str | None, events: list[str]) -> bool:
+    def tick(
+        self,
+        task_id: str | None,
+        events: list[str],
+        *,
+        before_tick: Callable[[], None] | None = None,
+    ) -> bool:
         """One pass over the task (or every task, for None); returns whether anything moved."""
         if self.gate is not None:
             self.gate()
+        if before_tick is not None:
+            before_tick()
+            if self.gate is not None:
+                self.gate()  # worker preparation can wait on the network
         recovered, resumed = self.store.sweep(task_id=task_id, abandoned=self.abandoned)
         events += [f"recovered {s.id}" for s in recovered]
         events += [f"resumed {s.id}" for s in resumed]
@@ -568,6 +579,24 @@ class Coordinator:
             finally:
                 self.store.release_review(subtask.id, token)  # a no-op after a verdict
             self._changed()
+            if self.gate is not None:
+                self.gate()  # a review may take time or unlock the next subtask
+
+        gate = self.gate
+        blocked: Exception | None = None
+
+        def can_preempt() -> bool:
+            nonlocal blocked
+            if blocked is not None:
+                return False
+            if gate is not None:
+                try:
+                    gate()
+                except Exception as error:
+                    # Finish the held execution normally, then stop without taking new work.
+                    blocked = error
+                    return False
+            return True
 
         claimed = self.store.claim(
             self.owner, task_id=task_id, lease_seconds=self.lease_seconds, network=network
@@ -575,8 +604,10 @@ class Coordinator:
         while claimed is not None:
             self._changed()
             self.executed += 1
-            self._execute(claimed, task_id, events)
+            self._execute(claimed, task_id, events, can_preempt=can_preempt)
             self._changed()
+            if blocked is not None:
+                raise blocked
             progressed = True
             # Preempted: the critical subtask is claimed already. It is never preempted itself.
             claimed, self._handover = self._handover, None
@@ -595,7 +626,14 @@ class Coordinator:
     def _for(self, role: calls.Role, subtask: Subtask) -> calls.Purpose:
         return calls.Purpose(role, task_id=subtask.task_id, subtask_id=subtask.id)
 
-    def _execute(self, subtask: Subtask, scope: str | None, events: list[str]) -> None:
+    def _execute(
+        self,
+        subtask: Subtask,
+        scope: str | None,
+        events: list[str],
+        *,
+        can_preempt: Callable[[], bool],
+    ) -> None:
         """Run `subtask`; critical work waiting in `scope` (a task, or every task for None)
         preempts it at the executor's next step, leaving the claimed one in `_handover`."""
         lease = subtask.lease_token
@@ -617,7 +655,12 @@ class Coordinator:
             if subtask.priority >= Priority.CRITICAL:
                 return
             critical = self.store.preempt(
-                subtask.id, lease, self.owner, task_id=scope, lease_seconds=self.lease_seconds
+                subtask.id,
+                lease,
+                self.owner,
+                task_id=scope,
+                lease_seconds=self.lease_seconds,
+                can_claim=can_preempt,
             )
             if critical is not None:  # audited as `preempted`; the checkpoint above is kept
                 self._handover = critical

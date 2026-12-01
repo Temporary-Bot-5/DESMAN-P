@@ -63,6 +63,9 @@ _TOPICS = (
         "`/master admit PROVIDER/MODEL` needs a current passing check with default limits for a new admission. "
         "`/master revoke PROVIDER/MODEL` excludes even a catalog model. An admitted local "
         "model needs no tuning preference. All masters need enough context and no per-request cap. "
+        "When the interlocutor proposes a task that must run code or use a master, DESMAN checks "
+        "protected files before prompting. The prompt shows the title and full goal. "
+        "Tool access warnings appear after confirmation. "
         "A ready master is required; extend and redo otherwise use the cluster with a warning. "
         "`/stats` compares the person’s master and cluster tasks.",
     ),
@@ -93,8 +96,11 @@ _TOPICS = (
         "together. Text formats include TXT, Markdown, CSV, JSON and source code. PDF and DOCX "
         "are unsupported. The planner sees the paths and character counts. Workers read the "
         "files as task material with read_file. Code reads long files in parts and does the "
-        "same for long linked pages on direct reading requests with web access. It schedules notes for each "
-        "part, then combines them. Saved web sources are omitted from task output files. Code checks quotes against the evidence.",
+        "same for long linked pages on direct reading requests with web access. For tasks proposed by "
+        "the interlocutor, DESMAN prefetches only URLs the person wrote in that chat. "
+        "When confirmation is required, the prompt lists the URLs to fetch before starting. "
+        "DESMAN schedules notes for each part, then combines them. Saved web sources are omitted "
+        "from task output files. Code checks quotes against the evidence.",
     ),
     Topic(
         "retries",
@@ -171,10 +177,10 @@ _TOPICS = (
     Topic(
         "permissions",
         "what agents may do, their tools, the sandbox and the web",
-        "Tools require both role policy and user permission. "
+        "Tools need policy and user permission. "
         "network_access, shell_execution, fs_outside_access and admin_rights default to off. "
-        "Set them via `/permissions` or the wizard. Chat confirms changes.\n"
-        "Executors read, write, edit and list task files without following links. "
+        "Set via `/permissions`, Settings or setup. Confirm grants from Settings or models.\n"
+        "Executors use task files without following symlinks. "
         "run_command needs shell_execution and a "
         "sandbox with a cleared environment, a system-call filter and time, memory and workspace limits. python3 -m pytest works in the sandbox. No network, so nothing can be pip-installed. Linux uses "
         "bubblewrap. Windows and macOS prefer Docker Desktop in Linux-container mode. "
@@ -192,7 +198,7 @@ _TOPICS = (
         "`/global search STATE`. Missing search setup pauses the subtask without spending a "
         "retry. "
         "suggest_model records suggestions for the person. read_node reads the knowledge tree "
-        "and is always allowed. Tool calls and refusals are logged with reasons. "
+        "and is always allowed. Tool calls and refusals are logged. "
         "Planner, reviewer and interlocutor have no tools. admin_rights is for "
         "test machines and warns each run.",
     ),
@@ -221,8 +227,12 @@ _TOPICS = (
         "all, and the chat says so. The person looks at what changed (`/protected "
         "show --diff`) and approves the files as they are (`/protected "
         "approve`), after which tasks run again. Agents cannot change these files or approve "
-        "them; in the chat the approval is confirmed by the person in a window, after seeing "
-        "which files changed.",
+        "them. Settings and model-proposed approvals show a confirmation window listing "
+        "the changes. A typed approval applies immediately. Workers check live permissions and policy before tool use and "
+        "check for protected changes before taking more work. Removing the saved configuration "
+        "turns off all permission switches for active work. A missing or broken tool policy stops new runs; active work keeps the last policy it read, which can only narrow what it started with. "
+        "If a confirmed task fails to start, the interlocutor receives the reason and the operator "
+        "journal records the confirmation, the failed start and a reason code.",
     ),
     Topic(
         "proposals",

@@ -10,6 +10,12 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Code will be run for this task.": "此任务将运行代码。",
+    "One master model does the whole task: {provider}/{model}": "由一个主模型完成整个任务：{provider}/{model}",
+    "Fetch before starting: {url}": "开始前获取：{url}",
+    "Start this task?": "开始此任务吗？",
+    "Nothing started.": "未启动任何任务。",
+    "The person declined. Nothing started.": "用户已拒绝。未启动任何任务。",
     # Registry operator activity (O.4)
     "Appointer": "任命者",
     "Cluster results": "集群结果",
@@ -929,6 +935,7 @@ MESSAGES: dict[str, Forms] = {
     ),
     "Task {id}  {status}": "任务 {id}  {status}",
     "Task {id}  {status}  ({done}/{total} done)": "任务 {id}  {status}  （已完成 {done}/{total}）",
+    "Title: {title}": "标题：{title}",
     "Goal: {goal}": "目标：{goal}",
     "History is incomplete:": "历史不完整：",
     "give either GOAL or --spec, not both": "请指定 GOAL 或 --spec 之一，不能同时指定",
@@ -1227,7 +1234,6 @@ MESSAGES: dict[str, Forms] = {
     "Nothing changed.": "没有任何更改。",
     "Remove key #{number} of {name}: {key}": "删除 {name} 的第 {number} 个密钥：{key}",
     "Show what agents may do, or --grant / --revoke a permission. Only you set them.": "显示代理可以做什么，或授予（--grant）/ 撤销（--revoke）某项权限。只有你能设置它们。",
-    "Start a task: {goal}": "开始任务：{goal}",
     "Executions: {executed}, reviews: {reviewed}.": "执行：{executed}，审查：{reviewed}。",
     "How often a worker with nothing to do looks for work again.": "空闲的 worker 多久重新查找一次工作。",
     "Stop once no task has work left that a worker could do (by default the worker keeps waiting for new work, and for paused work to resume).": "当没有任何任务还有 worker 可做的工作时停止（默认情况下 worker 会继续等待新工作以及暂停结束）。",
@@ -1244,6 +1250,7 @@ MESSAGES: dict[str, Forms] = {
     "permission": "权限",
     "unknown permission {names} (known: {known})": "未知权限 {names}（已知：{known}）",
     "what agents may do": "代理可以做什么",
+    "The task was not started: {error}": "任务未启动：{error}",
     "{command} did not run: {error}": "{command} 未运行：{error}",
     "{command} ran.": "{command} 已运行。",
     "{command}: the person declined.": "{command}：用户拒绝了。",

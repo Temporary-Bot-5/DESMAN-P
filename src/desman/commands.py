@@ -23,12 +23,13 @@ import json
 import os
 import re
 import sys
+import textwrap
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 import click
 import httpx
@@ -147,6 +148,7 @@ class Context:
     """Plan what a continuation adds and add it to the task (ADR 0010), then run it further:
     the chat's, with its models. None where nothing can be planned."""
     on_page: bool = False
+    run_urls: tuple[str, ...] = ()
 
     def config(self) -> Config:
         try:
@@ -1626,12 +1628,13 @@ def _permissions(ctx: Context, args: PermissionArgs) -> Outcome | Proposal:
         else t("No longer allow agents to {what} ({name})", what=labels[name], name=name)
         for name, _, now in changes
     ]
+    grants = [name for name, _, now in changes if now]
     warnings = []
-    if any(name == "admin_rights" and now for name, _, now in changes):
+    if "admin_rights" in grants:
         warnings.append(t("admin_rights: agents may act with elevated privileges."))
 
     def apply() -> Outcome:
-        done = config_cli.set_permissions(ctx.manager, args.grant, args.revoke)
+        done = config_cli.set_permissions(ctx.manager, grants, args.revoke)
         config_cli.print_permission_changes(done)
         return Outcome(
             {
@@ -1783,6 +1786,31 @@ def _apply_or_revert(ctx: Context, proposal: int, action: applying.Action) -> Pr
     return Proposal(proposals_cli.plan_lines(plan), apply, proposals_cli.cautions(ctx.store, plan))
 
 
+# Control and invisible format characters (escapes, bidi overrides, zero-width), never \t or \n.
+_CONTROL: Final = re.compile(
+    r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e"
+    r"\u2060-\u206f\ufeff\ufff9-\ufffb]"
+)
+PREVIEW_WIDTH: Final = 72
+
+
+def task_preview(title: str, goal: str) -> list[str]:
+    """A model's title and goal as labelled data: the whole goal, cut into short lines each
+    indented under its label, with control characters (terminal escapes) made visible, so no
+    part of it can pass for one of the window's own lines."""
+    clean = _CONTROL.sub("\ufffd", goal.replace("\r\n", "\n").replace("\r", "\n"))
+    lines = [
+        part
+        for line in clean.split("\n")
+        for part in (textwrap.wrap(line, PREVIEW_WIDTH, replace_whitespace=False) or [""])
+    ]
+    return [
+        t("Title: {title}", title=_CONTROL.sub("\ufffd", actions.one_line(title, 120))),
+        t("Goal: {goal}", goal=lines[0]),
+        *("    │ " + line for line in lines[1:]),
+    ]
+
+
 def _run(ctx: Context, args: RunArgs) -> Proposal:
     title = args.title or actions.one_line(args.goal, 60)
 
@@ -1790,11 +1818,13 @@ def _run(ctx: Context, args: RunArgs) -> Proposal:
         ctx.start_task(title, args.goal, args.runs_code, args.master)
         return Outcome(None)
 
-    lines = [t("Start a task: {goal}", goal=actions.one_line(args.goal, 300))]
-    if args.master:
-        lines.append(t("Give the whole goal to one master module."))
+    lines: list[str] = []
     if args.runs_code:
         lines.append(t("The work must run code."))
+    if args.master:
+        lines.append(t("Give the whole goal to one master module."))
+    lines.extend(t("Fetch before starting: {url}", url=url) for url in ctx.run_urls)
+    lines.extend(task_preview(title, args.goal))
     return Proposal(lines, apply)
 
 

@@ -262,6 +262,8 @@ def test_settings_use_bodies_and_keep_chat(
         open_config().save(config)
         note = chat.profile.add("private", Author.PERSON)
         changes["forget"] = {"section": "forget", "note": note.id, "text": note.text}
+    if section == "permissions":
+        monkeypatch.setattr(ui, "confirm", lambda *_args, **_kwargs: True)
     with ui.use(app.front):
         ui.session(session, False)
         chat._action(action(changes[section]))
@@ -865,3 +867,76 @@ def test_network_cloud_setting_uses_catalog_and_updates_lendable_providers(
         ).fetchone()[0]
         == 2
     )
+
+
+def test_settings_confirm_shell_grants_and_apply_revocations(
+    settings_app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, store = settings_app
+    manager = open_config()
+    manager.save(make_config())
+    chat = Chat(Sessions(store.conn))
+    windows: list[str] = []
+
+    def decline(question: str, *, default: bool) -> bool:
+        assert not default
+        windows.append(question)
+        return False
+
+    monkeypatch.setattr(ui, "confirm", decline)
+    change = {"section": "permissions", "name": "shell_execution"}
+    with ui.use(app.front):
+        chat._action(action({**change, "on": True}))
+        [window] = windows
+        assert "shell_execution" in window
+        assert not manager.load().permissions.shell_execution
+        assert not snapshot(app)["result"]["ok"]
+
+        with manager.edit() as saved:
+            saved.permissions.shell_execution = True
+        chat._action(action({**change, "on": False}))
+        assert windows == [window]
+        assert not manager.load().permissions.shell_execution
+        assert snapshot(app)["result"]["ok"]
+
+
+@pytest.mark.parametrize("done", [True, False])
+def test_settings_shows_warnings_for_applied_proposal_without_confirmation(
+    settings_app: Any, monkeypatch: pytest.MonkeyPatch, done: bool
+) -> None:
+    from desman import commands
+
+    app, store = settings_app
+    manager = open_config()
+    config = make_config()
+    config.permissions.shell_execution = True
+    manager.save(config)
+    chat = Chat(Sessions(store.conn))
+    from dataclasses import replace
+
+    original = commands.find
+    warning = "A warning from the settings proposal."
+
+    def find(name: str) -> commands.Entry | None:
+        entry = original(name)
+        if entry is None or name != "permissions":
+            return entry
+
+        def with_warning(
+            context: commands.Context, args: commands.Args
+        ) -> commands.Outcome | commands.Proposal:
+            made = entry.handler(context, args)
+            if isinstance(made, commands.Proposal):
+                made.warnings.append(warning)
+                if not done:
+                    return replace(made, apply=lambda: commands.Outcome(None, done=False))
+            return made
+
+        return replace(entry, handler=with_warning)
+
+    monkeypatch.setattr(commands, "find", find)
+    with ui.use(app.front):
+        chat._action(action({"section": "permissions", "name": "shell_execution", "on": False}))
+    result = snapshot(app)["result"]
+    assert result["ok"] is done
+    assert (warning in result["message"]) is done

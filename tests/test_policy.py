@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,7 @@ from pydantic import BaseModel
 
 from desman import runs as runs_module
 from desman.cli import EXIT_DONE, cli
-from desman.config import ConfigManager, Permissions, default_config_path
+from desman.config import Config, ConfigManager, Permissions, default_config_path
 from desman.core import db
 from desman.core.policy import (
     POLICY_PATH,
@@ -229,3 +230,125 @@ def test_a_broken_policy_stops_the_run(tmp_path: Path, monkeypatch: pytest.Monke
     assert result.exit_code == 1
     assert "Cannot use the tool policy: policy.toml: cannot read it (gone)" in result.output
     assert not db.default_db_path().exists()  # stopped before creating a task
+
+
+def test_running_executor_reloads_permissions_and_policy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from desman.core import policy as policy_module
+
+    manager = ConfigManager(default_config_path())
+    config = make_config(permissions=Permissions(network_access=True))
+    manager.save(config)
+    path = tmp_path / "policy.toml"
+    path.write_text('[roles.executor]\ntools = ["web_fetch", "read_file"]\n', encoding="utf-8")
+    monkeypatch.setattr(policy_module, "POLICY_PATH", path)
+    access = runs_module.executor_access(manager.load(), load=manager.load)
+    fetch = builtin_registry().get("web_fetch")
+    assert fetch is not None and access.refusal(fetch) is None
+
+    with manager.edit() as saved:
+        saved.permissions.network_access = False
+    assert "has not turned on" in (access.refusal(fetch) or "")
+    manager.config_path.write_text("{", encoding="utf-8")
+    assert "has not turned on" in (access.refusal(fetch) or "")
+
+    manager.save(config)
+    assert access.refusal(fetch) is None
+    manager.config_path.write_text("{", encoding="utf-8")
+    assert access.refusal(fetch) is None
+    manager.config_path.unlink()
+    assert "has not turned on" in (access.refusal(fetch) or "")
+
+    write(path, '[roles.executor]\ntools = ["web_fetch", "read_file", "write_file"]\n')
+    extra = builtin_registry().get("write_file")
+    assert extra is not None and "does not give" in (access.refusal(extra) or "")
+    assert "has not turned on" in (access.refusal(fetch) or "")
+    manager.save(config)
+    assert access.refusal(fetch) is None
+
+    write(path, '[roles.executor]\ntools = ["read_file"]\n')
+    assert "does not give" in (access.refusal(fetch) or "")
+    write(path, "[roles.executor")
+    assert "does not give" in (access.refusal(fetch) or "")
+    assert access.refusal(READ_FILE) is None
+    path.unlink()
+    assert "does not give" in (access.refusal(fetch) or "")
+    assert access.refusal(READ_FILE) is None
+    write(path, "[roles.executor")
+    assert access.refusal(READ_FILE) is None
+
+
+def test_executor_access_uses_supplied_switches_without_a_loader() -> None:
+    manager = ConfigManager(default_config_path())
+    manager.save(make_config(permissions=Permissions(network_access=True)))
+    access = runs_module.executor_access(make_config())
+    fetch = builtin_registry().get("web_fetch")
+    assert fetch is not None
+    assert "has not turned on" in (access.refusal(fetch) or "")
+
+
+def test_live_access_rereads_unchanged_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from desman.core import policy as policy_module
+
+    manager = ConfigManager(tmp_path / "config.json")
+    config = make_config()
+    manager.save(config)
+    path = write(tmp_path / "policy.toml", '[roles.executor]\ntools = ["web_fetch"]\n')
+    monkeypatch.setattr(policy_module, "POLICY_PATH", path)
+    config_reads = policy_reads = 0
+
+    def load_config() -> Config:
+        nonlocal config_reads
+        config_reads += 1
+        return manager.load()
+
+    def read_policy(path: Path, known_tools: frozenset[str]) -> Policy:
+        nonlocal policy_reads
+        policy_reads += 1
+        return load_policy(path, known_tools)
+
+    monkeypatch.setattr(policy_module, "load_policy", read_policy)
+    access = runs_module.executor_access(config, load=load_config)
+    fetch = builtin_registry().get("web_fetch")
+    assert fetch is not None
+    for _ in range(3):
+        assert "has not turned on" in (access.refusal(fetch) or "")
+    assert (config_reads, policy_reads) == (3, 4)
+    manager.save(make_config(permissions=Permissions(network_access=True)))
+    write(path, '[roles.executor]\ntools = ["web_fetch", "read_file"]\n')
+    for _ in range(3):
+        assert access.refusal(fetch) is None
+    assert (config_reads, policy_reads) == (6, 7)
+
+
+def test_live_access_detects_in_place_edits_with_preserved_mtime(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    manager = ConfigManager(tmp_path / "config.json")
+    config = make_config(permissions=Permissions(network_access=True))
+    manager.save(config)
+    path = write(tmp_path / "policy.toml", '[roles.executor]\ntools = ["read_file", "web_fetch"]\n')
+    monkeypatch.setattr("desman.core.policy.POLICY_PATH", path)
+    access = runs_module.executor_access(config, load=manager.load)
+    fetch = builtin_registry().get("web_fetch")
+    assert fetch is not None and access.refusal(fetch) is None
+
+    before = manager.config_path.stat()
+    saved = manager.config_path.read_bytes()
+    updated = saved.replace(b'"network_access": true', b'"network_access":false')
+    assert updated != saved
+    manager.config_path.write_bytes(updated)
+    os.utime(manager.config_path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    after = manager.config_path.stat()
+    assert (after.st_mtime_ns, after.st_size) == (before.st_mtime_ns, before.st_size)
+    assert "has not turned on" in (access.refusal(fetch) or "")
+
+    before = path.stat()
+    write(path, '[roles.executor]\ntools = [             "web_fetch"]\n')
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    after = path.stat()
+    assert (after.st_mtime_ns, after.st_size) == (before.st_mtime_ns, before.st_size)
+    assert "does not give" in (access.refusal(READ_FILE) or "")

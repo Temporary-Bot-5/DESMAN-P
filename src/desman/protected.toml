@@ -10,7 +10,7 @@
 [package]
 # The tool policy and the code that enforces it.
 "policy.toml" = "7813a26348d64d2e4b1101cf5c8d78933baccfd066e4b7ef963b680523c49474"
-"core/policy.py" = "f05e222d40b3ec68582960f9095fd826a90f0edccd907d8fec8441957f6223da"
+"core/policy.py" = "4c44417650f7925bbdabb7937b8775c7e9b337bc851be0c2047d29475800dd54"
 # The reviewer (and the executor it judges).
 "agents.py" = "ccdabcf9d4dabf90a080f71ec516a52e41a6cb58d107104d11d7536b69a9b370"
 # Security rules: the sandbox for generated code, the workspace guard for files.
@@ -21,7 +21,7 @@
 "core/atomic.py" = "cbfaa6ef20fc9923426f115893ccda1f7eaf8dbe8290a987a5d8d09d438dc48a"
 # Approval rules: who may take which edge (the operator's decisions), and this check.
 "core/states.py" = "78f76f5b9da5ac1e6273a7d6752a64b8a6cd606b757033361f667e0cbffac03d"
-"core/protected.py" = "9b7f56ba6e407822e5b9e2e8419ea612edeba1597f9ab4e2aa7ddac652410c19"
+"core/protected.py" = "0a1043255bd1cb64bf5b7ca5b568b5a13e01ae654e436e2fab145576bb43fdac"
 # How a proposal of the Improvement Analyst is judged: the benchmark and its comparison.
 "bench.py" = "9539ba652ceec2b684567bb873ea17ac36c003f7e51d9f63469e64ebf18d7a4d"
 "evaluation.py" = "890547eb3b492806c88d429ca7cb2e24f0c475a05bad3902a1e3f5d533c9b862"

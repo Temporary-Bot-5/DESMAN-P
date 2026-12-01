@@ -128,8 +128,12 @@ def content(path: Path) -> bytes | None:
     """A file as it is hashed (line endings as LF); None if it is not there."""
     try:
         return path.read_bytes().replace(b"\r\n", b"\n")
-    except (FileNotFoundError, IsADirectoryError):
+    except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
         return None
+    except OSError as e:  # unreadable: the guard reports it, never a raw crash
+        if isinstance(e, PermissionError) and path.is_dir():
+            return None  # Windows says "permission denied" for a folder
+        raise ProtectedError(f"{path}: cannot read it ({e})") from e
 
 
 def sha256(data: bytes | None) -> str | None:

@@ -37,7 +37,7 @@ from __future__ import annotations
 import sqlite3
 import time
 from collections.abc import Callable
-from contextlib import AbstractContextManager, ExitStack
+from contextlib import AbstractContextManager, ExitStack, nullcontext, suppress
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -69,7 +69,7 @@ from desman.config import Config, ConfigError, open_config
 from desman.core import calls, choices, db, nodes, operator
 from desman.core.context import CHARS_PER_TOKEN, estimate_tokens
 from desman.core.nodes import Author as NodeAuthor
-from desman.core.policy import Access
+from desman.core.policy import Access, PolicyError, executor_access, switched_on
 from desman.core.profile import NOTE_CHARS, Author, Note, Profile, ProfileFull
 from desman.core.report import InboxWatch, TaskReport, inbox, task_report
 from desman.core.sandbox import Sandbox
@@ -651,7 +651,7 @@ class Chat:
                         turn.node, config, models, interlocutor, NodeAuthor.INTERLOCUTOR
                     )
                     turn = turn.model_copy(update={"node": None})
-                self._task(turn, config, models, interlocutor)
+                self._task(turn, config, models, interlocutor, by_person=False, asked=False)
             else:
                 if turn.text is not None:
                     self._say(turn.text, settle=False)
@@ -998,14 +998,28 @@ class Chat:
             ui.error(t("DESMAN needs configuring before this command can use models."))
             return False
 
+        task_started = False
+        run_attempted = False
+        start_failure: str | None = None
+        run_urls: list[str] | None = None
+
+        def mark_started() -> None:
+            nonlocal task_started
+            task_started = True
+
         def start_task(title: str, goal: str, runs_code: bool, master: bool) -> None:
+            nonlocal start_failure
             assert models is not None
-            self._task(
+            start_failure = self._task(
                 NewTask(type="task", title=title, goal=goal, runs_code=runs_code, master=master),
                 config,
                 models,
                 interlocutor,
                 attached=attached,
+                by_person=typed,
+                asked=True,
+                urls=run_urls,
+                on_created=mark_started,
             )
 
         def resume_task(task_id: str) -> bool:
@@ -1058,6 +1072,15 @@ class Chat:
         )
         shared = True
         try:
+            if not typed and isinstance(args, commands.RunArgs):
+                runs.guard(self.store)
+                try:
+                    run_urls = self._task_urls(args.goal, by_person=False, preview=config)
+                except PolicyError as e:
+                    raise click.ClickException(
+                        t("Cannot use the tool policy: {error}", error=e)
+                    ) from e
+                context.run_urls = tuple(run_urls)
             made = entry.handler(context, args)
             if isinstance(made, commands.Proposal):
                 needs_confirmation = (
@@ -1069,7 +1092,9 @@ class Chat:
                     or isinstance(args, commands.TaskHideArgs)
                     and args.finished
                 )
-                if needs_confirmation and not self._confirmed(made):
+                if needs_confirmation and not self._confirmed(
+                    made, in_prompt=self.background_tasks and isinstance(args, commands.RunArgs)
+                ):
                     shared = False
                     made = (
                         made.on_decline()
@@ -1080,7 +1105,35 @@ class Chat:
                     if not needs_confirmation:
                         for warning in made.warnings:
                             ui.warn(warning)
-                    made = made.apply()
+                    if isinstance(args, commands.RunArgs):
+                        run_attempted = True
+                        try:
+                            made = made.apply()
+                        except BaseException as e:  # the page's Stop is one too; re-raised
+                            start_failure = type(e).__name__
+                            # A journal that fails now must not hide why the start failed.
+                            with suppress(Exception):
+                                self._journal(
+                                    entry,
+                                    args,
+                                    task_started,
+                                    before,
+                                    typed=typed,
+                                    start_failure=start_failure,
+                                )
+                            raise
+                        self._journal(
+                            entry,
+                            args,
+                            task_started,
+                            before,
+                            typed=typed,
+                            start_failure=start_failure,
+                        )
+                        if not task_started:
+                            return False
+                    else:
+                        made = made.apply()
         except click.ClickException as e:
             ui.error(e.format_message())
             self._result(
@@ -1091,6 +1144,8 @@ class Chat:
             return False
         except (ui.Cancelled, click.Abort):
             ui.out("")
+            if run_attempted:
+                return False
             made = commands.Outcome({"declined": True}, done=False)
         if made.open_page:
             self.open_page = self.exit_requested = True
@@ -1098,7 +1153,7 @@ class Chat:
         if made.done and made.exit_message is not None:
             self.exit_requested = True
             ui.out(Text(made.exit_message))
-        if typed or kind is not commands.Kind.READ:
+        if not run_attempted and (typed or kind is not commands.Kind.READ):
             self._journal(entry, args, made.done, before, typed=typed)
         if not made.done:
             ui.note(t("Nothing changed."))
@@ -1203,8 +1258,10 @@ class Chat:
         )
 
     def _confirmed(self, proposal: commands.Proposal, *, in_prompt: bool = False) -> bool:
-        """The window of a change: what it does, as the command worded it, and the person's
-        answer. Nothing the model said is shown here or counts as an answer."""
+        """Show the code's lines as plain text and wait for the person's answer.
+
+        Model-supplied task titles and goals appear only as labelled data.
+        """
         try:
             if in_prompt:
                 return ui.confirm(
@@ -1236,6 +1293,7 @@ class Chat:
         before: Config | None,
         *,
         typed: bool = False,
+        start_failure: str | None = None,
     ) -> None:
         """The operator's journal: the command, confirmed or declined, and what it changed in
         the config (a key by its fingerprint, a permission by its name). Private fields
@@ -1253,7 +1311,9 @@ class Chat:
             details = {"command": entry.name, "args_given": sorted(given), "temporary": True}
         if typed:
             details["typed"] = True
-        action = "operator_command" if done else "operator_declined"
+        if not done and start_failure is not None:
+            details.update(started=False, reason=start_failure)
+        action = "operator_command" if done or start_failure is not None else "operator_declined"
         operator.record(conn, action, details, session_id=self.session_id)
         for change, about in commands.config_changes(before, self._saved_config()):
             operator.record(
@@ -1373,6 +1433,23 @@ class Chat:
 
     # ── Tasks ────────────────────────────────────────────────────────────────
 
+    def _task_urls(self, goal: str, *, by_person: bool, preview: Config | None = None) -> list[str]:
+        urls = documents.reading_urls(goal)
+        if urls and not by_person:
+            messages = self.sessions.messages(self.session_id) if self.session_id else []
+            written = {
+                url
+                for message in messages
+                if message.role is Role.USER and message.kind is Kind.MESSAGE
+                for url in documents.urls(message.text, limit=None)
+            }
+            urls = [url for url in urls if url in written]
+        if urls and preview is not None:
+            access = executor_access(switched_on(preview.permissions.model_dump()))
+            if not runs.document_fetch_allowed(access):
+                return []
+        return urls
+
     def _task(
         self,
         turn: NewTask,
@@ -1380,121 +1457,213 @@ class Chat:
         models: runs.Models,
         interlocutor: Interlocutor | None,
         *,
+        by_person: bool,
+        asked: bool,
         attached: list[task_files.Given] | None = None,
-    ) -> None:
+        urls: list[str] | None = None,
+        on_created: Callable[[], None] | None = None,
+    ) -> str | None:
+        """Start the task, returning a reason code if it could not start."""
+        consent: tuple[commands.Entry, commands.RunArgs, Config | None] | None = None
+
+        failure: str | None = None
+        unwinding = False
+
+        def failed_start(reason: str, code: str, *, complete: bool = False) -> str:
+            nonlocal failure
+            failure = code
+            ui.error(reason)
+            if asked:
+                said = t("{command} did not run: {error}", command="/run", error=reason)
+            elif complete:
+                said = reason
+            else:
+                said = t("The task was not started: {error}", error=reason)
+            self._result(said, None, config)
+            return code
+
         master = models.master_status() if turn.master or self.master_mode else None
         if master is not None and master.models is None and models.choice is not None:
-            ui.error(master.problem or t("No model ready for a master module."))
-            return
-        sandbox = Sandbox()
-        access = self._access(config, sandbox)
-        if access is None:
-            return
-        root = workspace_root_for(self.store.conn)
-        pending = self.pending_files.get(self.session_id or "")
-        taken = pending.snapshot() if pending is not None else []
-        inputs = [*taken, *(attached or [])]
-        given = [task_files.handover(root, source, ref) for source, ref in self._sources(turn)]
-        for handover in given:
-            if handover.left:
-                ui.warn(
-                    t(
-                        "Some files of task {source} are too many or too large to copy, so the "
-                        "new task does not get them: {files}",
-                        source=handover.ref,
-                        files=", ".join(f.path for f in handover.left),
-                    )
-                )
-        reader = runs.document_web(turn.goal, config, self.store, access, self._http)
-        fetched = (
-            documents.prefetch(turn.goal, reader, allowed=True)
-            if reader is not None
-            else documents.Prefetched([], [])
-        )
-        all_inputs = inputs + fetched.given
-        docs = documents.attached(all_inputs)
-        goal = turn.goal + documents.files_note(all_inputs, docs)
-        paths = [path for handover in given for path in handover.paths()]
-        if paths:  # what the workers see is the goal: the files are named in it, by code
-            goal += (
-                "\n\nFiles of earlier work are in this task's workspace (read them with the "
-                "file tools): " + ", ".join(paths) + "."
+            return failed_start(
+                master.problem or t("No model ready for a master module."), "master_unavailable"
             )
-        if master is not None:
-            planned = Planned(master_plan(goal), "master")
-            if master.choice is not None:
-                actions.show_master(master.choice.provider.name, master.choice.model)
-        else:
-            ui.note(t("Planning…"))
-            with (
-                provider_wait.waiting(
-                    sleep=self.sleep, clock=self.store.clock, announce=ui.provider_wait
-                ) as wait_state,
-                self._for(calls.Role.PLANNER),
-            ):  # the task does not exist yet: the session asked
-                planned = plan(
-                    models.for_(calls.Role.PLANNER),
-                    goal,
-                    limit=runs.tuned(config.tuning, "max_subtasks"),
-                    # A temporary chat's work is given no personal node, as it is told no note.
-                    tree=runs.task_tree(self.store.conn, config.personalize and not self.temporary),
-                    clock=self.store.clock,
+        needs_consent = not by_person and not asked and (turn.runs_code or turn.master)
+        if needs_consent:
+            try:
+                runs.guard(self.store)
+                urls = self._task_urls(turn.goal, by_person=False, preview=config)
+            except click.ClickException as e:
+                return failed_start(e.format_message(), type(e).__name__)
+            except PolicyError as e:
+                return failed_start(
+                    t("Cannot use the tool policy: {error}", error=e), type(e).__name__
                 )
-            if planned.error is not None:
-                ui.provider_limit(wait_state.limited_until)
-                ui.warn(
-                    t(
-                        "The model did not make a plan, so the goal is the only subtask: {error}",
-                        error=planned.error,
+            lines: list[str] = []
+            if turn.runs_code:
+                lines.append(t("Code will be run for this task."))
+            if master is not None:
+                if master.choice is None:
+                    lines.append(t("Give the whole goal to one master module."))
+                else:
+                    lines.append(
+                        t(
+                            "One master model does the whole task: {provider}/{model}",
+                            provider=master.choice.provider.id,
+                            model=master.choice.model,
+                        )
                     )
-                )
-        spec = must_run(planned.spec) if turn.runs_code else planned.spec
-        spec = documents.in_parts(runs.tuned_spec(spec, config.tuning), docs)
-        copied: dict[str, list[str]] = {}
-        placed: list[str] = []
-
-        def copy(_conn: sqlite3.Connection, new_task: str) -> None:
-            # Inside the transaction that creates the task: no worker can claim its work
-            # before the files its goal names are there, and a failed copy leaves no task.
-            for handover in given:
-                copied[handover.ref] = task_files.hand_over(root, new_task, handover)
-            if all_inputs:
-                placed.extend(task_files.place(root, new_task, inputs, prefetched=fetched.given))
-            if self.sessions.reply_to is not None:
-                self.sessions.settle_turn(self.sessions.reply_to, task_id=new_task)
-
+            lines.extend(t("Fetch before starting: {url}", url=url) for url in urls)
+            lines.extend(commands.task_preview(turn.title, turn.goal))
+            before = self._saved_config()
+            proposal = commands.Proposal(
+                lines, lambda: commands.Outcome(None), question=t("Start this task?")
+            )
+            try:
+                confirmed = self._confirmed(proposal, in_prompt=self.background_tasks)
+            except (ui.Cancelled, click.Abort):
+                confirmed = False
+            entry = commands.find("run")
+            assert entry is not None
+            args = commands.RunArgs(
+                title=turn.title, goal=turn.goal, runs_code=turn.runs_code, master=turn.master
+            )
+            if not confirmed:
+                self._journal(entry, args, False, before)
+                ui.note(t("Nothing started."))
+                self._result(t("The person declined. Nothing started."), None, config)
+                return None
+            consent = entry, args, before
+        if urls is None:
+            urls = self._task_urls(turn.goal, by_person=by_person)
+        task_id: str | None = None
         try:
-            task_id = self.store.create_task(
-                spec,
-                details={
-                    **planned.details(),
-                    "title": turn.title,
-                    **documents.audit_details(docs, fetched),
-                },
-                session_id=self.session_id,
-                also=copy,
+            sandbox = Sandbox()
+            try:
+                access = self._access(config, sandbox)
+            except click.ClickException as e:
+                return failed_start(e.format_message(), type(e).__name__)
+            root = workspace_root_for(self.store.conn)
+            pending = self.pending_files.get(self.session_id or "")
+            taken = pending.snapshot() if pending is not None else []
+            inputs = [*taken, *(attached or [])]
+            given = [task_files.handover(root, source, ref) for source, ref in self._sources(turn)]
+            for handover in given:
+                if handover.left:
+                    ui.warn(
+                        t(
+                            "Some files of task {source} are too many or too large to copy, so the "
+                            "new task does not get them: {files}",
+                            source=handover.ref,
+                            files=", ".join(f.path for f in handover.left),
+                        )
+                    )
+            reader = (
+                runs.document_web(turn.goal, config, self.store, access, self._http)
+                if urls
+                else None
             )
-        except (OSError, PathEscapeError, sqlite3.Error, task_files.GivenFileError) as e:
-            if all_inputs:
-                ui.error(
-                    t(
+            fetched = (
+                documents.prefetch(turn.goal, reader, allowed=True, only=urls)
+                if reader is not None
+                else documents.Prefetched([], [])
+            )
+            all_inputs = inputs + fetched.given
+            docs = documents.attached(all_inputs)
+            goal = turn.goal + documents.files_note(all_inputs, docs)
+            paths = [path for handover in given for path in handover.paths()]
+            if paths:  # what the workers see is the goal: the files are named in it, by code
+                goal += (
+                    "\n\nFiles of earlier work are in this task's workspace (read them with the "
+                    "file tools): " + ", ".join(paths) + "."
+                )
+            if master is not None:
+                planned = Planned(master_plan(goal), "master")
+                if master.choice is not None:
+                    actions.show_master(master.choice.provider.name, master.choice.model)
+            else:
+                ui.note(t("Planning…"))
+                with (
+                    provider_wait.waiting(
+                        sleep=self.sleep, clock=self.store.clock, announce=ui.provider_wait
+                    ) as wait_state,
+                    self._for(calls.Role.PLANNER),
+                ):  # the task does not exist yet: the session asked
+                    planned = plan(
+                        models.for_(calls.Role.PLANNER),
+                        goal,
+                        limit=runs.tuned(config.tuning, "max_subtasks"),
+                        # A temporary chat's work is given no personal node, as it is told no note.
+                        tree=runs.task_tree(
+                            self.store.conn, config.personalize and not self.temporary
+                        ),
+                        clock=self.store.clock,
+                    )
+                if planned.error is not None:
+                    ui.provider_limit(wait_state.limited_until)
+                    ui.warn(
+                        t(
+                            "The model did not make a plan, so the goal is the only subtask: {error}",
+                            error=planned.error,
+                        )
+                    )
+            spec = must_run(planned.spec) if turn.runs_code else planned.spec
+            spec = documents.in_parts(runs.tuned_spec(spec, config.tuning), docs)
+            copied: dict[str, list[str]] = {}
+            placed: list[str] = []
+
+            def copy(_conn: sqlite3.Connection, new_task: str) -> None:
+                # Inside the transaction that creates the task: no worker can claim its work
+                # before the files its goal names are there, and a failed copy leaves no task.
+                for handover in given:
+                    copied[handover.ref] = task_files.hand_over(root, new_task, handover)
+                if all_inputs:
+                    placed.extend(
+                        task_files.place(root, new_task, inputs, prefetched=fetched.given)
+                    )
+                if self.sessions.reply_to is not None:
+                    self.sessions.settle_turn(self.sessions.reply_to, task_id=new_task)
+
+            try:
+                task_id = self.store.create_task(
+                    spec,
+                    details={
+                        **planned.details(),
+                        "title": turn.title,
+                        **documents.audit_details(docs, fetched),
+                    },
+                    session_id=self.session_id,
+                    also=copy,
+                )
+            except (OSError, PathEscapeError, sqlite3.Error, task_files.GivenFileError) as e:
+                if all_inputs:
+                    reason = t(
                         "The attached files could not be saved. The task was not started: {error}",
                         error=e,
                     )
-                )
-                if taken:
-                    ui.note(t("Your files are still pending."))
-            else:
-                if isinstance(e, sqlite3.Error):
-                    raise
-                ui.error(
-                    t(
+                else:
+                    if isinstance(e, sqlite3.Error):
+                        raise
+                    reason = t(
                         "The files of an earlier task could not be copied, so the task was not "
                         "started: {error}",
                         error=e,
                     )
-                )
-            return
+                code = failed_start(reason, type(e).__name__, complete=True)
+                if taken:
+                    ui.note(t("Your files are still pending."))
+                return code
+            if on_created is not None:
+                on_created()
+        except BaseException as e:  # the page's Stop is one too; re-raised
+            failure = type(e).__name__
+            unwinding = True
+            raise
+        finally:
+            if consent is not None:
+                entry, args, before = consent
+                # While an exception unwinds, a journal that fails must not hide it.
+                with suppress(Exception) if unwinding else nullcontext():
+                    self._journal(entry, args, task_id is not None, before, start_failure=failure)
         if pending is not None:
             pending.consume(taken)
         ref = self.store.short_id(task_id)
@@ -1534,11 +1703,11 @@ class Chat:
                     ),
                     task_id,
                 )
-        if self.background_tasks:
-            return
-        self._work(
-            task_id, ref, config, models, access, interlocutor, sandbox, document_reader=reader
-        )
+        if not self.background_tasks:
+            self._work(
+                task_id, ref, config, models, access, interlocutor, sandbox, document_reader=reader
+            )
+        return None
 
     def _sources(self, turn: NewTask) -> list[tuple[str, str]]:
         """The tasks of `turn.files_from` (id and short ref) that are this session's own; the
@@ -1565,8 +1734,10 @@ class Chat:
         self, task_id: str, config: Config, models: runs.Models, interlocutor: Interlocutor | None
     ) -> bool:
         sandbox = Sandbox()
-        access = self._access(config, sandbox)
-        if access is None:
+        try:
+            access = self._access(config, sandbox)
+        except click.ClickException as e:
+            ui.error(e.format_message())
             return False
         ref = self.store.short_id(task_id)
         self._event(t("Task {ref} continues.", ref=ref), task_id)
@@ -1575,13 +1746,10 @@ class Chat:
         self._work(task_id, ref, config, models, access, interlocutor, sandbox)
         return True
 
-    def _access(self, config: Config, sandbox: Sandbox) -> Access | None:
-        try:
-            runs.guard(self.store)
-            return runs.executor_access(config, sandbox=sandbox)
-        except click.ClickException as e:
-            ui.error(e.message)
-            return None
+    def _access(self, config: Config, sandbox: Sandbox) -> Access:
+        runs.guard(self.store)
+        manager = open_config()
+        return runs.executor_access(config, sandbox=sandbox, load=manager.load)
 
     def _work(
         self,
@@ -2365,14 +2533,22 @@ class Chat:
                                 "models remove",
                                 "global join",
                                 "config reset",
+                                "protected approve",
                                 "uninstall",
                             )
+                            or isinstance(args, commands.PermissionArgs)
+                            and bool(args.grant)
                         )
+                        proposal = made
                         made = (
-                            made.apply()
-                            if not confirm or self._confirmed(made, in_prompt=True)
+                            proposal.apply()
+                            if not confirm or self._confirmed(proposal, in_prompt=True)
                             else commands.Outcome(None, done=False)
                         )
+                        if made.done and not confirm:
+                            notices.warnings.extend(
+                                notices.redact(warning) for warning in proposal.warnings
+                            )
                 if made.done and made.exit_message is not None:
                     self.exit_requested = True
                     message = made.exit_message
