@@ -663,6 +663,7 @@ def _cluster_reason(reason: str | None) -> str:
         "job_given_up": t("a job gave up"),
         "operators_lost": t("its operators were lost"),
         "too_few_owners": t("fewer than two other owners are free"),
+        "unnamed_owners": t("some online nodes have no owner (desman-registry owner)"),
     }.get(reason or "", reason or "—")
 
 

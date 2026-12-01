@@ -59,7 +59,13 @@ Status = protocol.ClusterStatus
 Decision = protocol.OperatorDecision
 _Refuse = Callable[[Reason, str], Refused]
 Waiting = Literal[
-    "no_appointer", "appointer_not_assigned", "trust_list", "no_leader", "too_few_owners", "free"
+    "no_appointer",
+    "appointer_not_assigned",
+    "trust_list",
+    "unnamed_owners",
+    "no_leader",
+    "too_few_owners",
+    "free",
 ]
 
 
@@ -270,6 +276,15 @@ def free_nodes(conn: sqlite3.Connection, now: datetime, online: timedelta) -> li
     return sorted(found, key=lambda n: (-counts.get(n.fingerprint, 0), n.registered_at))
 
 
+def _unnamed(conn: sqlite3.Connection, now: datetime, online: timedelta) -> bool:
+    """An online node lending a module that has no seat only because nobody named its owner."""
+    busy = _busy(conn)
+    return any(
+        n.owner is None and _available(n, now, online) and n.fingerprint not in busy
+        for n in store.nodes(conn)
+    )
+
+
 def _may_lead(believed: sign.Trust, found: store.Node, excluded: set[str]) -> bool:
     # The root and operators lead no cluster (a node would refuse the appointment).
     return (
@@ -319,6 +334,9 @@ def why_waiting(
         return "trust_list", len(pool)
     excluded = work.cluster_operators(conn, task.id)
     leader = next((node for node in pool if _may_lead(believed, node, excluded)), None)
+    ready = leader is not None and len(pool) >= NEEDED and bool(_members(leader, pool, NEEDED))
+    if not ready and _unnamed(conn, now, online):
+        return "unnamed_owners", len(pool)  # naming their owners is what is missing
     if leader is None:
         return "no_leader", len(pool)
     if len(pool) >= NEEDED and not _members(leader, pool, sign.MAX_MEMBERS):
@@ -460,7 +478,13 @@ def _untried_members(conn: sqlite3.Connection, found: ClusterTaskRow, job: work.
         r["node"]
         for r in conn.execute("SELECT node FROM leases WHERE job = ?", (job.id,)).fetchall()
     }
-    return set(current.members) - tried
+    able = {
+        fingerprint
+        for fingerprint in current.members
+        if (member := store.node(conn, fingerprint)) is not None
+        and work.may_execute(conn, current.operator, member)
+    }
+    return able - tried
 
 
 def _untried_reviewers(conn: sqlite3.Connection, job: work.JobRow) -> set[str]:
@@ -737,11 +761,18 @@ def _renew(
         if member is not None and _available(member, now, online):
             stay.append(member)
     pool = free_nodes(conn, now, online)
-    members = _members(leader, stay + pool, max(len(current.members), NEEDED - 1))
-    if not members:
-        # Too few owners for now: keep the members still here rather than lose a healthy
-        # operator (a recheck may still go to any node of another owner).
-        members = [m.fingerprint for m in stay if m.owner is not None and m.owner != leader.owner]
+    # Every member still here keeps its seat (it may hold a lease); free nodes refill the seats
+    # of those gone, and a node of a second owner is added when the members share one.
+    kept = [m for m in stay if m.owner is not None and m.owner != leader.owner]
+    others = [n for n in pool if n.owner is not None and n.owner != leader.owner]
+    # owners not seated yet first (stable: the ranking holds within each group)
+    others.sort(key=lambda n: n.owner in {m.owner for m in kept})
+    chosen = kept + others[: max(len(current.members), NEEDED - 1) - len(kept)]
+    if chosen and len({m.owner for m in chosen}) < NEEDED - 1 and len(chosen) < sign.MAX_MEMBERS:
+        second = next((n for n in others if n.owner != chosen[0].owner), None)
+        if second is not None:
+            chosen.append(second)
+    members = [m.fingerprint for m in chosen]
     if not members:
         return  # nobody may serve under it: the operator is replaced when its term ends
     try:

@@ -417,14 +417,18 @@ def _cluster_lends_to(
     ):
         return False
     if found.status == "execute":
-        leader = store.node(conn, appointment["operator"])
-        return (
-            caller.owner is not None
-            and (leader is None or caller.owner != leader.owner)
-            and caller.fingerprint in json.loads(appointment["members_json"])
+        return caller.fingerprint in json.loads(appointment["members_json"]) and may_execute(
+            conn, appointment["operator"], caller
         )
     excluded = cluster_recheck_exclusions(conn, found)
     return not excluded(caller)
+
+
+def may_execute(conn: sqlite3.Connection, operator: str, member: store.Node) -> bool:
+    """A member executes a cluster job only with a named owner other than its operator's
+    (ADR 0021): one owner is one party."""
+    leader = store.node(conn, operator)
+    return member.owner is not None and (leader is None or member.owner != leader.owner)
 
 
 def cluster_recheck_exclusions(

@@ -999,13 +999,23 @@ def test_cluster_seats_require_three_named_owners(
     clock: FakeClock,
 ) -> None:
     task = add_task(db_path, operator, clock)
-    member(registry, clock, lead=True, owner=None)
+    unnamed = member(registry, clock, lead=True, owner=None)
     leader = member(registry, clock, lead=True, owner="Leader")
     same_owner = member(registry, clock, owner="Leader")
     first = member(registry, clock, owner="First")
     duplicate = member(registry, clock, owner="First")
     assert row(db_path, task).status == "waiting"
     with store.connection(db_path) as conn:
+        # naming the unnamed node's owner could seat it: that is what is missing
+        assert clusters.why_waiting(
+            conn, appointer, registry.root, clock(), registry.online, row(db_path, task)
+        ) == ("unnamed_owners", 4)
+    registry_cli_free = unnamed  # it stays unnamed: without it, owners are what is missing
+    with store.connection(db_path) as conn:
+        conn.execute(
+            "UPDATE nodes SET takes_jobs = 0 WHERE fingerprint = ?",
+            (registry_cli_free.fingerprint,),
+        )
         assert clusters.why_waiting(
             conn, appointer, registry.root, clock(), registry.online, row(db_path, task)
         ) == ("too_few_owners", 4)
@@ -1168,3 +1178,45 @@ def test_renewal_without_a_second_owner_keeps_the_members_still_here(
         current = clusters.newest(conn, row(db_path, task).cluster)
     assert current is not None and current.expires_at > before.expires_at
     assert current.operator == lead.fingerprint and current.members == [stay.fingerprint]
+
+
+def test_waiting_says_when_naming_owners_is_what_is_missing(
+    registry: Registry,
+    db_path: Path,
+    operator: sign.NodeKey,
+    appointer: sign.NodeKey,
+    clock: FakeClock,
+) -> None:
+    task = add_task(db_path, operator, clock)
+    member(registry, clock, lead=True)
+    member(registry, clock)
+    member(registry, clock, owner=None)  # online and lending, but nobody named its owner
+    assert row(db_path, task).status == "waiting"
+    with store.connection(db_path) as conn:
+        why = clusters.why_waiting(
+            conn, appointer, registry.root, clock(), registry.online, row(db_path, task)
+        )
+    assert why == ("unnamed_owners", 2)
+
+
+def test_a_member_of_the_leaders_owner_is_not_counted_as_able_to_execute(
+    registry: Registry,
+    db_path: Path,
+    operator: sign.NodeKey,
+    appointer: sign.NodeKey,
+    clock: FakeClock,
+) -> None:
+    task, lead, a, b = formed(registry, db_path, operator, clock)
+    with store.connection(db_path) as conn:
+        named = store.node(conn, lead.fingerprint)
+        assert named is not None and named.owner is not None
+        work.set_owner(conn, a.fingerprint, named.owner)
+        found = row(db_path, task)
+        current = clusters.newest(conn, found.cluster)
+        assert current is not None
+        leader = store.node(conn, lead.fingerprint)
+        renamed = store.node(conn, a.fingerprint)
+        other = store.node(conn, b.fingerprint)
+        assert leader is not None and renamed is not None and other is not None
+        assert not work.may_execute(conn, current.operator, renamed)
+        assert work.may_execute(conn, current.operator, other)

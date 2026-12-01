@@ -1654,6 +1654,7 @@ class _ClusterView:
                 "trust_list": t("no fresh trust list (trust sign)"),
                 "no_leader": t("no free node may lead"),
                 "too_few_owners": t("fewer than two other owners are free"),
+                "unnamed_owners": t("some online nodes have no owner (desman-registry owner)"),
                 "free": t(
                     "{free} of {needed} free nodes", free=str(free), needed=str(clusters.NEEDED)
                 ),

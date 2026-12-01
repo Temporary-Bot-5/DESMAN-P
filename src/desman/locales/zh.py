@@ -10,6 +10,7 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "some online nodes have no owner (desman-registry owner)": "部分在线节点没有所有者（desman-registry owner）",
     "Allow code to run in the cluster.": "允许在集群中运行代码。",
     "fewer than two other owners are free": "空闲的其他所有者不足两名",
     "Open the address printed in the terminal that started DESMAN again.": "请重新打开启动 DESMAN 的终端中显示的地址。",
