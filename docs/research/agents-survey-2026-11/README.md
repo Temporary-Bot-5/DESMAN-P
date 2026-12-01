@@ -2,7 +2,7 @@
 
 Исследование по открытым источникам, проведено 27 ноября 2026 года (Claude Code вместе с Codex,
 поиск в интернете). Этот файл содержит сводку и рекомендации. Подробности и ссылки на все
-источники лежат в четырёх частях на английском:
+источники лежат в четырёх частях на английском (пятая, список задач, — по-русски):
 
 | Часть | О чём | Объём |
 |---|---|---|
@@ -10,6 +10,7 @@
 | [2-top-agents.md](2-top-agents.md) | Как устроены лучшие агенты: Claude Code, Codex, Devin, Cursor, Gemini CLI, OpenHands, SWE-agent, Aider, Cline, Roo, Goose, Jules, Manus, ChatGPT agent, deep research; лидеры SWE-bench, Terminal-Bench и GAIA | ~4,3 тыс. |
 | [3-multiagent-durable.md](3-multiagent-durable.md) | Мультиагентные и децентрализованные системы: AgentNet, MetaGPT, CAMEL, AutoGen/AG2/MAF, CrewAI, LangGraph, OpenAI Agents SDK, ADK, A2A, MCP, ANP; Petals, Bittensor, Prime Intellect, Psyche, AI Horde, сети обмена квотами; Temporal, DBOS, Restate, Inngest; память (Letta, mem0, Zep); почему мультиагентные системы ломаются | ~4,5 тыс. |
 | [4-demand.md](4-demand.md) | Спрос: опросы (Menlo, G2, LangChain, Stack Overflow, Anthropic Economic Index), феномен OpenClaw и Hermes Agent | ~1,1 тыс. |
+| [5-use-cases.md](5-use-cases.md) | Для чего люди используют агентов, от частого к редкому, и что из этого умеет DESMAN (по-русски) | ~0,6 тыс. |
 
 Оговорки. Многие цифры получены из отчётов самих вендоров и инвесторов. Результаты бенчмарков
 агенты часто сообщают о себе сами. Закрытые продукты (Devin, Cursor, Manus, ChatGPT agent) описаны
