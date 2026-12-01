@@ -368,7 +368,10 @@ def _task_lines(body: p.Job | p.ClusterTask) -> list[str]:
             _field(t("runs code"), t("yes") if body.runs_code else t("no")),
         ]
     else:
-        lines = [_field(t("Goal"), body.goal)]
+        lines = [
+            _field(t("Goal"), body.goal),
+            _field(t("runs code"), t("yes") if body.code else t("no")),
+        ]
     return [
         *lines,
         _field(t("Acceptance criteria"), body.acceptance_criteria),
@@ -421,8 +424,12 @@ def cluster_add(
     acceptance: str,
     inputs: Iterable[str],
     days: int,
+    *,
+    code: bool = False,
 ) -> Change:
-    body = p.ClusterTask(goal=goal, acceptance_criteria=acceptance, inputs=_inputs(inputs))
+    body = p.ClusterTask(
+        goal=goal, acceptance_criteria=acceptance, inputs=_inputs(inputs), code=code
+    )
     until = _until(client, TASKS)
     record = operator_records.cluster_task(
         client.key, body, now=client.clock(), days=days, until=until
@@ -655,6 +662,7 @@ def _cluster_reason(reason: str | None) -> str:
         "result": t("its result came"),
         "job_given_up": t("a job gave up"),
         "operators_lost": t("its operators were lost"),
+        "too_few_owners": t("fewer than two other owners are free"),
     }.get(reason or "", reason or "—")
 
 
@@ -1112,9 +1120,12 @@ def job_settle_command(id: str, decision: p.OperatorDecision) -> None:
 @click.option(
     "--days", default=7, show_default=True, type=click.IntRange(1, operator_records.CLUSTER_DAYS)
 )
-def cluster_add_command(goal: str, acceptance: str, inputs: tuple[str, ...], days: int) -> None:
+@click.option("--code", is_flag=True, help="Allow code to run in the cluster.")
+def cluster_add_command(
+    goal: str, acceptance: str, inputs: tuple[str, ...], days: int, code: bool
+) -> None:
     """Sign a goal with the operator's key; a cluster is formed when enough nodes are free."""
-    _change_cli(lambda c: cluster_add(c, goal, acceptance, inputs, days))
+    _change_cli(lambda c: cluster_add(c, goal, acceptance, inputs, days, code=code))
 
 
 @cluster_group.command("settle")

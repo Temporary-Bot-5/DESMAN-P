@@ -51,8 +51,14 @@ SPLIT = json.dumps(
 
 @pytest.fixture
 def task(
-    registry_db: Path, root: sign.NodeKey, operator: sign.NodeKey, clock: FakeClock, root_pub: Path
+    registry_db: Path,
+    root: sign.NodeKey,
+    operator: sign.NodeKey,
+    clock: FakeClock,
+    root_pub: Path,
+    world: World,
 ) -> str:
+    world.name_cluster_owners = True
     path = registry_db.parent / store.APPOINTER_KEY
     sign.create_node_key(path)
     appointer = sign.load_node_key(path)

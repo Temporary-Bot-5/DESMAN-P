@@ -464,6 +464,56 @@ class Result(BaseModel):
         return self
 
 
+MARKER: Final = "\n[truncated]"
+
+
+def inputs(values: dict[str, str]) -> dict[str, str]:
+    """Fit escaped JSON bytes, with a visible cut marker and at most sixteen inputs."""
+    out: dict[str, str] = {}
+    remaining = MAX_INPUT_BYTES
+    items = list(values.items())
+    if len(items) > 16:
+        name, value = items[15]
+        items = items[:15] + [
+            (
+                name,
+                "[additional inputs folded into this entry]\n"
+                + value
+                + "\n"
+                + json.dumps(dict(items[16:]), ensure_ascii=False),
+            )
+        ]
+    for i, (name, value) in enumerate(items):
+        budget = remaining // (len(items) - i)
+        if len(json.dumps(value, ensure_ascii=True)) > budget:
+            lo, hi = 0, len(value)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if len(json.dumps(value[:mid] + MARKER, ensure_ascii=True)) <= budget:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            value = value[:lo] + MARKER
+        out[name] = value
+        remaining -= len(json.dumps(value, ensure_ascii=True))
+    return out
+
+
+def cluster_inputs(
+    task_inputs: dict[str, str], depends_on: list[int], results: dict[int, Result]
+) -> dict[str, str]:
+    """Build the signed job inputs from the task and its accepted dependencies."""
+    values: dict[str, str] = {}
+    for dep in depends_on:
+        result = results[dep]
+        values[f"node-{dep}"] = result.output + "".join(
+            f"\n{f.path}: {f.text}" for f in result.files
+        )
+    for name, value in task_inputs.items():
+        values.setdefault(name, value)
+    return inputs(values)
+
+
 class Verdict(BaseModel):
     """The body of a `verdict` record: a node's review of another node's result."""
 
@@ -515,6 +565,7 @@ class ClusterTask(BaseModel):
 
     goal: str = Field(min_length=1, max_length=4000)
     acceptance_criteria: str = Field(min_length=1, max_length=2000)
+    code: bool = False
     inputs: dict[InputName, str] = Field(default_factory=dict, max_length=16)
 
     @model_validator(mode="after")

@@ -109,9 +109,10 @@ for (const [kind, label] of [["job", "op_description"], ["cluster", "op_goal"]])
   for (const input of form.children.filter(node => node.label in values)) {
     input.value = values[input.label];
   }
+  const runs = form.children.find(node => node.label === (kind === "job" ? "op_runs_code" : "op_allow_code"));
+  assert.equal(Boolean(runs.checked), false);
+  runs.checked = true;
   if (kind === "job") {
-    const runs = form.children.find(node => node.label === "op_runs_code");
-    runs.checked = true;
     children(form).find(node => node.tag === "select").value = "code";
   }
   press(form, kind === "job" ? "op_job_offer" : "op_cluster_offer");
@@ -119,7 +120,7 @@ for (const [kind, label] of [["job", "op_description"], ["cluster", "op_goal"]])
     section: "operator", operation: `${kind} add`, args: {
       [kind === "job" ? "description" : "goal"]: "Work", acceptance: "Done",
       inputs: ["NAME=TEXT", "TAG= value "], days: 4,
-      ...(kind === "job" ? {kind: "code", runs_code: true} : {}),
+      ...(kind === "job" ? {kind: "code", runs_code: true} : {code: true}),
     },
   });
 }

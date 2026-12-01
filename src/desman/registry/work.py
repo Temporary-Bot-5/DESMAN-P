@@ -24,7 +24,7 @@ G.7b shares the lease limit and expiry sweep with independent proposal checks.
 kept by `registry/clusters.py` with its cluster task in `jobs.cluster`, lent by the same
 machinery with two differences. `execute` goes only to a member of the cluster's newest
 appointment. `recheck` goes to any node that is neither the node that executed it nor one that
-operated the cluster (the one rule of ADR 0006, decision 3: another device, no owner rule).
+operated the cluster, with independence also checked by named owner (ADR 0021).
 A cluster job that gives up waits for the *cluster's* operator (`operator`), not the global one;
 `registry/clusters.py` decides when it goes further.
 
@@ -37,6 +37,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal
@@ -416,21 +417,37 @@ def _cluster_lends_to(
     ):
         return False
     if found.status == "execute":
-        return caller.fingerprint in json.loads(appointment["members_json"])
+        return caller.owner is not None and caller.fingerprint in json.loads(
+            appointment["members_json"]
+        )
     excluded = cluster_recheck_exclusions(conn, found)
-    return excluded is not None and caller.fingerprint not in excluded
+    return not excluded(caller)
 
 
-def cluster_recheck_exclusions(conn: sqlite3.Connection, found: JobRow) -> set[str] | None:
-    """Nodes excluded by independence or prior leases, or None if the result is missing."""
+def cluster_recheck_exclusions(
+    conn: sqlite3.Connection, found: JobRow
+) -> Callable[[store.Node], bool]:
+    """Return a predicate that excludes reviewers by owner, fingerprint or prior lease."""
     assert found.cluster is not None
-    done_by = conn.execute("SELECT node FROM results WHERE id = ?", (found.result,)).fetchone()
+    done_by = conn.execute(
+        "SELECT r.node, r.owner AS recorded, n.owner AS current FROM results r"
+        " LEFT JOIN nodes n ON n.fingerprint = r.node WHERE r.id = ?",
+        (found.result,),
+    ).fetchone()
     if done_by is None:
-        return None
+        return lambda _: True
+    operators = cluster_operators(conn, found.cluster)
+    # its owner when the result came and now: renaming the executor later frees nobody
+    owners = {done_by["recorded"], done_by["current"]}
+    for fingerprint in operators:
+        operator = store.node(conn, fingerprint)
+        if operator is not None:
+            owners.add(operator.owner)
     tried = {
         row["node"] for row in conn.execute("SELECT node FROM leases WHERE job = ?", (found.id,))
     }
-    return cluster_operators(conn, found.cluster) | {found.signer, done_by["node"]} | tried
+    excluded = operators | {found.signer, done_by["node"]} | tried
+    return lambda node: node.owner is None or node.owner in owners or node.fingerprint in excluded
 
 
 def _lend(
@@ -557,7 +574,7 @@ def hand_in(
                     record.id,
                     found.id,
                     caller.fingerprint,
-                    caller.owned_by,
+                    caller.owner,
                     given.lease,
                     record.kind.value,
                     lease["round"],

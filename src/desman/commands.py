@@ -2374,6 +2374,7 @@ class OperatorJobAddArgs(OperatorOfferArgs):
 
 
 class OperatorClusterAddArgs(OperatorOfferArgs):
+    code: bool = False
     goal: str = Field(min_length=1, max_length=4000)
     days: int = Field(7, ge=1, le=operator_records.CLUSTER_DAYS)
 
@@ -2698,7 +2699,9 @@ CATALOG: tuple[Entry, ...] = (
         OperatorClusterAddArgs,
         Kind.CHANGE,
         _operator_change(
-            lambda c, a: operator_cli.cluster_add(c, a.goal, a.acceptance, a.inputs, a.days)
+            lambda c, a: operator_cli.cluster_add(
+                c, a.goal, a.acceptance, a.inputs, a.days, code=a.code
+            )
         ),
         private=("goal", "acceptance", "inputs"),
     ),

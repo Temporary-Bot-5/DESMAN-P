@@ -25,7 +25,7 @@ from desman.interlocutor import CHAT
 from desman.llm.fake import FakeLLM
 from desman.net import operator, operator_records, sign
 from desman.net import protocol as p
-from desman.registry import admin, store, work
+from desman.registry import admin, clusters, store, work
 from desman.registry.server import Registry
 from helpers import make_config
 from test_global_reports import signed_bug
@@ -1108,8 +1108,11 @@ def test_operator_cluster_result_display(
     local_operator: operator.OperatorClient,
     clock: FakeClock,
 ) -> None:
-    invoke_operator("cluster", "add", "--goal", "Compare", "--acceptance", "Give reasons")
+    invoke_operator("cluster", "add", "--goal", "Compare", "--acceptance", "Give reasons", "--code")
     [cluster] = local_operator.clusters().clusters
+    with store.connection(registry.path) as conn:
+        offered = clusters.cluster_task(conn, cluster.task)
+        assert offered is not None and offered.task.code
     peer = Node(registry, clock, local_operator.key)
     summary = json.dumps(value)
 

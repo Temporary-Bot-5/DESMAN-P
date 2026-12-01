@@ -1653,6 +1653,7 @@ class _ClusterView:
                 "appointer_not_assigned": t("the appointer is not assigned the scope appoint"),
                 "trust_list": t("no fresh trust list (trust sign)"),
                 "no_leader": t("no free node may lead"),
+                "too_few_owners": t("fewer than two other owners are free"),
                 "free": t(
                     "{free} of {needed} free nodes", free=str(free), needed=str(clusters.NEEDED)
                 ),
@@ -1754,6 +1755,7 @@ def cluster() -> None:
     default=None,
     help="The operator's private key (default: operator.key in the registry's directory).",
 )
+@click.option("--code", is_flag=True, help="Allow code to run in the cluster.")
 @click.pass_context
 def cluster_add(
     ctx: click.Context,
@@ -1761,6 +1763,7 @@ def cluster_add(
     acceptance: str,
     inputs: tuple[str, ...],
     days: int,
+    code: bool,
     operator_key: Path | None,
 ) -> None:
     """Sign a goal with the operator's key; a cluster is formed when enough nodes are free."""
@@ -1774,7 +1777,9 @@ def cluster_add(
             )
         given[name] = text
     try:
-        spec = protocol.ClusterTask(goal=goal, acceptance_criteria=acceptance, inputs=given)
+        spec = protocol.ClusterTask(
+            goal=goal, acceptance_criteria=acceptance, inputs=given, code=code
+        )
     except ValidationError as e:
         raise click.ClickException(
             t("The cluster task is not valid: {error}", error=f"{e.error_count()} problem(s)")

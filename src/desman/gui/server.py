@@ -242,6 +242,7 @@ def strings() -> dict[str, str]:
         "op_goal": t("Goal"),
         "op_acceptance": t("Acceptance"),
         "op_kind": t("Kind"),
+        "op_allow_code": t("Allow code to run in the cluster."),
         "op_runs_code": t("Runs code"),
         "op_inputs": t("Inputs (NAME=TEXT, one per line)"),
         "op_days": t("Days"),

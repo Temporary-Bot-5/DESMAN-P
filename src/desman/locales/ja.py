@@ -10,6 +10,8 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Allow code to run in the cluster.": "クラスター内でのコード実行を許可する。",
+    "fewer than two other owners are free": "空きのある他の所有者が2人未満です",
     "Open the address printed in the terminal that started DESMAN again.": "DESMAN を起動した端末に表示されたアドレスをもう一度開いてください。",
     "Code will be run for this task.": "このタスクではコードが実行されます。",
     "One master model does the whole task: {provider}/{model}": "1つのマスターモデルがタスク全体を担当します：{provider}/{model}",

@@ -16,9 +16,10 @@ from desman.core import calls, db, netlog
 from desman.core.models import SubtaskSpec
 from desman.llm.base import LLM
 from desman.net import protocol, sign
+from desman.net.protocol import MARKER as MARKER
+from desman.net.protocol import inputs as inputs
 
 CLUSTER_POLL: Final = timedelta(minutes=2)
-MARKER: Final = "\n[truncated]"
 Send = Callable[[sign.RecordKind, BaseModel], sign.Signed | None]
 
 
@@ -126,38 +127,6 @@ def joined(
             current.get(k) == v for k, v in details.items() if k != "expires_at"
         )
         netlog.record(conn, "cluster_renewed" if renewed else "cluster_joined", details)
-
-
-def inputs(values: dict[str, str]) -> dict[str, str]:
-    """Fit escaped JSON bytes, with a visible cut marker and at most sixteen inputs."""
-    out: dict[str, str] = {}
-    remaining = protocol.MAX_INPUT_BYTES
-    items = list(values.items())
-    if len(items) > 16:
-        name, value = items[15]
-        items = items[:15] + [
-            (
-                name,
-                "[additional inputs folded into this entry]\n"
-                + value
-                + "\n"
-                + json.dumps(dict(items[16:]), ensure_ascii=False),
-            )
-        ]
-    for i, (name, value) in enumerate(items):
-        budget = remaining // (len(items) - i)
-        if len(json.dumps(value, ensure_ascii=True)) > budget:
-            lo, hi = 0, len(value)
-            while lo < hi:
-                mid = (lo + hi + 1) // 2
-                if len(json.dumps(value[:mid] + MARKER, ensure_ascii=True)) <= budget:
-                    lo = mid
-                else:
-                    hi = mid - 1
-            value = value[:lo] + MARKER
-        out[name] = value
-        remaining -= len(json.dumps(value, ensure_ascii=True))
-    return out
 
 
 def plan_id(plan: protocol.ClusterPlan, note: str | None) -> str | None:
@@ -327,17 +296,12 @@ def supervise(
     for index, node in enumerate(plan.nodes):
         if index in busy or any(d not in accepted for d in node.depends_on):
             continue
-        values: dict[str, str] = {}
+        results: dict[int, protocol.Result] = {}
         for dep in node.depends_on:
             result_record = accepted[dep].result
             if result_record is None:
                 return
-            result = protocol.Result.model_validate(result_record.record.body)
-            values[f"node-{dep}"] = result.output + "".join(
-                f"\n{f.path}: {f.text}" for f in result.files
-            )
-        for name, value in task.inputs.items():
-            values.setdefault(name, value)
+            results[dep] = protocol.Result.model_validate(result_record.record.body)
         send(
             sign.RecordKind.CLUSTER_JOB,
             protocol.ClusterJob(
@@ -345,7 +309,10 @@ def supervise(
                 plan=latest.record.id,
                 version=plan.version,
                 node=index,
-                job=protocol.Job(**node.model_dump(exclude={"depends_on"}), inputs=inputs(values)),
+                job=protocol.Job(
+                    **node.model_dump(exclude={"depends_on"}),
+                    inputs=protocol.cluster_inputs(task.inputs, node.depends_on, results),
+                ),
             ),
         )
 
