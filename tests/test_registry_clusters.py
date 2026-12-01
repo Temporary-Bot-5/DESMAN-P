@@ -1220,3 +1220,21 @@ def test_a_member_of_the_leaders_owner_is_not_counted_as_able_to_execute(
         assert leader is not None and renamed is not None and other is not None
         assert not work.may_execute(conn, current.operator, renamed)
         assert work.may_execute(conn, current.operator, other)
+
+
+def test_unnamed_owners_is_the_reason_only_when_naming_them_would_help(
+    registry: Registry,
+    db_path: Path,
+    operator: sign.NodeKey,
+    appointer: sign.NodeKey,
+    clock: FakeClock,
+) -> None:
+    task = add_task(db_path, operator, clock)
+    member(registry, clock, owner="A")
+    member(registry, clock, owner="B")
+    member(registry, clock, owner=None)  # unnamed, and nobody here may lead
+    with store.connection(db_path) as conn:
+        why = clusters.why_waiting(
+            conn, appointer, registry.root, clock(), registry.online, row(db_path, task)
+        )
+    assert why == ("no_leader", 2)

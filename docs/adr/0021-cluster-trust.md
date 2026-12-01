@@ -86,9 +86,11 @@ help).
 - **Plans.** The registry refuses a `cluster_plan` that has a `runs_code` node when the task does
   not allow code. `runs_code` appears only in version 1, which is planned from the signed task
   alone; a later version (a split, a replan after the person's note) never adds a `runs_code`
-  node or turns one on: the operator's code sets it to false, and when the decomposer says a part
-  needs a run, the job is stuck (`runs_code`) and goes to the inbox, as for a `runs_code` node
-  today. The registry refuses such a version too (both sides check, as for every record).
+  node or turns one on: the operator's code sets it to false on every new node and split part
+  (in a cluster with `code` the executor may still run code, it is just not required to). A
+  version may move or re-wire a `runs_code` node of the one before (a split does), never
+  rewrite it (`protocol.code_runs_kept`); a version that would is stuck (`runs_code`) and goes to
+  the inbox. The registry refuses such a version too (both sides check, as for every record).
 - **Members check the task, not just the appointment (21).** A `cluster_job` is offered with the
   signed `cluster_task` and `cluster_plan` it belongs to (new fields of `protocol.Work`, required
   for that kind). Before taking it the node checks, through `Trust`: the task is signed by an

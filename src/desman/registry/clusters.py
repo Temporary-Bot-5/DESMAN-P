@@ -36,7 +36,7 @@ import json
 import sqlite3
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal
 
@@ -265,29 +265,41 @@ def _available(found: store.Node, now: datetime, online: timedelta) -> bool:
 def free_nodes(conn: sqlite3.Connection, now: datetime, online: timedelta) -> list[store.Node]:
     """Free nodes, best first: most results accepted on recheck, then the oldest."""
     busy = _busy(conn)
-    counts = _accepted_counts(conn)
     found = [
         n
         for n in store.nodes(conn)
         if n.owner is not None and _available(n, now, online) and n.fingerprint not in busy
     ]
-    return sorted(found, key=lambda n: (-counts.get(n.fingerprint, 0), n.registered_at))
+    return sorted(found, key=_pool_order(conn))
+
+
+def _ready(believed: sign.Trust, pool: list[store.Node], excluded: set[str]) -> bool:
+    """The pool holds a leader and enough other owners to appoint a cluster now."""
+    leader = next((node for node in pool if _may_lead(believed, node, excluded)), None)
+    return leader is not None and len(pool) >= NEEDED and bool(_members(leader, pool, NEEDED))
+
+
+def _pool_order(conn: sqlite3.Connection) -> Callable[[store.Node], tuple[int, str]]:
+    """The order of `free_nodes`: most results accepted by another owner, then the oldest."""
+    counts = _accepted_counts(conn)
+    return lambda n: (-counts.get(n.fingerprint, 0), n.registered_at)
 
 
 def _unnamed(
     conn: sqlite3.Connection, believed: sign.Trust, now: datetime, online: timedelta
-) -> bool:
-    """An online node lending a module that has no seat only because nobody named its owner
+) -> list[store.Node]:
+    """Online nodes lending a module that have no seat only because nobody named their owner
     (the root's and operators' nodes never sit in a cluster, named or not)."""
     busy = _busy(conn)
-    return any(
-        n.owner is None
+    return [
+        n
+        for n in store.nodes(conn)
+        if n.owner is None
         and _available(n, now, online)
         and n.fingerprint not in busy
         and n.fingerprint != believed.root_fingerprint
         and believed.operator(n.fingerprint) is None
-        for n in store.nodes(conn)
-    )
+    ]
 
 
 def _may_lead(believed: sign.Trust, found: store.Node, excluded: set[str]) -> bool:
@@ -339,9 +351,14 @@ def why_waiting(
         return "trust_list", len(pool)
     excluded = work.cluster_operators(conn, task.id)
     leader = next((node for node in pool if _may_lead(believed, node, excluded)), None)
-    ready = leader is not None and len(pool) >= NEEDED and bool(_members(leader, pool, NEEDED))
-    if not ready and _unnamed(conn, believed, now, online):
-        return "unnamed_owners", len(pool)  # naming their owners is what is missing
+    if not _ready(believed, pool, excluded):
+        # naming their owners is what is missing if, named, they would make the cluster
+        named = [
+            replace(n, owner=f"unnamed {n.fingerprint}")
+            for n in _unnamed(conn, believed, now, online)
+        ]
+        if named and _ready(believed, sorted([*pool, *named], key=_pool_order(conn)), excluded):
+            return "unnamed_owners", len(pool)
     if leader is None:
         return "no_leader", len(pool)
     if len(pool) >= NEEDED and not _members(leader, pool, sign.MAX_MEMBERS):

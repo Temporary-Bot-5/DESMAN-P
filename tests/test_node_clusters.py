@@ -1277,8 +1277,6 @@ def test_split_that_asks_for_a_code_run(
         lambda kind, body: sent.append(body),
         stuck.append,
     )
-    if allowed:  # a split never adds a code run
-        assert not sent and stuck == ["runs_code"]
-    else:  # nothing in this cluster runs code: the part is done without a run
-        assert not stuck and len(sent) == 1 and isinstance(sent[0], protocol.ClusterPlan)
-        assert not any(n.runs_code for n in sent[0].nodes)
+    # A split never adds a code run, whether or not the task allows code (ADR 0021).
+    assert not stuck and len(sent) == 1 and isinstance(sent[0], protocol.ClusterPlan)
+    assert not any(n.runs_code for n in sent[0].nodes)
