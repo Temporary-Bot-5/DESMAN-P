@@ -764,6 +764,79 @@ def test_model_task_consent(
         assert journal["action"] == "operator_declined"
 
 
+@pytest.mark.parametrize("failure", ["command guard", "task guard", "master", "copy"])
+def test_failed_confirmed_start_is_journaled_and_shared(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, clock: FakeClock, failure: str
+) -> None:
+    import json
+
+    import click
+
+    from desman import providers, runs, task_files
+    from desman.interlocutor import CHAT
+    from desman.llm.fake import FakeLLM
+    from desman.llm.router import Choice
+    from desman.planner import PLAN
+
+    configured()
+    args = {"title": "Title", "goal": "Goal", "runs_code": True, "master": failure == "master"}
+    turn: dict[str, object] = (
+        {"type": "task", **args}
+        if failure == "task guard"
+        else {"type": "command", "name": "run", "args": args}
+    )
+    llm = (
+        FakeLLM()
+        .on(CHAT, json.dumps(turn))
+        .on(PLAN, '{"subtasks":[{"id":"one","description":"Goal","acceptance_criteria":"Done"}]}')
+    )
+    choice = Choice(providers.find("groq"), "test-model")
+    monkeypatch.setattr(
+        runs, "models", lambda *_args, **_kwargs: runs.Models(llm, None, choice=choice)
+    )
+    reason = "The test stopped the start."
+    confirmed = False
+
+    def confirm(question: str, *, default: bool) -> bool:
+        nonlocal confirmed
+        assert not default
+        confirmed = True
+        return True
+
+    def guard(*_args: object) -> None:
+        if confirmed and failure.endswith("guard"):
+            raise click.ClickException(reason)
+
+    def unexpected_access(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("access was built before checking the guard")
+
+    def cannot_copy(*_args: object, **_kwargs: object) -> str:
+        raise OSError(reason)
+
+    monkeypatch.setattr(ui, "confirm", confirm)
+    monkeypatch.setattr(runs, "guard", guard)
+    if failure == "command guard":
+        monkeypatch.setattr(runs, "executor_access", unexpected_access)
+    context = Chat(sessions, background_tasks=True, sleep=clock.sleep)
+    if failure == "copy":
+        context.attach_file(task_files.Given("input.txt", "input", 5, "input.txt"))
+        monkeypatch.setattr(task_files, "place", cannot_copy)
+    context._message("Please help")
+    assert confirmed
+    assert not sessions.conn.execute("SELECT id FROM tasks").fetchall()
+    [journal] = sessions.conn.execute("SELECT action FROM operator_log").fetchall()
+    assert journal["action"] == "operator_declined"
+    assert context.session_id is not None
+    if failure == "master":
+        reason = "No model ready for a master module."
+    assert any(
+        message.kind is Kind.EVENT
+        and "/run did not run:" in message.text
+        and reason in message.text
+        for message in sessions.messages(context.session_id)
+    )
+
+
 @pytest.mark.parametrize(
     ("mode", "expected"),
     [
@@ -854,47 +927,6 @@ def test_typed_permission_grant_runs_immediately(
     monkeypatch.setattr(ui, "confirm", unexpected_confirmation)
     Chat(sessions)._typed("permissions --grant shell_execution")
     assert ConfigManager(default_config_path()).load().permissions.shell_execution
-
-
-@pytest.mark.parametrize("model_command", [False, True])
-def test_guard_failure_after_task_confirmation_is_not_journaled_as_started(
-    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, model_command: bool
-) -> None:
-    import json
-
-    import click
-
-    from desman import runs
-    from desman.interlocutor import CHAT
-    from desman.llm.fake import FakeLLM
-
-    configured()
-    args = {"title": "Code", "goal": "Run code", "runs_code": True}
-    turn = (
-        {"type": "command", "name": "run", "args": args}
-        if model_command
-        else {"type": "task", **args}
-    )
-    llm = FakeLLM().on(CHAT, json.dumps(turn))
-    monkeypatch.setattr(runs, "models", lambda *_args, **_kwargs: runs.Models(llm, None))
-    confirmed = False
-
-    def guard(_store: object) -> None:
-        if confirmed:
-            raise click.ClickException("Protected files changed.")
-
-    def confirm(_question: str, *, default: bool) -> bool:
-        nonlocal confirmed
-        assert not default
-        confirmed = True
-        return True
-
-    monkeypatch.setattr(runs, "guard", guard)
-    monkeypatch.setattr(ui, "confirm", confirm)
-    Chat(sessions, background_tasks=True)._message("Please help")
-    assert confirmed
-    assert not sessions.conn.execute("SELECT id FROM tasks").fetchall()
-    assert not sessions.conn.execute("SELECT action FROM operator_log").fetchall()
 
 
 def test_model_run_window_shows_code_before_bounded_goal(sessions: Sessions) -> None:

@@ -900,8 +900,9 @@ def test_settings_confirm_shell_grants_and_apply_revocations(
         assert snapshot(app)["result"]["ok"]
 
 
-def test_settings_shows_warnings_for_proposal_without_confirmation(
-    settings_app: Any, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("done", [True, False])
+def test_settings_shows_warnings_for_applied_proposal_without_confirmation(
+    settings_app: Any, monkeypatch: pytest.MonkeyPatch, done: bool
 ) -> None:
     from desman import commands
 
@@ -927,6 +928,8 @@ def test_settings_shows_warnings_for_proposal_without_confirmation(
             made = entry.handler(context, args)
             if isinstance(made, commands.Proposal):
                 made.warnings.append(warning)
+                if not done:
+                    return replace(made, apply=lambda: commands.Outcome(None, done=False))
             return made
 
         return replace(entry, handler=with_warning)
@@ -935,4 +938,5 @@ def test_settings_shows_warnings_for_proposal_without_confirmation(
     with ui.use(app.front):
         chat._action(action({"section": "permissions", "name": "shell_execution", "on": False}))
     result = snapshot(app)["result"]
-    assert result["ok"] and warning in result["message"]
+    assert result["ok"] is done
+    assert (warning in result["message"]) is done

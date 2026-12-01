@@ -225,7 +225,10 @@ _TOPICS = (
         "approve`), after which tasks run again. Agents cannot change these files or approve "
         "them. Settings and model-proposed approvals show a confirmation window listing "
         "the changes. A typed approval applies immediately. Workers check live permissions and policy before tool use and "
-        "check for protected changes before taking more work.",
+        "check for protected changes before taking more work. Removing the saved configuration "
+        "turns off all permission switches for active work. A missing tool policy denies all tools. "
+        "If a confirmed task fails to start, the interlocutor receives the reason and the operator "
+        "journal records the command as not done.",
     ),
     Topic(
         "proposals",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -257,11 +258,13 @@ def test_running_executor_reloads_permissions_and_policy(
     manager.config_path.write_text("{", encoding="utf-8")
     assert access.refusal(fetch) is None
     manager.config_path.unlink()
-    assert access.refusal(fetch) is None
+    assert "has not turned on" in (access.refusal(fetch) or "")
 
     write(path, '[roles.executor]\ntools = ["web_fetch", "read_file", "write_file"]\n')
     extra = builtin_registry().get("write_file")
     assert extra is not None and "does not give" in (access.refusal(extra) or "")
+    assert "has not turned on" in (access.refusal(fetch) or "")
+    manager.save(config)
     assert access.refusal(fetch) is None
 
     write(path, '[roles.executor]\ntools = ["read_file"]\n')
@@ -271,7 +274,9 @@ def test_running_executor_reloads_permissions_and_policy(
     assert access.refusal(READ_FILE) is None
     path.unlink()
     assert "does not give" in (access.refusal(fetch) or "")
-    assert access.refusal(READ_FILE) is None
+    assert "does not give" in (access.refusal(READ_FILE) or "")
+    write(path, "[roles.executor")
+    assert "does not give" in (access.refusal(READ_FILE) or "")
 
 
 def test_executor_access_uses_supplied_switches_without_a_loader() -> None:
@@ -317,3 +322,33 @@ def test_live_access_reuses_unchanged_files(
     for _ in range(3):
         assert access.refusal(fetch) is None
     assert (config_reads, policy_reads) == (2, 2)
+
+
+def test_live_access_detects_same_size_replacements_with_preserved_mtime(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    manager = ConfigManager(tmp_path / "config.json")
+    config = make_config(permissions=Permissions(network_access=True))
+    manager.save(config)
+    path = write(tmp_path / "policy.toml", '[roles.executor]\ntools = ["read_file", "web_fetch"]\n')
+    monkeypatch.setattr("desman.core.policy.POLICY_PATH", path)
+    access = runs_module.executor_access(config, load=manager.load)
+    fetch = builtin_registry().get("web_fetch")
+    assert fetch is not None and access.refusal(fetch) is None
+
+    before = manager.config_path.stat()
+    manager.save(make_config(permissions=Permissions(shell_execution=True)))
+    os.utime(manager.config_path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    after = manager.config_path.stat()
+    assert (after.st_mtime_ns, after.st_size) == (before.st_mtime_ns, before.st_size)
+    assert "has not turned on" in (access.refusal(fetch) or "")
+
+    before = path.stat()
+    replacement = write(
+        tmp_path / "replacement.toml", '[roles.executor]\ntools = [             "web_fetch"]\n'
+    )
+    replacement.replace(path)
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    after = path.stat()
+    assert (after.st_mtime_ns, after.st_size) == (before.st_mtime_ns, before.st_size)
+    assert "does not give" in (access.refusal(READ_FILE) or "")

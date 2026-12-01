@@ -1087,6 +1087,8 @@ class Chat:
                             ui.warn(warning)
                     made = made.apply()
                     if task_started is False:
+                        if needs_confirmation:
+                            self._journal(entry, args, False, before, typed=typed)
                         return False
         except click.ClickException as e:
             ui.error(e.format_message())
@@ -1391,14 +1393,27 @@ class Chat:
         attached: list[task_files.Given] | None = None,
     ) -> bool:
         """Start the task, with user-written goals and prior consent tracked separately."""
+        consent: tuple[commands.Entry, commands.RunArgs, Config | None] | None = None
+
+        def failed_start(reason: str) -> bool:
+            ui.error(reason)
+            if consent is not None:
+                entry, args, before = consent
+                self._journal(entry, args, False, before)
+            if asked or consent is not None:
+                self._result(
+                    t("{command} did not run: {error}", command="/run", error=reason), None, config
+                )
+            return False
+
         master = models.master_status() if turn.master or self.master_mode else None
         if master is not None and master.models is None and models.choice is not None:
-            ui.error(master.problem or t("No model ready for a master module."))
-            return False
+            return failed_start(master.problem or t("No model ready for a master module."))
         sandbox = Sandbox()
-        access = self._access(config, sandbox)
-        if access is None:
-            return False
+        try:
+            access = self._access(config, sandbox)
+        except click.ClickException as e:
+            return failed_start(e.format_message())
         urls = documents.reading_urls(turn.goal)
         if urls and not by_person:
             messages = self.sessions.messages(self.session_id) if self.session_id else []
@@ -1410,7 +1425,6 @@ class Chat:
             }
             urls = [url for url in urls if url in written]
         needs_consent = not by_person and not asked and (turn.runs_code or turn.master)
-        consent: tuple[commands.Entry, commands.RunArgs, Config | None] | None = None
         if needs_consent:
             if urls and not runs.document_fetch_allowed(access):
                 urls = []
@@ -1448,13 +1462,11 @@ class Chat:
                 ui.note(t("Nothing started."))
                 self._result(t("The person declined. Nothing started."), None, config)
                 return False
+            consent = entry, args, before
             try:
                 runs.guard(self.store)
             except click.ClickException as e:
-                ui.error(e.message)
-                self._result(e.message, None, config)
-                return False
-            consent = entry, args, before
+                return failed_start(e.format_message())
         root = workspace_root_for(self.store.conn)
         pending = self.pending_files.get(self.session_id or "")
         taken = pending.snapshot() if pending is not None else []
@@ -1543,24 +1555,21 @@ class Chat:
             )
         except (OSError, PathEscapeError, sqlite3.Error, task_files.GivenFileError) as e:
             if all_inputs:
-                ui.error(
-                    t(
-                        "The attached files could not be saved. The task was not started: {error}",
-                        error=e,
-                    )
+                reason = t(
+                    "The attached files could not be saved. The task was not started: {error}",
+                    error=e,
                 )
-                if taken:
-                    ui.note(t("Your files are still pending."))
             else:
                 if isinstance(e, sqlite3.Error):
                     raise
-                ui.error(
-                    t(
-                        "The files of an earlier task could not be copied, so the task was not "
-                        "started: {error}",
-                        error=e,
-                    )
+                reason = t(
+                    "The files of an earlier task could not be copied, so the task was not "
+                    "started: {error}",
+                    error=e,
                 )
+            failed_start(reason)
+            if taken:
+                ui.note(t("Your files are still pending."))
             return False
         if consent is not None:
             entry, args, before = consent
@@ -1635,8 +1644,10 @@ class Chat:
         self, task_id: str, config: Config, models: runs.Models, interlocutor: Interlocutor | None
     ) -> bool:
         sandbox = Sandbox()
-        access = self._access(config, sandbox)
-        if access is None:
+        try:
+            access = self._access(config, sandbox)
+        except click.ClickException as e:
+            ui.error(e.format_message())
             return False
         ref = self.store.short_id(task_id)
         self._event(t("Task {ref} continues.", ref=ref), task_id)
@@ -1645,17 +1656,12 @@ class Chat:
         self._work(task_id, ref, config, models, access, interlocutor, sandbox)
         return True
 
-    def _access(self, config: Config, sandbox: Sandbox) -> Access | None:
-        try:
-            manager = open_config()
-            access = runs.executor_access(
-                config, sandbox=sandbox, load=manager.load, config_path=manager.config_path
-            )
-            runs.guard(self.store)
-            return access
-        except click.ClickException as e:
-            ui.error(e.message)
-            return None
+    def _access(self, config: Config, sandbox: Sandbox) -> Access:
+        runs.guard(self.store)
+        manager = open_config()
+        return runs.executor_access(
+            config, sandbox=sandbox, load=manager.load, config_path=manager.config_path
+        )
 
     def _work(
         self,
@@ -2445,15 +2451,16 @@ class Chat:
                             or isinstance(args, commands.PermissionArgs)
                             and bool(args.grant)
                         )
-                        if not confirm:
-                            notices.warnings.extend(
-                                notices.redact(warning) for warning in made.warnings
-                            )
+                        proposal = made
                         made = (
-                            made.apply()
-                            if not confirm or self._confirmed(made, in_prompt=True)
+                            proposal.apply()
+                            if not confirm or self._confirmed(proposal, in_prompt=True)
                             else commands.Outcome(None, done=False)
                         )
+                        if made.done and not confirm:
+                            notices.warnings.extend(
+                                notices.redact(warning) for warning in proposal.warnings
+                            )
                 if made.done and made.exit_message is not None:
                     self.exit_requested = True
                     message = made.exit_message

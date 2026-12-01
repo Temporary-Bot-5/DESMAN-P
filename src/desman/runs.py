@@ -75,6 +75,7 @@ from desman.core.policy import (
     PolicyError,
     Role,
     default_policy,
+    live_policy,
     switched_on,
 )
 from desman.core.retry import FailureKind, RetryPolicy, Strategy, strategy_for
@@ -665,7 +666,11 @@ def _live_switches(
         if isinstance(manager, ConfigManager):
             path = manager.config_path
     current = switched_on(config.permissions.model_dump())
-    stamp: tuple[int, int] | None = None
+    stamp: tuple[int, int, int, int] | None = None
+
+    def fingerprint(path: Path) -> tuple[int, int, int, int]:
+        info = path.stat()
+        return info.st_mtime_ns, info.st_size, info.st_ino, info.st_ctime_ns
 
     def read() -> frozenset[Permission]:
         nonlocal stamp, current
@@ -673,14 +678,15 @@ def _live_switches(
             if path is None:
                 current = switched_on(load().permissions.model_dump())
             else:
-                info = path.stat()
-                changed = (info.st_mtime_ns, info.st_size)
+                changed = fingerprint(path)
                 if changed != stamp:
                     permissions = load().permissions
-                    after = path.stat()
-                    if (after.st_mtime_ns, after.st_size) == changed:
+                    if fingerprint(path) == changed:
                         current = switched_on(permissions.model_dump())
                         stamp = changed
+        except FileNotFoundError:
+            current = frozenset()
+            stamp = None
         except (OSError, ConfigError):
             pass  # The last good switches stay in force during a read failure.
         return current
@@ -734,7 +740,7 @@ def executor_access(
         _checked_policy(),
         Role.EXECUTOR,
         switched_on(permissions.model_dump()),
-        read_policy=default_policy,
+        read_policy=live_policy,
         read_switches=_live_switches(config, load, config_path) if load is not None else None,
     )
 
@@ -1671,7 +1677,7 @@ def network_executor_access(
     return Access(
         policy,
         Role.NETWORK_EXECUTOR,
-        read_policy=default_policy,
+        read_policy=live_policy,
         read_switches=_live_switches(config, load, path),
     )
 

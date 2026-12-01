@@ -58,8 +58,8 @@ class Role(StrEnum):
 
 
 class PolicyError(ValueError):
-    """policy.toml cannot be used. Never treated as "no policy": that would refuse everything
-    silently or, worse, be mistaken for permission."""
+    """policy.toml cannot be used. Never treated as "no policy" at a run's start: that would
+    refuse everything silently or, worse, be mistaken for permission."""
 
 
 class RolePolicy(BaseModel):
@@ -106,18 +106,30 @@ def _known_tools() -> frozenset[str]:
 
 
 @lru_cache(maxsize=1)
-def _read_default(path: Path, mtime_ns: int, size: int) -> Policy:
+def _read_default(path: Path, mtime_ns: int, size: int, ino: int, ctime_ns: int) -> Policy:
     return load_policy(path, known_tools=_known_tools())
 
 
 def default_policy() -> Policy:
-    """Load the shipped policy again when the file changes."""
+    """The shipped policy, read again whenever the file changes (a live `Access` re-checks it
+    at every tool call)."""
     path = POLICY_PATH
     try:
         info = path.stat()
     except OSError as e:
         raise PolicyError(f"{path}: cannot read it ({e})") from e
-    return _read_default(path, info.st_mtime_ns, info.st_size)
+    return _read_default(path, info.st_mtime_ns, info.st_size, info.st_ino, info.st_ctime_ns)
+
+
+def live_policy() -> Policy:
+    """`default_policy()` for a re-check during a run: a policy file that is gone gives no
+    tools (it can only narrow what the run started with); other failures raise."""
+    try:
+        return default_policy()
+    except PolicyError as e:
+        if isinstance(e.__cause__, FileNotFoundError):
+            return Policy()
+        raise
 
 
 def switched_on(permissions: Mapping[str, Any]) -> frozenset[Permission]:
