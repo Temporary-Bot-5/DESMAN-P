@@ -15,6 +15,12 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Code will be run for this task.": "Для цього завдання буде запущено код.",
+    "One master model does the whole task: {provider}/{model}": "Усе завдання виконає одна модель-майстер: {provider}/{model}",
+    "Fetch before starting: {url}": "Буде завантажено перед запуском: {url}",
+    "Start this task?": "Запустити це завдання?",
+    "Nothing started.": "Нічого не запущено.",
+    "The person declined. Nothing started.": "Користувач відмовився. Нічого не запущено.",
     # Registry operator activity (O.4)
     "Appointer": "Призначувач",
     "Cluster results": "Результати кластерів",

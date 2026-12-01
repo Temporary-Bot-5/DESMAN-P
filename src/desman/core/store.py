@@ -555,6 +555,7 @@ class Store:
         *,
         task_id: str | None = None,
         lease_seconds: int = DEFAULT_LEASE_SECONDS,
+        can_claim: Callable[[], bool] | None = None,
     ) -> Subtask | None:
         """Cooperative preemption (ROADMAP 4.4, D5): critical work is ready (of any task, or of
         `task_id`) while the executor holding `lease` runs work below CRITICAL; or, while it
@@ -566,7 +567,8 @@ class Store:
 
         One executor yields per subtask waiting: the claim is atomic, so the others find
         nothing left. Critical work itself is never preempted, and the network's never takes
-        over. Raises StaleStateError if `lease` no longer holds the subtask.
+        over. `can_claim` is checked when priority work is waiting, before taking the write lock.
+        Raises StaleStateError if `lease` no longer holds the subtask during a claim.
         """
         held = self.get_subtask(subtask_id)
         network = self.origin(held.task_id) is Origin.NETWORK
@@ -584,7 +586,7 @@ class Store:
             f"SELECT 1 FROM subtasks WHERE status = 'ready' AND task_id IN (SELECT id FROM tasks WHERE paused_at IS NULL) {scope} LIMIT 1",
             params,
         ).fetchone()
-        if waiting is None:
+        if waiting is None or (can_claim is not None and not can_claim()):
             return None
         with db.transaction(self.conn):
             self._hold(subtask_id, lease)

@@ -745,23 +745,19 @@ def worker(
             event = network_poll(idle=True)
             return event is not None and event.change is node.Change.WORK_TAKEN
 
-        guard_step = coordinator.gate
-
         def before_step() -> None:
-            if guard_step is not None:
-                guard_step()
             # Refresh role choices before claiming resumed work, including the first call
             # after an operator's Pause → Change → Resume between polling intervals.
             network_poll()
-
-        coordinator.gate = before_step
 
         try:
             network_poll()
             # Between a step's model calls too: a job's lease at the registry is extended (and
             # its heartbeat sent) while one execution asks a slow model several times.
             with calls.watching(called):
-                coordinator.work(until_idle=until_idle, on_tick=ticked, on_idle=idle)
+                coordinator.work(
+                    until_idle=until_idle, before_tick=before_step, on_tick=ticked, on_idle=idle
+                )
         except KeyboardInterrupt:
             interrupted = True
         except ScriptExhausted as e:
@@ -1250,7 +1246,8 @@ def _first_for(models: runs.Models, kind: Kind) -> router.Choice | None:
 
 
 def _executor_access(as_json: bool, sandbox: Sandbox) -> Access:
-    return runs.executor_access(load_config().load(), stderr=as_json, sandbox=sandbox)
+    manager = load_config()
+    return runs.executor_access(manager.load(), stderr=as_json, sandbox=sandbox, load=manager.load)
 
 
 def _drive(

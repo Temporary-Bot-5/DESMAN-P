@@ -642,7 +642,11 @@ def label(llm: LLM) -> str:
 
 
 def executor_access(
-    config: Config, *, stderr: bool = False, sandbox: Sandbox | None = None
+    config: Config,
+    *,
+    stderr: bool = False,
+    sandbox: Sandbox | None = None,
+    load: Callable[[], Config] | None = None,
 ) -> Access:
     """What the executor's tools may do: the tool policy within the human's permissions. Warns
     about switches that are on but cannot work, and about admin_rights at every run."""
@@ -679,10 +683,13 @@ def executor_access(
             stderr=stderr,
         )
     try:
-        policy = default_policy()
+        default_policy()
     except PolicyError as e:
         raise click.ClickException(t("Cannot use the tool policy: {error}", error=e)) from e
-    return Access(policy, Role.EXECUTOR, switched_on(permissions.model_dump()))
+    load = open_config().load if load is None else load
+    return Access(
+        default_policy, Role.EXECUTOR, lambda: switched_on(load().permissions.model_dump())
+    )
 
 
 def guard(store: Store) -> None:
@@ -727,14 +734,16 @@ def web(
     return Web(engines=engines, sources=open_sources(http), cache=WebCache(store.conn, store.clock))
 
 
+def document_fetch_allowed(access: Access) -> bool:
+    fetch = builtin_registry().get("web_fetch")
+    return fetch is not None and access.refusal(fetch) is None
+
+
 def document_web(
     goal: str, config: Config, store: Store, access: Access, http: httpx.Client | None = None
 ) -> Web | None:
     """Prefetch only when the executor could use the registered fetch tool."""
-    if not documents.reading_urls(goal):
-        return None
-    fetch = builtin_registry().get("web_fetch")
-    if fetch is None or access.refusal(fetch) is not None:
+    if not documents.reading_urls(goal) or not document_fetch_allowed(access):
         return None
     return web(config, store, http)
 
@@ -1641,7 +1650,7 @@ def network_crew(
             return None
     crew_models = lent_models
     try:
-        policy = default_policy()
+        default_policy()
     except PolicyError as e:
         raise click.ClickException(t("Cannot use the tool policy: {error}", error=e)) from e
     reviewer = crew_models.for_(calls.Role.REVIEWER)
@@ -1666,7 +1675,11 @@ def network_crew(
         ),
         # The person's switches as they are at each tool call, not at the worker's start: a
         # permission turned off holds from the next call on (a config that fails: none on).
-        Access(policy, Role.NETWORK_EXECUTOR, lambda: switched_on(load().permissions.model_dump())),
+        Access(
+            default_policy,
+            Role.NETWORK_EXECUTOR,
+            lambda: switched_on(load().permissions.model_dump()),
+        ),
         strategies=functools.partial(strategy_for, other_model=crew_models.other is not None),
         providers=crew_models.labels,
         planner=crew_models.for_(calls.Role.NETWORK_PLANNER),

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_right
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 from urllib.parse import urlsplit
@@ -317,7 +317,7 @@ def audit_details(documents: Sequence[Document], fetched: Prefetched) -> dict[st
     return details
 
 
-def urls(goal: str) -> list[str]:
+def urls(goal: str, *, limit: int | None = MAX_URLS) -> list[str]:
     found: dict[str, None] = {}
     for match in _URL.finditer(goal):
         url = match[0].rstrip(".,;:»\"'")
@@ -327,7 +327,7 @@ def urls(goal: str) -> list[str]:
             excess -= 1
         if url.partition("://")[2]:
             found[url] = None
-        if len(found) == MAX_URLS:
+        if len(found) == limit:
             break
     return list(found)
 
@@ -338,12 +338,16 @@ class Prefetched:
     details: list[dict[str, Any]]
 
 
-def prefetch(goal: str, web: Web, *, allowed: bool) -> Prefetched:
+def prefetch(
+    goal: str, web: Web, *, allowed: bool, only: Collection[str] | None = None
+) -> Prefetched:
     """Get linked pages through the same guarded, cached reader as web_fetch."""
     result = Prefetched([], [])
     if not allowed:
         return result
     for url in reading_urls(goal):
+        if only is not None and url not in only:
+            continue
         try:
             page = web.page(url)
             host = urlsplit(page["url"]).hostname or "page"

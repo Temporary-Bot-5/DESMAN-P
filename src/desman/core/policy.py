@@ -98,7 +98,7 @@ def load_policy(path: Path = POLICY_PATH, known_tools: Iterable[str] | None = No
 
 def default_policy() -> Policy:
     """The shipped policy, read on every call: the file is small, and an edit (a tool taken
-    away) must hold from the next run on, not from the next restart."""
+    away) must hold from the next tool check."""
     from desman.core.tools import builtin_registry
 
     return load_policy(POLICY_PATH, known_tools=builtin_registry().names)
@@ -119,11 +119,11 @@ class Access:
 
     def __init__(
         self,
-        policy: Policy,
+        policy: Policy | Callable[[], Policy],
         role: Role,
         switches: Iterable[Permission] | Callable[[], Iterable[Permission]] = (),
     ) -> None:
-        self.policy = policy
+        self._policy = policy
         self.role = role
         self._current: Callable[[], Iterable[Permission]] | None = None
         self._fixed: frozenset[Permission] = frozenset()
@@ -131,6 +131,10 @@ class Access:
             self._current = switches
         else:
             self._fixed = frozenset(switches)
+
+    @property
+    def policy(self) -> Policy:
+        return self._policy() if callable(self._policy) else self._policy
 
     @property
     def switches(self) -> frozenset[Permission]:
@@ -143,7 +147,11 @@ class Access:
 
     def refusal(self, tool: Tool[Any]) -> str | None:
         """Why `tool` may not be used, or None if it may."""
-        if tool.name not in self.policy.tools_for(self.role):
+        try:
+            policy = self.policy
+        except Exception:
+            return "the tool policy could not be read"
+        if tool.name not in policy.tools_for(self.role):
             return f"the tool policy does not give {tool.name!r} to the {self.role.value}"
         if tool.permission is not Permission.WORKSPACE and tool.permission not in self.switches:
             return (

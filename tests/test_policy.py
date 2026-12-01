@@ -229,3 +229,33 @@ def test_a_broken_policy_stops_the_run(tmp_path: Path, monkeypatch: pytest.Monke
     assert result.exit_code == 1
     assert "Cannot use the tool policy: policy.toml: cannot read it (gone)" in result.output
     assert not db.default_db_path().exists()  # stopped before creating a task
+
+
+def test_running_executor_reloads_permissions_and_policy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from desman.core import policy as policy_module
+
+    manager = ConfigManager(default_config_path())
+    config = make_config(permissions=Permissions(network_access=True))
+    manager.save(config)
+    path = tmp_path / "policy.toml"
+    path.write_text('[roles.executor]\ntools = ["web_fetch", "read_file"]\n', encoding="utf-8")
+    monkeypatch.setattr(policy_module, "POLICY_PATH", path)
+    access = runs_module.executor_access(manager.load(), load=manager.load)
+    fetch = builtin_registry().get("web_fetch")
+    assert fetch is not None and access.refusal(fetch) is None
+
+    with manager.edit() as saved:
+        saved.permissions.network_access = False
+    assert "has not turned on" in (access.refusal(fetch) or "")
+    manager.save(config)
+    manager.config_path.write_text("{", encoding="utf-8")
+    assert "has not turned on" in (access.refusal(fetch) or "")
+    assert access.refusal(READ_FILE) is None
+
+    manager.save(config)
+    path.write_text('[roles.executor]\ntools = ["read_file"]\n', encoding="utf-8")
+    assert "does not give" in (access.refusal(fetch) or "")
+    path.unlink()
+    assert access.refusal(READ_FILE) == "the tool policy could not be read"

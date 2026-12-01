@@ -678,3 +678,150 @@ def test_chat_thinking_wraps_model_call_and_ends_before_reply(
     monkeypatch.setattr(conversation, "_say", lambda text: events.append(text))
     conversation._message("Hello")
     assert events == ["start", "model", "stop", "Done"]
+
+
+@pytest.mark.parametrize(
+    ("flags", "answer", "expected", "person_master"),
+    [
+        ({"runs_code": True}, False, "Code will be run for this task.", False),
+        ({"runs_code": True}, True, "Code will be run for this task.", False),
+        ({"master": True}, False, "One master model does the whole task: groq/test-model", False),
+        ({"master": True}, True, "One master model does the whole task: groq/test-model", False),
+        ({}, True, None, False),
+        ({}, True, None, True),
+    ],
+)
+def test_model_task_consent(
+    sessions: Sessions,
+    monkeypatch: pytest.MonkeyPatch,
+    flags: dict[str, bool],
+    answer: bool,
+    expected: str | None,
+    person_master: bool,
+) -> None:
+    import json
+
+    from desman import providers, runs
+    from desman.interlocutor import CHAT
+    from desman.llm.fake import FakeLLM
+    from desman.llm.router import Choice
+    from desman.planner import PLAN
+
+    configured()
+    llm = (
+        FakeLLM()
+        .on(
+            CHAT,
+            json.dumps({"type": "task", "title": "[bold]Title[/bold]", "goal": "Goal", **flags}),
+        )
+        .on(PLAN, '{"subtasks":[{"id":"one","description":"Goal","acceptance_criteria":"Done"}]}')
+    )
+    choice = Choice(providers.find("groq"), "test-model")
+    monkeypatch.setattr(
+        runs,
+        "models",
+        lambda *_args, **_kwargs: runs.Models(llm, None, master=(llm, None), master_choice=choice),
+    )
+    windows: list[str] = []
+
+    def confirm(question: str, *, default: bool) -> bool:
+        assert not default
+        windows.append(question)
+        return answer
+
+    monkeypatch.setattr(ui, "confirm", confirm)
+    context = Chat(sessions, background_tasks=True)
+    if person_master:
+        context._slash("/master on")
+    context._message("Please help")
+    if expected is None:
+        assert not windows
+    else:
+        [shown] = windows
+        assert "[bold]Title[/bold]\nGoal" in shown
+        assert expected in shown
+    tasks = sessions.conn.execute("SELECT id FROM tasks").fetchall()
+    if answer:
+        [row] = tasks
+        [subtask] = context.store.list_subtasks(row["id"])
+        assert subtask.master == (person_master or flags.get("master", False))
+        assert subtask.runs_code == flags.get("runs_code", False)
+    else:
+        assert not tasks
+        assert context.session_id is not None
+        assert any(
+            m.kind is Kind.EVENT and "Nothing started." in m.text
+            for m in sessions.messages(context.session_id)
+        )
+        [journal] = sessions.conn.execute("SELECT action FROM operator_log").fetchall()
+        assert journal["action"] == "operator_declined"
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [
+        ("plain", ["https://example.org/read"]),
+        ("typed", ["https://example.org/read", "https://example.org/model"]),
+        ("accept", ["https://example.org/read"]),
+        ("decline", []),
+    ],
+)
+def test_chat_prefetch_uses_written_or_explicitly_run_urls(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, mode: str, expected: list[str]
+) -> None:
+    import json
+
+    from desman import runs
+    from desman.config import Permissions, open_config
+    from desman.core.web import Web
+    from desman.interlocutor import CHAT
+    from desman.llm.fake import FakeLLM
+    from desman.planner import PLAN
+
+    open_config().save(make_config(configured=True, permissions=Permissions(network_access=True)))
+    goal = "Read https://example.org/read and https://example.org/model"
+    llm = (
+        FakeLLM()
+        .on(
+            CHAT,
+            json.dumps(
+                {
+                    "type": "task",
+                    "title": "Read links",
+                    "goal": goal,
+                    "runs_code": mode in ("accept", "decline"),
+                }
+            ),
+        )
+        .on(PLAN, '{"subtasks":[{"id":"one","description":"Read","acceptance_criteria":"Done"}]}')
+    )
+    monkeypatch.setattr(runs, "models", lambda *_args, **_kwargs: runs.Models(llm, None))
+    requests: list[str] = []
+
+    def page(self: Web, url: str) -> dict[str, str]:
+        requests.append(url)
+        return {"url": url, "text": "Short document"}
+
+    def confirm(question: str, *, default: bool) -> bool:
+        assert mode in ("accept", "decline") and not default
+        assert not requests
+        assert "Fetch before starting: https://example.org/read" in question
+        assert "Fetch before starting: https://example.org/model" not in question
+        return mode == "accept"
+
+    monkeypatch.setattr(Web, "page", page)
+    monkeypatch.setattr(ui, "confirm", confirm)
+    context = Chat(sessions, background_tasks=True)
+    context.session_id = sessions.add(
+        None,
+        Role.USER,
+        "Please help with https://example.org/read and https://example.org/model-longer",
+    ).session_id
+    if mode == "typed":
+        context._typed(f'run --runs-code "{goal}"')
+        [row] = sessions.conn.execute("SELECT id FROM tasks").fetchall()
+        [subtask] = context.store.list_subtasks(row["id"])
+        assert subtask.runs_code
+    else:
+        context._message("Please read that.")
+    assert requests == expected

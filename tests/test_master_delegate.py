@@ -348,6 +348,9 @@ def test_chat_master_bypasses_planner(
     config = make_config(configured=True, language="en")
     open_config().save(config)
     monkeypatch.setattr(runs, "models", lambda *a, **kw: runs.Models(llm, None))
+    asked: list[str] = []
+    # Only the model's own "master" asks the person; their /master and typed run do not.
+    monkeypatch.setattr(ui, "confirm", lambda question, *a, **kw: asked.append(question) or True)
     chat = Chat(Sessions(store.conn), background_tasks=True, temporary=selection == "temporary")
     if selection in ("switch", "temporary"):
         assert chat._slash("/master")
@@ -368,6 +371,7 @@ def test_chat_master_bypasses_planner(
     [sub] = store.list_subtasks(row["id"])
     assert sub.master and sub.acceptance_criteria == MASTER_CRITERIA
     assert not calls(llm, "Plan task")
+    assert bool(asked) == (selection == "turn")
     if selection in ("switch", "temporary"):
         assert chat._slash("/master off") and not chat.master_mode
 

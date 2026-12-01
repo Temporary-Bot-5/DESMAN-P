@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from click.testing import CliRunner, Result
 
+from conftest import FakeClock
 from desman import runs
 from desman.cli import cli
 from desman.config import ConfigManager, default_config_path
@@ -350,17 +351,30 @@ def test_a_coordinator_cannot_be_put_together_while_blocked(here: Package) -> No
         runs.summarizer(store, runs.Models(FakeLLM(), None))
 
 
-def test_a_running_worker_stops_at_a_later_change(here: Package) -> None:
+@pytest.mark.parametrize(
+    ("worker", "when"),
+    [
+        (True, "execution"),
+        (False, "execution"),
+        (True, "review"),
+        (False, "review"),
+        (True, "preemption"),
+        (True, "preparation"),
+    ],
+)
+def test_a_running_worker_stops_at_a_later_change(
+    here: Package, worker: bool, when: str, clock: FakeClock
+) -> None:
     """A change made while a worker runs stops it before its next step, holding nothing: the
     rest of the work waits for the approval."""
     import functools
 
     from desman.core.coordinator import Coordinator, Review, Success, Verdict, Work
-    from desman.core.models import SubtaskSpec, TaskSpec
+    from desman.core.models import Priority, SubtaskSpec, TaskSpec
     from desman.core.states import SubtaskStatus
     from desman.core.store import Store
 
-    store = Store(db.open_db(":memory:"))
+    store = Store(db.open_db(":memory:"), clock=clock)
     task_id = store.create_task(
         TaskSpec(
             goal="g",
@@ -371,22 +385,54 @@ def test_a_running_worker_stops_at_a_later_change(here: Package) -> None:
         )
     )
 
+    critical: str | None = None
+
     def execute(work: Work) -> Success:
-        here.edit("agents.py", b"REVIEW = 'changed while running'\n")
+        nonlocal critical
+        if when != "review":
+            here.edit("agents.py", b"REVIEW = 'changed while executing'\n")
+        if when == "preemption":
+            critical = store.create_task(
+                TaskSpec(
+                    goal="urgent",
+                    priority=Priority.CRITICAL,
+                    subtasks=[SubtaskSpec(description="urgent", acceptance_criteria="ok")],
+                )
+            )
+            work.heartbeat(None)
         return Success(content={"done": work.subtask.description})
+
+    def review(*_args: Any) -> Review:
+        if when == "review":
+            here.edit("agents.py", b"REVIEW = 'changed while reviewing'\n")
+        return Review(verdict=Verdict.ACCEPT)
+
+    def prepare() -> None:
+        here.edit("agents.py", b"REVIEW = 'changed while preparing'\n")
 
     coordinator = Coordinator(
         store,
         execute,
-        lambda subtask, artifact: Review(verdict=Verdict.ACCEPT),
+        review,
         gate=functools.partial(runs.guard, store),
+        sleep=clock.sleep,
     )
     with pytest.raises(Exception, match="Protected files changed"):
-        coordinator.work(until_idle=True)
+        if worker:
+            coordinator.work(
+                until_idle=True, before_tick=prepare if when == "preparation" else None
+            )
+        else:
+            coordinator.run(task_id)
     statuses = sorted(s.status for s in store.list_subtasks(task_id))
-    assert coordinator.executed == 1
+    assert coordinator.executed == (0 if when == "preparation" else 1)
     assert SubtaskStatus.READY in statuses  # the second was never claimed
     assert all(s.lease_owner is None for s in store.list_subtasks(task_id))
+    if when == "preemption":
+        assert critical is not None
+        [urgent] = store.list_subtasks(critical)
+        assert urgent.status is SubtaskStatus.READY
+        assert urgent.lease_owner is None
 
 
 # ── The chat ─────────────────────────────────────────────────────────────────
@@ -459,3 +505,43 @@ def test_the_chat_approves_only_after_the_window(fake: FakeLLM, here: Package) -
         "operator_protected_approved",
         "operator_command",
     ]
+
+
+def test_page_protected_approval_requires_confirmation(
+    here: Package, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from desman import ui
+    from desman.chat import Chat
+    from desman.config import open_config
+
+    open_config().save(make_config())
+    assert protected.changes(conn) == []
+    here.edit("agents.py", b"")
+    windows: list[str] = []
+
+    def decline(question: str, *, default: bool) -> bool:
+        assert not default
+        windows.append(question)
+        return False
+
+    monkeypatch.setattr(ui, "confirm", decline)
+    action = ui.SettingsAction.model_validate(
+        {
+            "type": "settings",
+            "id": "test",
+            "change": {"section": "protected", "operation": "approve"},
+        }
+    )
+    Chat(Sessions(conn))._settings_action(action)
+    [window] = windows
+    assert "desman/agents.py: changed" in window
+    assert protected.changes(conn) != []
+    assert approvals(conn) == [("release", None)]
+
+
+def test_typed_chat_protected_approval_requires_confirmation(fake: FakeLLM, here: Package) -> None:
+    desman("protected")
+    here.edit("agents.py", b"")
+    result = chat("/protected approve", "n", "/exit")
+    assert "desman/agents.py: changed" in result.output
+    assert protected.changes(db.open_db()) != []

@@ -10,6 +10,12 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Code will be run for this task.": "Für diese Aufgabe wird Code ausgeführt.",
+    "One master model does the whole task: {provider}/{model}": "Ein Master-Modell bearbeitet die gesamte Aufgabe: {provider}/{model}",
+    "Fetch before starting: {url}": "Vor dem Start abrufen: {url}",
+    "Start this task?": "Diese Aufgabe starten?",
+    "Nothing started.": "Es wurde nichts gestartet.",
+    "The person declined. Nothing started.": "Die Person hat abgelehnt. Es wurde nichts gestartet.",
     # Registry operator activity (O.4)
     "Appointer": "Ernennungsstelle",
     "Cluster results": "Clusterergebnisse",

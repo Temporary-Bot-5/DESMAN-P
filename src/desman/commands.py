@@ -1626,12 +1626,13 @@ def _permissions(ctx: Context, args: PermissionArgs) -> Outcome | Proposal:
         else t("No longer allow agents to {what} ({name})", what=labels[name], name=name)
         for name, _, now in changes
     ]
+    grants = [name for name, _, now in changes if now]
     warnings = []
-    if any(name == "admin_rights" and now for name, _, now in changes):
+    if "admin_rights" in grants:
         warnings.append(t("admin_rights: agents may act with elevated privileges."))
 
     def apply() -> Outcome:
-        done = config_cli.set_permissions(ctx.manager, args.grant, args.revoke)
+        done = config_cli.set_permissions(ctx.manager, grants, args.revoke)
         config_cli.print_permission_changes(done)
         return Outcome(
             {
@@ -1640,7 +1641,7 @@ def _permissions(ctx: Context, args: PermissionArgs) -> Outcome | Proposal:
             }
         )
 
-    return Proposal(lines, apply, warnings)
+    return Proposal(lines, apply, warnings, confirm=bool(grants))
 
 
 def _protected_show(ctx: Context, args: ProtectedShowArgs) -> Outcome:
@@ -1672,7 +1673,7 @@ def _protected_approve(ctx: Context, args: ProtectedApproveArgs) -> Outcome | Pr
         protected_cli.print_approved(done)
         return Outcome({"approved": [c.model_dump(mode="json") for c in done]})
 
-    return Proposal(lines, apply, warnings)
+    return Proposal(lines, apply, warnings, confirm=True)
 
 
 # ── Tasks ────────────────────────────────────────────────────────────────────
@@ -1790,7 +1791,7 @@ def _run(ctx: Context, args: RunArgs) -> Proposal:
         ctx.start_task(title, args.goal, args.runs_code, args.master)
         return Outcome(None)
 
-    lines = [t("Start a task: {goal}", goal=actions.one_line(args.goal, 300))]
+    lines = [t("Start a task: {goal}", goal=args.goal)]
     if args.master:
         lines.append(t("Give the whole goal to one master module."))
     if args.runs_code:

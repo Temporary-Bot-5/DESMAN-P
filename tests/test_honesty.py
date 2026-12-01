@@ -513,7 +513,8 @@ def test_the_interlocutor_s_word_holds_a_failed_plan_to_running_code(fake: FakeL
     turn = {"type": "task", "title": "Crash test", "goal": "Crash-test calc.py", "runs_code": True}
     fake.on(CHAT, json.dumps(turn)).on("Plan task", "not json", "still not json")
     fake.on(RETELL, '{"text": "It needs shell_execution."}')
-    result = chat("crash test it")
+    result = chat("crash test it", "y")  # runs_code from the model: the person's window first
+    assert "Start this task?" in result.output
     assert "waits for you" in result.output
     [(task_id,)] = opened().execute("SELECT id FROM tasks").fetchall()
     [subtask] = Store(opened()).list_subtasks(task_id)

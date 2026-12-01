@@ -10,7 +10,7 @@
 [package]
 # The tool policy and the code that enforces it.
 "policy.toml" = "7813a26348d64d2e4b1101cf5c8d78933baccfd066e4b7ef963b680523c49474"
-"core/policy.py" = "f05e222d40b3ec68582960f9095fd826a90f0edccd907d8fec8441957f6223da"
+"core/policy.py" = "cc753001fe6838019eb932f71ef078311dbd6e54a546e39611fb2b5b44fbed06"
 # The reviewer (and the executor it judges).
 "agents.py" = "ccdabcf9d4dabf90a080f71ec516a52e41a6cb58d107104d11d7536b69a9b370"
 # Security rules: the sandbox for generated code, the workspace guard for files.

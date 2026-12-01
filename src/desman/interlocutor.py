@@ -120,6 +120,7 @@ INTERLOCUTOR_SYSTEM = (
     "(testing a program, a crash test, measuring): it is then done only if it really ran. "
     'Give "master": true only when the person asks for one strong agent, one model, or the '
     "master module instead of splitting work among small models. "
+    "DESMAN asks the person in a confirmation window before starting a task you mark runs_code or master. "
     "A request to work on the pending_files is a task turn; DESMAN attaches them automatically. "
     "Work is always a task turn, never a command: the person asked for it already. A "
     "request for current information (prices, news, weather, latest versions, anything "

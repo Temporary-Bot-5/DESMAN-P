@@ -10,6 +10,12 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Code will be run for this task.": "此任务将运行代码。",
+    "One master model does the whole task: {provider}/{model}": "由一个主模型完成整个任务：{provider}/{model}",
+    "Fetch before starting: {url}": "开始前获取：{url}",
+    "Start this task?": "开始此任务吗？",
+    "Nothing started.": "未启动任何任务。",
+    "The person declined. Nothing started.": "用户已拒绝。未启动任何任务。",
     # Registry operator activity (O.4)
     "Appointer": "任命者",
     "Cluster results": "集群结果",

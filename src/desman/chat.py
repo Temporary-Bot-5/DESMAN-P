@@ -651,7 +651,7 @@ class Chat:
                         turn.node, config, models, interlocutor, NodeAuthor.INTERLOCUTOR
                     )
                     turn = turn.model_copy(update={"node": None})
-                self._task(turn, config, models, interlocutor)
+                self._task(turn, config, models, interlocutor, by_person=False)
             else:
                 if turn.text is not None:
                     self._say(turn.text, settle=False)
@@ -1006,6 +1006,7 @@ class Chat:
                 models,
                 interlocutor,
                 attached=attached,
+                by_person=True,
             )
 
         def resume_task(task_id: str) -> bool:
@@ -1203,8 +1204,7 @@ class Chat:
         )
 
     def _confirmed(self, proposal: commands.Proposal, *, in_prompt: bool = False) -> bool:
-        """The window of a change: what it does, as the command worded it, and the person's
-        answer. Nothing the model said is shown here or counts as an answer."""
+        """Show the proposal as plain text and wait for the person's answer."""
         try:
             if in_prompt:
                 return ui.confirm(
@@ -1380,6 +1380,7 @@ class Chat:
         models: runs.Models,
         interlocutor: Interlocutor | None,
         *,
+        by_person: bool,
         attached: list[task_files.Given] | None = None,
     ) -> None:
         master = models.master_status() if turn.master or self.master_mode else None
@@ -1390,6 +1391,62 @@ class Chat:
         access = self._access(config, sandbox)
         if access is None:
             return
+        urls = documents.reading_urls(turn.goal)
+        if urls and not by_person:
+            messages = self.sessions.messages(self.session_id) if self.session_id else []
+            written = {
+                url
+                for message in messages
+                if message.role is Role.USER and message.kind is Kind.MESSAGE
+                for url in documents.urls(message.text, limit=None)
+            }
+            urls = [url for url in urls if url in written]
+        if not by_person and (turn.runs_code or turn.master):
+            if urls and not runs.document_fetch_allowed(access):
+                urls = []
+            lines = [turn.title, turn.goal]
+            if turn.runs_code:
+                lines.append(t("Code will be run for this task."))
+            if master is not None:
+                if master.choice is None:
+                    lines.append(t("Give the whole goal to one master module."))
+                else:
+                    lines.append(
+                        t(
+                            "One master model does the whole task: {provider}/{model}",
+                            provider=master.choice.provider.id,
+                            model=master.choice.model,
+                        )
+                    )
+            lines.extend(t("Fetch before starting: {url}", url=url) for url in urls)
+            before = self._saved_config()
+            proposal = commands.Proposal(
+                lines, lambda: commands.Outcome(None), question=t("Start this task?")
+            )
+            try:
+                confirmed = self._confirmed(proposal, in_prompt=self.background_tasks)
+            except (ui.Cancelled, click.Abort):
+                confirmed = False
+            entry = commands.find("run")
+            assert entry is not None
+            self._journal(
+                entry,
+                commands.RunArgs(
+                    title=turn.title, goal=turn.goal, runs_code=turn.runs_code, master=turn.master
+                ),
+                confirmed,
+                before,
+            )
+            if not confirmed:
+                ui.note(t("Nothing started."))
+                self._result(t("The person declined. Nothing started."), None, config)
+                return
+            try:
+                runs.guard(self.store)
+            except click.ClickException as e:
+                ui.error(e.message)
+                self._result(e.message, None, config)
+                return
         root = workspace_root_for(self.store.conn)
         pending = self.pending_files.get(self.session_id or "")
         taken = pending.snapshot() if pending is not None else []
@@ -1405,9 +1462,11 @@ class Chat:
                         files=", ".join(f.path for f in handover.left),
                     )
                 )
-        reader = runs.document_web(turn.goal, config, self.store, access, self._http)
+        reader = (
+            runs.document_web(turn.goal, config, self.store, access, self._http) if urls else None
+        )
         fetched = (
-            documents.prefetch(turn.goal, reader, allowed=True)
+            documents.prefetch(turn.goal, reader, allowed=True, only=urls)
             if reader is not None
             else documents.Prefetched([], [])
         )
@@ -2368,6 +2427,10 @@ class Chat:
                                 "uninstall",
                             )
                         )
+                        if not confirm:
+                            notices.warnings.extend(
+                                notices.redact(warning) for warning in made.warnings
+                            )
                         made = (
                             made.apply()
                             if not confirm or self._confirmed(made, in_prompt=True)

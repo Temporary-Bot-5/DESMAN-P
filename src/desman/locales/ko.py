@@ -10,6 +10,12 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Code will be run for this task.": "이 작업에서 코드가 실행됩니다.",
+    "One master model does the whole task: {provider}/{model}": "마스터 모델 하나가 전체 작업을 수행합니다: {provider}/{model}",
+    "Fetch before starting: {url}": "시작 전에 가져올 주소: {url}",
+    "Start this task?": "이 작업을 시작할까요?",
+    "Nothing started.": "아무 작업도 시작되지 않았습니다.",
+    "The person declined. Nothing started.": "사용자가 거절했습니다. 아무 작업도 시작되지 않았습니다.",
     # Registry operator activity (O.4)
     "Appointer": "임명자",
     "Cluster results": "클러스터 결과",

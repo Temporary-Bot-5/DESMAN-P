@@ -10,6 +10,12 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Code will be run for this task.": "Bu görev için kod çalıştırılacak.",
+    "One master model does the whole task: {provider}/{model}": "Görevin tamamını tek bir ana model yapar: {provider}/{model}",
+    "Fetch before starting: {url}": "Başlamadan önce getirilecek adres: {url}",
+    "Start this task?": "Bu görev başlatılsın mı?",
+    "Nothing started.": "Hiçbir şey başlatılmadı.",
+    "The person declined. Nothing started.": "Kullanıcı reddetti. Hiçbir şey başlatılmadı.",
     # Registry operator activity (O.4)
     "Appointer": "Atayıcı",
     "Cluster results": "Küme sonuçları",
