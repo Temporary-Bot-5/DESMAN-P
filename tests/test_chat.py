@@ -743,7 +743,8 @@ def test_model_task_consent(
         lines = shown.splitlines()
         assert lines[0] == expected
         assert lines[1] == "Title: [bold]Title[/bold]"
-        assert shown.endswith(f"Goal: {goal}\nStart this task?")
+        preview = "\n".join(commands.task_preview("[bold]Title[/bold]", goal))
+        assert shown.endswith(f"{preview}\nStart this task?")
     tasks = sessions.conn.execute("SELECT id FROM tasks").fetchall()
     if answer:
         [row] = tasks
@@ -1048,10 +1049,11 @@ def test_model_run_window_shows_code_before_full_goal(
         context, commands.RunArgs(goal=goal, title="Line\nbreak", runs_code=True)
     )
     assert isinstance(proposal, commands.Proposal)
-    warning, title, preview = proposal.lines
+    warning, title, *preview = proposal.lines
     assert warning == "The work must run code."
     assert title == "Title: Line break"
-    assert preview == f"Goal: {goal}"
+    first, rest = goal.split("\n", 1)
+    assert preview == [f"Goal: {first}", f"    │ {rest}"]
     shown: list[Text] = []
     monkeypatch.setattr(ui, "out", shown.append)
     monkeypatch.setattr(ui, "section", lambda _: None)

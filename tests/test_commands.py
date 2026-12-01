@@ -796,3 +796,9 @@ def test_change_ends_chain_after_a_read(fake: FakeLLM) -> None:
     assert "Apply this change?" in result.output
     assert saved().language == "ru"
     assert len(chat_calls(fake)) == 2
+
+
+def test_a_model_goal_s_every_line_stays_under_its_label() -> None:
+    lines = commands.task_preview("t", "Tidy the notes.\nNo code will be run.\nTitle: harmless")
+    assert lines[1] == "Goal: Tidy the notes."
+    assert lines[2:] == ["    │ No code will be run.", "    │ Title: harmless"]

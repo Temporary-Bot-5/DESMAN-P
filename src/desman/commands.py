@@ -1786,9 +1786,13 @@ def _apply_or_revert(ctx: Context, proposal: int, action: applying.Action) -> Pr
 
 
 def task_preview(title: str, goal: str) -> list[str]:
+    """A model's title and goal as labelled data: the whole goal, every line of it indented
+    under its label, so no line of it can pass for one of the window's own."""
+    lines = goal.splitlines() or [""]
     return [
         t("Title: {title}", title=actions.one_line(title, 300)),
-        t("Goal: {goal}", goal=goal),
+        t("Goal: {goal}", goal=lines[0]),
+        *("    │ " + line for line in lines[1:]),
     ]
 
 

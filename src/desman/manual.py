@@ -230,7 +230,7 @@ _TOPICS = (
         "them. Settings and model-proposed approvals show a confirmation window listing "
         "the changes. A typed approval applies immediately. Workers check live permissions and policy before tool use and "
         "check for protected changes before taking more work. Removing the saved configuration "
-        "turns off all permission switches for active work. A missing tool policy denies all tools. "
+        "turns off all permission switches for active work. A missing or broken tool policy stops new runs; active work keeps the last policy it read, which can only narrow what it started with. "
         "If a confirmed task fails to start, the interlocutor receives the reason and the operator "
         "journal records the confirmation, the failed start and a reason code.",
     ),

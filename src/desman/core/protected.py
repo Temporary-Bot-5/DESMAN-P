@@ -130,6 +130,8 @@ def content(path: Path) -> bytes | None:
         return path.read_bytes().replace(b"\r\n", b"\n")
     except (FileNotFoundError, IsADirectoryError):
         return None
+    except OSError as e:  # unreadable: the guard reports it, never a raw crash
+        raise ProtectedError(f"{path}: cannot read it ({e})") from e
 
 
 def sha256(data: bytes | None) -> str | None:

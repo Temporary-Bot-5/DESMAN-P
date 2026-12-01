@@ -572,3 +572,19 @@ def test_typed_chat_protected_approval_runs_immediately(fake: FakeLLM, here: Pac
     result = chat("/protected approve", "/exit")
     assert "Approved 1 change" in result.output
     assert protected.changes(db.open_db()) == []
+
+
+def test_an_unreadable_protected_file_is_the_guard_s_error_not_a_crash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from desman.core import protected as protected_module
+
+    path = tmp_path / "f.py"
+    path.write_text("x")
+
+    def refuse(self: Path) -> bytes:
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "read_bytes", refuse)
+    with pytest.raises(protected_module.ProtectedError, match="cannot read it"):
+        protected_module.content(path)

@@ -1109,7 +1109,7 @@ class Chat:
                         run_attempted = True
                         try:
                             made = made.apply()
-                        except (Exception, KeyboardInterrupt) as e:
+                        except BaseException as e:  # the page's Stop is one too; re-raised
                             start_failure = type(e).__name__
                             raise
                         finally:
@@ -1644,7 +1644,7 @@ class Chat:
                 return code
             if on_created is not None:
                 on_created()
-        except (Exception, KeyboardInterrupt) as e:
+        except BaseException as e:  # the page's Stop is one too; re-raised
             failure = type(e).__name__
             raise
         finally:
