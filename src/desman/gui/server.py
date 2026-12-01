@@ -48,9 +48,13 @@ ASSETS = {
 }
 
 
+def _reopen_message() -> str:
+    return t("Open the address printed in the terminal that started DESMAN again.")
+
+
 def strings() -> dict[str, str]:
     return {
-        "reopen": t("Open the address printed by `desman gui` again."),
+        "reopen": _reopen_message(),
         "pause": t("Pause"),
         "resume": t("Resume"),
         "replace": t("Replace"),
@@ -395,16 +399,25 @@ class Server:
                 if len(launch_tokens) != 1 or not hmac.compare_digest(
                     launch_tokens[0].encode(), self.token.encode()
                 ):
-                    return Response(403)
+                    return Response(
+                        403,
+                        _reopen_message().encode("utf-8"),
+                        {"Content-Type": "text/plain; charset=utf-8"},
+                    )
+                old_token = self.token
                 self.token = secrets.token_urlsafe(32)
-                new_address = self.url
-            if self._on_new_address is not None:
-                self._on_new_address(new_address)
+                if self._on_new_address is not None:
+                    try:
+                        self._on_new_address(self.url)
+                    except Exception:
+                        self.token = old_token
             return Response(
                 303,
                 headers={
                     "Location": f"/#{self.session}",
-                    "Set-Cookie": f"desman={self.cookie}; HttpOnly; SameSite=Strict; Path=/",
+                    "Set-Cookie": (
+                        f"desman_{self.port}={self.cookie}; HttpOnly; SameSite=Strict; Path=/"
+                    ),
                 },
             )
         if method == "POST" and headers.get("origin") != f"http://{host}":
@@ -413,7 +426,7 @@ class Server:
         try:
             cookies = SimpleCookie()
             cookies.load(headers.get("cookie", ""))
-            cookie = cookies.get("desman")
+            cookie = cookies.get(f"desman_{self.port}")
             authenticated = cookie is not None and hmac.compare_digest(
                 cookie.value.encode(), self.cookie.encode()
             )

@@ -45,7 +45,7 @@ def app() -> Server:
 def headers(app: Server, **extra: str) -> dict[str, str]:
     return {
         "Host": f"127.0.0.1:{app.port}",
-        "Cookie": f"desman={app.cookie}",
+        "Cookie": f"desman_{app.port}={app.cookie}",
         "X-Desman-Session": app.session,
         "Origin": f"http://127.0.0.1:{app.port}",
         "Content-Type": "application/json",
@@ -63,7 +63,12 @@ def test_token_becomes_private_cookie_and_redirect() -> None:
     assert result.status == 303
     assert result.headers["Location"] == f"/#{app.session}"
     assert len({token, app.token, app.cookie, app.session}) == 4
-    assert app.handle("GET", path, request).status == 403
+    spent = app.handle("GET", path, request)
+    assert spent.status == 403
+    assert spent.headers["Content-Type"] == "text/plain; charset=utf-8"
+    assert (
+        spent.body.decode() == "Open the address printed in the terminal that started DESMAN again."
+    )
     assert addresses == [app.url]
     new_path = "/?" + urlsplit(addresses[0]).query
     reopened = app.handle("GET", new_path, request)
@@ -71,12 +76,36 @@ def test_token_becomes_private_cookie_and_redirect() -> None:
     assert reopened.headers == result.headers
     assert app.handle("GET", new_path, request).status == 403
     assert len(addresses) == 2 and addresses[1] == app.url
-    assert result.headers["Set-Cookie"] == f"desman={app.cookie}; HttpOnly; SameSite=Strict; Path=/"
+    assert result.headers["Set-Cookie"] == (
+        f"desman_12345={app.cookie}; HttpOnly; SameSite=Strict; Path=/"
+    )
     assert token not in result.headers["Set-Cookie"]
     assert token not in result.headers["Location"]
     assert app.session not in result.headers["Set-Cookie"]
-    assert app.handle("GET", "/?token=wrong", headers(app)).status == 403
+    wrong = app.handle("GET", "/?token=wrong", headers(app))
+    assert wrong == spent
     assert app.handle("GET", "/?token=日本", headers(app)).status == 403
+
+
+def test_failed_address_print_keeps_launch_token_valid() -> None:
+    addresses: list[str] = []
+
+    def show_address(address: str) -> None:
+        addresses.append(address)
+        if len(addresses) == 1:
+            raise BrokenPipeError
+
+    app = Server(WebFront(), 12345, poll_timeout=0, on_new_address=show_address)
+    path = "/?token=" + app.token
+    request = {"Host": "localhost:12345"}
+    result = app.handle("GET", path, request)
+    assert result.status == 303
+    assert result.headers["Location"] == f"/#{app.session}"
+    assert result.headers["Set-Cookie"].split(";", 1)[0] == headers(app)["Cookie"]
+    assert addresses[0] != app.url
+    assert app.handle("GET", path, request) == result
+    assert app.handle("GET", path, request).status == 403
+    assert addresses[1] == app.url
 
 
 def test_concurrent_launch_token_use_has_one_winner(app: Server) -> None:
@@ -162,12 +191,17 @@ def test_host_rejected_even_for_token(app: Server, host: str) -> None:
         assert app.handle("GET", path, headers(app, Host=host)).status == 403
 
 
-@pytest.mark.parametrize("cookie", ["", "desman=wrong", "other=value"])
+@pytest.mark.parametrize("cookie", ["", "desman_12345=wrong", "other=value"])
 def test_every_route_requires_cookie(app: Server, cookie: str) -> None:
     for path in ("/", "/app.js", "/app.css", "/strings.json"):
         assert app.handle("GET", path, headers(app, Cookie=cookie)).status == 403
     for path in ("/events?after=0", "/answer", "/stop", "/missing"):
         assert app.handle("GET", path, headers(app, Cookie=cookie)).status == 401
+
+
+def test_cookie_for_another_port_cannot_access_data(app: Server) -> None:
+    request = headers(app, Cookie=f"desman_12346={app.cookie}")
+    assert app.handle("GET", "/events", request).status == 401
 
 
 @pytest.mark.parametrize(
@@ -440,10 +474,12 @@ def test_gui_cli_busy_port_still_offers_port_option(monkeypatch: pytest.MonkeyPa
     assert "Use another --port" in result.output
 
 
-def test_strings_follow_language() -> None:
+def test_strings_follow_language(app: Server) -> None:
     i18n.set_language("ru")
     try:
         assert strings()["send"] == "Отправить"
+        response = app.handle("GET", "/?token=wrong", headers(app))
+        assert response.body.decode() == strings()["reopen"]
     finally:
         i18n.set_language("en")
 
@@ -465,6 +501,7 @@ def test_real_loopback_request() -> None:
         cookie = response.getheader("Set-Cookie")
         response.read()
         assert cookie is not None
+        assert cookie.startswith(f"desman_{app.port}=")
         connection.request("GET", "/", headers={"Cookie": cookie.split(";", 1)[0]})
         response = connection.getresponse()
         assert response.status == 200 and b"/app.js" in response.read()
@@ -568,6 +605,9 @@ def test_app_runs_wizard_then_dispatcher_on_main_thread_and_cleans_up(
         browser.append(url)
         if browser_result is None:
             raise webbrowser.Error("No default browser")
+        if not browser_result:
+            app = apps[0]
+            assert app.handle("GET", "/?" + urlsplit(url).query, headers(app)).status == 303
         return browser_result
 
     monkeypatch.setattr("desman.gui.app.webbrowser.open", open_browser)

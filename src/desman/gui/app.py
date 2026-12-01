@@ -81,7 +81,7 @@ def run(
                 opened = False
             if not opened:
                 with terminal_lock:
-                    ui.note(t("Open this address in your browser: {url}", url=app.url))
+                    ui.note(t("Open this address in your browser: {url}", url=launch_url))
         with ui.use(front), ui.chat_output(), front.capture():
             try:
                 manager = load_config()

@@ -15,7 +15,7 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
-    "Open the address printed by `desman gui` again.": "Снова откройте адрес, который выводит `desman gui`.",
+    "Open the address printed in the terminal that started DESMAN again.": "Снова откройте адрес, выведенный в терминале, из которого запустили DESMAN.",
     "Code will be run for this task.": "Для этой задачи будет запущен код.",
     "One master model does the whole task: {provider}/{model}": "Всю задачу выполнит одна модель-мастер: {provider}/{model}",
     "Fetch before starting: {url}": "Будет загружено перед запуском: {url}",

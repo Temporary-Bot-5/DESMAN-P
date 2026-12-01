@@ -290,7 +290,7 @@ function rejectSession() {
   clearInterval(panelsTimer);
   clearInterval(settingsTimer);
   clearInterval(operatorTimer);
-  const message = words.reopen || "Open the address printed by `desman gui` again.";
+  const message = words.reopen || "Open the address printed in the terminal that started DESMAN again.";
   $("status").textContent = message;
   if (operatorOpen) $("settings-result").textContent = message;
 }
