@@ -269,6 +269,8 @@ def strings() -> dict[str, str]:
         "op_why_result": t("its result came"),
         "op_why_job_given_up": t("a job gave up"),
         "op_why_operators_lost": t("its operators were lost"),
+        "op_why_too_few_owners": t("fewer than two other owners are free"),
+        "op_why_unnamed_owners": t("some online nodes have no owner (desman-registry owner)"),
         "op_nodes": t("Nodes"),
         "op_name": t("Name"),
         "op_owner": t("Owner"),
