@@ -1786,7 +1786,11 @@ def _apply_or_revert(ctx: Context, proposal: int, action: applying.Action) -> Pr
     return Proposal(proposals_cli.plan_lines(plan), apply, proposals_cli.cautions(ctx.store, plan))
 
 
-_CONTROL: Final = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]")
+# Control and invisible format characters (escapes, bidi overrides, zero-width), never \t or \n.
+_CONTROL: Final = re.compile(
+    r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e"
+    r"\u2060-\u206f\ufeff\ufff9-\ufffb]"
+)
 PREVIEW_WIDTH: Final = 72
 
 

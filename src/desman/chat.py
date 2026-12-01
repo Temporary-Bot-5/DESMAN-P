@@ -1276,8 +1276,7 @@ class Chat:
                 )
             ui.section(t("Confirm"))
             for line in proposal.lines:
-                # Never wrapped: a continuation would start at the margin, unlabelled.
-                ui.out(Text("  " + line, no_wrap=True, overflow="ellipsis"))
+                ui.out(Text("  " + line))
             for warning in proposal.warnings:
                 ui.warn(warning)
             return ui.confirm(proposal.question or t("Apply this change?"), default=False)
