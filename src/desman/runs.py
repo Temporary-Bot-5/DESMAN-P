@@ -40,7 +40,14 @@ from desman.agents import (
     llm_executor,
     llm_reviewer,
 )
-from desman.config import Config, ConfigError, MasterChoices, Tuning, open_config
+from desman.config import (
+    Config,
+    ConfigError,
+    ConfigManager,
+    MasterChoices,
+    Tuning,
+    open_config,
+)
 from desman.core import calls, holds, protected
 from desman.core import choices as module_choices
 from desman.core.context import DEFAULT_BUDGET_TOKENS, Knowledge
@@ -61,7 +68,15 @@ from desman.core.coordinator import (
 from desman.core.effects import evidence, last_review_tests, quote_sources
 from desman.core.models import Kind, Subtask, TaskSpec
 from desman.core.owner import current_owner, owner_is_gone
-from desman.core.policy import Access, PolicyError, Role, default_policy, switched_on
+from desman.core.policy import (
+    Access,
+    Permission,
+    Policy,
+    PolicyError,
+    Role,
+    default_policy,
+    switched_on,
+)
 from desman.core.retry import FailureKind, RetryPolicy, Strategy, strategy_for
 from desman.core.sandbox import MOUNT_POINT, Sandbox, SandboxUnavailable
 from desman.core.search import Tavily, client, open_sources
@@ -641,12 +656,45 @@ def label(llm: LLM) -> str:
     return str(getattr(llm, "label", llm.name))
 
 
+def _live_switches(
+    config: Config, load: Callable[[], Config], path: Path | None
+) -> Callable[[], frozenset[Permission]]:
+    """Read switches live and reuse successful reads of the same file version."""
+    if path is None:
+        manager = getattr(load, "__self__", None)
+        if isinstance(manager, ConfigManager):
+            path = manager.config_path
+    current = switched_on(config.permissions.model_dump())
+    stamp: tuple[int, int] | None = None
+
+    def read() -> frozenset[Permission]:
+        nonlocal stamp, current
+        try:
+            if path is None:
+                current = switched_on(load().permissions.model_dump())
+            else:
+                info = path.stat()
+                changed = (info.st_mtime_ns, info.st_size)
+                if changed != stamp:
+                    permissions = load().permissions
+                    after = path.stat()
+                    if (after.st_mtime_ns, after.st_size) == changed:
+                        current = switched_on(permissions.model_dump())
+                        stamp = changed
+        except (OSError, ConfigError):
+            pass  # The last good switches stay in force during a read failure.
+        return current
+
+    return read
+
+
 def executor_access(
     config: Config,
     *,
     stderr: bool = False,
     sandbox: Sandbox | None = None,
     load: Callable[[], Config] | None = None,
+    config_path: Path | None = None,
 ) -> Access:
     """What the executor's tools may do: the tool policy within the human's permissions. Warns
     about switches that are on but cannot work, and about admin_rights at every run."""
@@ -682,14 +730,20 @@ def executor_access(
             ),
             stderr=stderr,
         )
+    return Access(
+        _checked_policy(),
+        Role.EXECUTOR,
+        switched_on(permissions.model_dump()),
+        read_policy=default_policy,
+        read_switches=_live_switches(config, load, config_path) if load is not None else None,
+    )
+
+
+def _checked_policy() -> Policy:
     try:
-        default_policy()
+        return default_policy()
     except PolicyError as e:
         raise click.ClickException(t("Cannot use the tool policy: {error}", error=e)) from e
-    load = open_config().load if load is None else load
-    return Access(
-        default_policy, Role.EXECUTOR, lambda: switched_on(load().permissions.model_dump())
-    )
 
 
 def guard(store: Store) -> None:
@@ -1611,12 +1665,24 @@ def coordinator(
     )
 
 
+def network_executor_access(
+    policy: Policy, config: Config, load: Callable[[], Config], path: Path | None = None
+) -> Access:
+    return Access(
+        policy,
+        Role.NETWORK_EXECUTOR,
+        read_policy=default_policy,
+        read_switches=_live_switches(config, load, path),
+    )
+
+
 def network_crew(
     store: Store,
     config: Config,
     load: Callable[[], Config],
     *,
     given: Models | None = None,
+    access: Access | None = None,
     cache: bool = True,
     clock: Callable[[], datetime] | None = None,
 ) -> Crew | None:
@@ -1649,10 +1715,6 @@ def network_crew(
         except router.NoProvider:
             return None
     crew_models = lent_models
-    try:
-        default_policy()
-    except PolicyError as e:
-        raise click.ClickException(t("Cannot use the tool policy: {error}", error=e)) from e
     reviewer = crew_models.for_(calls.Role.REVIEWER)
     executor = llm_executor(
         crew_models.llm,
@@ -1673,13 +1735,7 @@ def network_crew(
             llm_reviewer(reviewer, clock=store.clock, tz=UTC),
             clock=store.clock,
         ),
-        # The person's switches as they are at each tool call, not at the worker's start: a
-        # permission turned off holds from the next call on (a config that fails: none on).
-        Access(
-            default_policy,
-            Role.NETWORK_EXECUTOR,
-            lambda: switched_on(load().permissions.model_dump()),
-        ),
+        access if access is not None else network_executor_access(_checked_policy(), config, load),
         strategies=functools.partial(strategy_for, other_model=crew_models.other is not None),
         providers=crew_models.labels,
         planner=crew_models.for_(calls.Role.NETWORK_PLANNER),

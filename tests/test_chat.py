@@ -708,11 +708,12 @@ def test_model_task_consent(
     from desman.planner import PLAN
 
     configured()
+    goal = "Goal\n" + "long " * 100
     llm = (
         FakeLLM()
         .on(
             CHAT,
-            json.dumps({"type": "task", "title": "[bold]Title[/bold]", "goal": "Goal", **flags}),
+            json.dumps({"type": "task", "title": "[bold]Title[/bold]", "goal": goal, **flags}),
         )
         .on(PLAN, '{"subtasks":[{"id":"one","description":"Goal","acceptance_criteria":"Done"}]}')
     )
@@ -738,14 +739,20 @@ def test_model_task_consent(
         assert not windows
     else:
         [shown] = windows
-        assert "[bold]Title[/bold]\nGoal" in shown
-        assert expected in shown
+        lines = shown.splitlines()
+        assert lines[0] == expected
+        assert lines[-3] == "[bold]Title[/bold]"
+        assert lines[-2].startswith("Goal long ")
+        assert len(lines[-2]) == 300
     tasks = sessions.conn.execute("SELECT id FROM tasks").fetchall()
     if answer:
         [row] = tasks
         [subtask] = context.store.list_subtasks(row["id"])
         assert subtask.master == (person_master or flags.get("master", False))
         assert subtask.runs_code == flags.get("runs_code", False)
+        if expected is not None:
+            [journal] = sessions.conn.execute("SELECT action FROM operator_log").fetchall()
+            assert journal["action"] == "operator_command"
     else:
         assert not tasks
         assert context.session_id is not None
@@ -761,6 +768,7 @@ def test_model_task_consent(
     ("mode", "expected"),
     [
         ("plain", ["https://example.org/read"]),
+        ("model-command", ["https://example.org/read"]),
         ("typed", ["https://example.org/read", "https://example.org/model"]),
         ("accept", ["https://example.org/read"]),
         ("decline", []),
@@ -780,19 +788,23 @@ def test_chat_prefetch_uses_written_or_explicitly_run_urls(
 
     open_config().save(make_config(configured=True, permissions=Permissions(network_access=True)))
     goal = "Read https://example.org/read and https://example.org/model"
+    turn: dict[str, object]
+    if mode == "model-command":
+        turn = {
+            "type": "command",
+            "name": "run",
+            "args": {"title": "Read links", "goal": goal, "runs_code": True},
+        }
+    else:
+        turn = {
+            "type": "task",
+            "title": "Read links",
+            "goal": goal,
+            "runs_code": mode in ("accept", "decline"),
+        }
     llm = (
         FakeLLM()
-        .on(
-            CHAT,
-            json.dumps(
-                {
-                    "type": "task",
-                    "title": "Read links",
-                    "goal": goal,
-                    "runs_code": mode in ("accept", "decline"),
-                }
-            ),
-        )
+        .on(CHAT, json.dumps(turn))
         .on(PLAN, '{"subtasks":[{"id":"one","description":"Read","acceptance_criteria":"Done"}]}')
     )
     monkeypatch.setattr(runs, "models", lambda *_args, **_kwargs: runs.Models(llm, None))
@@ -803,8 +815,12 @@ def test_chat_prefetch_uses_written_or_explicitly_run_urls(
         return {"url": url, "text": "Short document"}
 
     def confirm(question: str, *, default: bool) -> bool:
-        assert mode in ("accept", "decline") and not default
+        assert not default
         assert not requests
+        if mode == "model-command":
+            assert question == "Apply this change?"
+            return True
+        assert mode in ("accept", "decline")
         assert "Fetch before starting: https://example.org/read" in question
         assert "Fetch before starting: https://example.org/model" not in question
         return mode == "accept"
@@ -825,3 +841,79 @@ def test_chat_prefetch_uses_written_or_explicitly_run_urls(
     else:
         context._message("Please read that.")
     assert requests == expected
+
+
+def test_typed_permission_grant_runs_immediately(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configured()
+
+    def unexpected_confirmation(*_args: object, **_kwargs: object) -> bool:
+        pytest.fail("A typed grant should run immediately.")
+
+    monkeypatch.setattr(ui, "confirm", unexpected_confirmation)
+    Chat(sessions)._typed("permissions --grant shell_execution")
+    assert ConfigManager(default_config_path()).load().permissions.shell_execution
+
+
+@pytest.mark.parametrize("model_command", [False, True])
+def test_guard_failure_after_task_confirmation_is_not_journaled_as_started(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, model_command: bool
+) -> None:
+    import json
+
+    import click
+
+    from desman import runs
+    from desman.interlocutor import CHAT
+    from desman.llm.fake import FakeLLM
+
+    configured()
+    args = {"title": "Code", "goal": "Run code", "runs_code": True}
+    turn = (
+        {"type": "command", "name": "run", "args": args}
+        if model_command
+        else {"type": "task", **args}
+    )
+    llm = FakeLLM().on(CHAT, json.dumps(turn))
+    monkeypatch.setattr(runs, "models", lambda *_args, **_kwargs: runs.Models(llm, None))
+    confirmed = False
+
+    def guard(_store: object) -> None:
+        if confirmed:
+            raise click.ClickException("Protected files changed.")
+
+    def confirm(_question: str, *, default: bool) -> bool:
+        nonlocal confirmed
+        assert not default
+        confirmed = True
+        return True
+
+    monkeypatch.setattr(runs, "guard", guard)
+    monkeypatch.setattr(ui, "confirm", confirm)
+    Chat(sessions, background_tasks=True)._message("Please help")
+    assert confirmed
+    assert not sessions.conn.execute("SELECT id FROM tasks").fetchall()
+    assert not sessions.conn.execute("SELECT action FROM operator_log").fetchall()
+
+
+def test_model_run_window_shows_code_before_bounded_goal(sessions: Sessions) -> None:
+    from desman.config import open_config
+    from desman.core.store import Store
+
+    goal = "First line\n" + "long " * 100
+    context = commands.Context(
+        Store(sessions.conn), open_config(), start_task=lambda *_: None, resume_task=lambda _: False
+    )
+    entry = commands.find("run")
+    assert entry is not None
+    proposal = entry.handler(
+        context, commands.RunArgs(goal=goal, title="Line\nbreak", runs_code=True)
+    )
+    assert isinstance(proposal, commands.Proposal)
+    warning, title, preview = proposal.lines
+    assert warning == "The work must run code."
+    assert title == "Line break"
+    assert preview.startswith("Start a task: First line long ")
+    assert len(preview.removeprefix("Start a task: ")) == 300
+    assert "\n" not in preview

@@ -678,11 +678,15 @@ def worker(
             read_tuning=lambda: network_config.tuning,
             read_master=lambda: network_config.master,
         )
+        network_access = runs.network_executor_access(
+            access.policy, config, manager.load, manager.config_path
+        )
         crew = runs.network_crew(
             store,
             config,
             manager.load,
             given=models if source.fake is not None else None,
+            access=network_access,
             cache=not no_cache,
         )
         coordinator = runs.coordinator(
@@ -718,6 +722,7 @@ def worker(
                     current,
                     manager.load,
                     given=models if source.fake is not None else None,
+                    access=network_access,
                     cache=not no_cache,
                 )
                 network.work = coordinator.network is not None
@@ -1247,7 +1252,13 @@ def _first_for(models: runs.Models, kind: Kind) -> router.Choice | None:
 
 def _executor_access(as_json: bool, sandbox: Sandbox) -> Access:
     manager = load_config()
-    return runs.executor_access(manager.load(), stderr=as_json, sandbox=sandbox, load=manager.load)
+    return runs.executor_access(
+        manager.load(),
+        stderr=as_json,
+        sandbox=sandbox,
+        load=manager.load,
+        config_path=manager.config_path,
+    )
 
 
 def _drive(

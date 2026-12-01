@@ -539,9 +539,9 @@ def test_page_protected_approval_requires_confirmation(
     assert approvals(conn) == [("release", None)]
 
 
-def test_typed_chat_protected_approval_requires_confirmation(fake: FakeLLM, here: Package) -> None:
+def test_typed_chat_protected_approval_runs_immediately(fake: FakeLLM, here: Package) -> None:
     desman("protected")
     here.edit("agents.py", b"")
-    result = chat("/protected approve", "n", "/exit")
-    assert "desman/agents.py: changed" in result.output
-    assert protected.changes(db.open_db()) != []
+    result = chat("/protected approve", "/exit")
+    assert "Approved 1 change" in result.output
+    assert protected.changes(db.open_db()) == []

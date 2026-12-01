@@ -651,7 +651,7 @@ class Chat:
                         turn.node, config, models, interlocutor, NodeAuthor.INTERLOCUTOR
                     )
                     turn = turn.model_copy(update={"node": None})
-                self._task(turn, config, models, interlocutor, by_person=False)
+                self._task(turn, config, models, interlocutor, by_person=False, asked=False)
             else:
                 if turn.text is not None:
                     self._say(turn.text, settle=False)
@@ -998,15 +998,19 @@ class Chat:
             ui.error(t("DESMAN needs configuring before this command can use models."))
             return False
 
+        task_started: bool | None = None
+
         def start_task(title: str, goal: str, runs_code: bool, master: bool) -> None:
+            nonlocal task_started
             assert models is not None
-            self._task(
+            task_started = self._task(
                 NewTask(type="task", title=title, goal=goal, runs_code=runs_code, master=master),
                 config,
                 models,
                 interlocutor,
                 attached=attached,
-                by_person=True,
+                by_person=typed,
+                asked=not typed,
             )
 
         def resume_task(task_id: str) -> bool:
@@ -1082,6 +1086,8 @@ class Chat:
                         for warning in made.warnings:
                             ui.warn(warning)
                     made = made.apply()
+                    if task_started is False:
+                        return False
         except click.ClickException as e:
             ui.error(e.format_message())
             self._result(
@@ -1381,16 +1387,18 @@ class Chat:
         interlocutor: Interlocutor | None,
         *,
         by_person: bool,
+        asked: bool,
         attached: list[task_files.Given] | None = None,
-    ) -> None:
+    ) -> bool:
+        """Start the task, with user-written goals and prior consent tracked separately."""
         master = models.master_status() if turn.master or self.master_mode else None
         if master is not None and master.models is None and models.choice is not None:
             ui.error(master.problem or t("No model ready for a master module."))
-            return
+            return False
         sandbox = Sandbox()
         access = self._access(config, sandbox)
         if access is None:
-            return
+            return False
         urls = documents.reading_urls(turn.goal)
         if urls and not by_person:
             messages = self.sessions.messages(self.session_id) if self.session_id else []
@@ -1401,10 +1409,12 @@ class Chat:
                 for url in documents.urls(message.text, limit=None)
             }
             urls = [url for url in urls if url in written]
-        if not by_person and (turn.runs_code or turn.master):
+        needs_consent = not by_person and not asked and (turn.runs_code or turn.master)
+        consent: tuple[commands.Entry, commands.RunArgs, Config | None] | None = None
+        if needs_consent:
             if urls and not runs.document_fetch_allowed(access):
                 urls = []
-            lines = [turn.title, turn.goal]
+            lines: list[str] = []
             if turn.runs_code:
                 lines.append(t("Code will be run for this task."))
             if master is not None:
@@ -1419,6 +1429,7 @@ class Chat:
                         )
                     )
             lines.extend(t("Fetch before starting: {url}", url=url) for url in urls)
+            lines.extend(actions.one_line(value, 300) for value in (turn.title, turn.goal))
             before = self._saved_config()
             proposal = commands.Proposal(
                 lines, lambda: commands.Outcome(None), question=t("Start this task?")
@@ -1429,24 +1440,21 @@ class Chat:
                 confirmed = False
             entry = commands.find("run")
             assert entry is not None
-            self._journal(
-                entry,
-                commands.RunArgs(
-                    title=turn.title, goal=turn.goal, runs_code=turn.runs_code, master=turn.master
-                ),
-                confirmed,
-                before,
+            args = commands.RunArgs(
+                title=turn.title, goal=turn.goal, runs_code=turn.runs_code, master=turn.master
             )
             if not confirmed:
+                self._journal(entry, args, False, before)
                 ui.note(t("Nothing started."))
                 self._result(t("The person declined. Nothing started."), None, config)
-                return
+                return False
             try:
                 runs.guard(self.store)
             except click.ClickException as e:
                 ui.error(e.message)
                 self._result(e.message, None, config)
-                return
+                return False
+            consent = entry, args, before
         root = workspace_root_for(self.store.conn)
         pending = self.pending_files.get(self.session_id or "")
         taken = pending.snapshot() if pending is not None else []
@@ -1553,7 +1561,10 @@ class Chat:
                         error=e,
                     )
                 )
-            return
+            return False
+        if consent is not None:
+            entry, args, before = consent
+            self._journal(entry, args, True, before)
         if pending is not None:
             pending.consume(taken)
         ref = self.store.short_id(task_id)
@@ -1593,11 +1604,11 @@ class Chat:
                     ),
                     task_id,
                 )
-        if self.background_tasks:
-            return
-        self._work(
-            task_id, ref, config, models, access, interlocutor, sandbox, document_reader=reader
-        )
+        if not self.background_tasks:
+            self._work(
+                task_id, ref, config, models, access, interlocutor, sandbox, document_reader=reader
+            )
+        return True
 
     def _sources(self, turn: NewTask) -> list[tuple[str, str]]:
         """The tasks of `turn.files_from` (id and short ref) that are this session's own; the
@@ -1636,8 +1647,12 @@ class Chat:
 
     def _access(self, config: Config, sandbox: Sandbox) -> Access | None:
         try:
+            manager = open_config()
+            access = runs.executor_access(
+                config, sandbox=sandbox, load=manager.load, config_path=manager.config_path
+            )
             runs.guard(self.store)
-            return runs.executor_access(config, sandbox=sandbox)
+            return access
         except click.ClickException as e:
             ui.error(e.message)
             return None
@@ -2424,8 +2439,11 @@ class Chat:
                                 "models remove",
                                 "global join",
                                 "config reset",
+                                "protected approve",
                                 "uninstall",
                             )
+                            or isinstance(args, commands.PermissionArgs)
+                            and bool(args.grant)
                         )
                         if not confirm:
                             notices.warnings.extend(

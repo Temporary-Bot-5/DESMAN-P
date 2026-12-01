@@ -1641,7 +1641,7 @@ def _permissions(ctx: Context, args: PermissionArgs) -> Outcome | Proposal:
             }
         )
 
-    return Proposal(lines, apply, warnings, confirm=bool(grants))
+    return Proposal(lines, apply, warnings)
 
 
 def _protected_show(ctx: Context, args: ProtectedShowArgs) -> Outcome:
@@ -1673,7 +1673,7 @@ def _protected_approve(ctx: Context, args: ProtectedApproveArgs) -> Outcome | Pr
         protected_cli.print_approved(done)
         return Outcome({"approved": [c.model_dump(mode="json") for c in done]})
 
-    return Proposal(lines, apply, warnings, confirm=True)
+    return Proposal(lines, apply, warnings)
 
 
 # ── Tasks ────────────────────────────────────────────────────────────────────
@@ -1791,11 +1791,13 @@ def _run(ctx: Context, args: RunArgs) -> Proposal:
         ctx.start_task(title, args.goal, args.runs_code, args.master)
         return Outcome(None)
 
-    lines = [t("Start a task: {goal}", goal=args.goal)]
-    if args.master:
-        lines.append(t("Give the whole goal to one master module."))
+    lines: list[str] = []
     if args.runs_code:
         lines.append(t("The work must run code."))
+    if args.master:
+        lines.append(t("Give the whole goal to one master module."))
+    lines.append(actions.one_line(title, 300))
+    lines.append(t("Start a task: {goal}", goal=actions.one_line(args.goal, 300)))
     return Proposal(lines, apply)
 
 

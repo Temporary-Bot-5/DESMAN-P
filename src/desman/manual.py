@@ -173,9 +173,9 @@ _TOPICS = (
     Topic(
         "permissions",
         "what agents may do, their tools, the sandbox and the web",
-        "Tools require both role policy and user permission. "
+        "Tools need policy and user permission. "
         "network_access, shell_execution, fs_outside_access and admin_rights default to off. "
-        "Set them with `/permissions`, Settings or the wizard. Chat and Settings confirm grants.\n"
+        "Set via `/permissions`, Settings or setup. Confirm grants from Settings or models.\n"
         "Executors use task files without following symlinks. "
         "run_command needs shell_execution and a "
         "sandbox with a cleared environment, a system-call filter and time, memory and workspace limits. python3 -m pytest works in the sandbox. No network, so nothing can be pip-installed. Linux uses "
@@ -223,8 +223,8 @@ _TOPICS = (
         "all, and the chat says so. The person looks at what changed (`/protected "
         "show --diff`) and approves the files as they are (`/protected "
         "approve`), after which tasks run again. Agents cannot change these files or approve "
-        "them; in chat and Settings the approval is confirmed by the person in a window, after seeing "
-        "which files changed. Workers reread permissions and policy at each tool check and "
+        "them. Settings and model-proposed approvals show a confirmation window listing "
+        "the changes. A typed approval applies immediately. Workers check live permissions and policy before tool use and "
         "check for protected changes before taking more work.",
     ),
     Topic(

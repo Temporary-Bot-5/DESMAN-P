@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from desman import runs as runs_module
 from desman.cli import EXIT_DONE, cli
-from desman.config import ConfigManager, Permissions, default_config_path
+from desman.config import Config, ConfigManager, Permissions, default_config_path
 from desman.core import db
 from desman.core.policy import (
     POLICY_PATH,
@@ -249,13 +249,71 @@ def test_running_executor_reloads_permissions_and_policy(
     with manager.edit() as saved:
         saved.permissions.network_access = False
     assert "has not turned on" in (access.refusal(fetch) or "")
-    manager.save(config)
     manager.config_path.write_text("{", encoding="utf-8")
     assert "has not turned on" in (access.refusal(fetch) or "")
-    assert access.refusal(READ_FILE) is None
 
     manager.save(config)
-    path.write_text('[roles.executor]\ntools = ["read_file"]\n', encoding="utf-8")
+    assert access.refusal(fetch) is None
+    manager.config_path.write_text("{", encoding="utf-8")
+    assert access.refusal(fetch) is None
+    manager.config_path.unlink()
+    assert access.refusal(fetch) is None
+
+    write(path, '[roles.executor]\ntools = ["web_fetch", "read_file", "write_file"]\n')
+    extra = builtin_registry().get("write_file")
+    assert extra is not None and "does not give" in (access.refusal(extra) or "")
+    assert access.refusal(fetch) is None
+
+    write(path, '[roles.executor]\ntools = ["read_file"]\n')
     assert "does not give" in (access.refusal(fetch) or "")
+    write(path, "[roles.executor")
+    assert "does not give" in (access.refusal(fetch) or "")
+    assert access.refusal(READ_FILE) is None
     path.unlink()
-    assert access.refusal(READ_FILE) == "the tool policy could not be read"
+    assert "does not give" in (access.refusal(fetch) or "")
+    assert access.refusal(READ_FILE) is None
+
+
+def test_executor_access_uses_supplied_switches_without_a_loader() -> None:
+    manager = ConfigManager(default_config_path())
+    manager.save(make_config(permissions=Permissions(network_access=True)))
+    access = runs_module.executor_access(make_config())
+    fetch = builtin_registry().get("web_fetch")
+    assert fetch is not None
+    assert "has not turned on" in (access.refusal(fetch) or "")
+
+
+def test_live_access_reuses_unchanged_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from desman.core import policy as policy_module
+
+    manager = ConfigManager(tmp_path / "config.json")
+    config = make_config()
+    manager.save(config)
+    path = write(tmp_path / "policy.toml", '[roles.executor]\ntools = ["web_fetch"]\n')
+    monkeypatch.setattr(policy_module, "POLICY_PATH", path)
+    config_reads = policy_reads = 0
+
+    def load_config() -> Config:
+        nonlocal config_reads
+        config_reads += 1
+        return manager.load()
+
+    def read_policy(path: Path, known_tools: frozenset[str]) -> Policy:
+        nonlocal policy_reads
+        policy_reads += 1
+        return load_policy(path, known_tools)
+
+    monkeypatch.setattr(policy_module, "load_policy", read_policy)
+    access = runs_module.executor_access(config, load=load_config, config_path=manager.config_path)
+    fetch = builtin_registry().get("web_fetch")
+    assert fetch is not None
+    for _ in range(3):
+        assert "has not turned on" in (access.refusal(fetch) or "")
+    assert (config_reads, policy_reads) == (1, 1)
+    manager.save(make_config(permissions=Permissions(network_access=True)))
+    write(path, '[roles.executor]\ntools = ["web_fetch", "read_file"]\n')
+    for _ in range(3):
+        assert access.refusal(fetch) is None
+    assert (config_reads, policy_reads) == (2, 2)

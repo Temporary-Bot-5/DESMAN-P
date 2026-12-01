@@ -349,8 +349,14 @@ def test_chat_master_bypasses_planner(
     open_config().save(config)
     monkeypatch.setattr(runs, "models", lambda *a, **kw: runs.Models(llm, None))
     asked: list[str] = []
+
     # Only the model's own "master" asks the person; their /master and typed run do not.
-    monkeypatch.setattr(ui, "confirm", lambda question, *a, **kw: asked.append(question) or True)
+    def confirm(question: str, *, default: bool) -> bool:
+        assert not default
+        asked.append(question)
+        return True
+
+    monkeypatch.setattr(ui, "confirm", confirm)
     chat = Chat(Sessions(store.conn), background_tasks=True, temporary=selection == "temporary")
     if selection in ("switch", "temporary"):
         assert chat._slash("/master")
