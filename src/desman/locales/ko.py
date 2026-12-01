@@ -647,6 +647,7 @@ MESSAGES: dict[str, Forms] = {
     "Shortcut created: {path}": "바로 가기 생성됨: {path}",
     "Could not create shortcut: {error}": "바로 가기를 만들 수 없습니다: {error}",
     "Shortcuts are not supported on this system yet.": "이 시스템은 아직 바로 가기를 지원하지 않습니다.",
+    "To open the page again: {url}": "페이지를 다시 열려면: {url}",
     "Open this address in your browser: {url}": "브라우저에서 이 주소를 여세요: {url}",
     "Use /worker to work on unfinished tasks until idle.": "할 일이 없어질 때까지 미완료 작업을 처리하려면 /worker를 사용하세요.",
     "Create DESMAN shortcuts.": "DESMAN 바로 가기를 만듭니다.",

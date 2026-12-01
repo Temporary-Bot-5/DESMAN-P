@@ -343,8 +343,15 @@ class WebFront(ui.Front):
             force_terminal=True,
             color_system="truecolor",
         )
-        console.print(*items, soft_wrap=all(isinstance(item, (str, Text)) for item in items))
+        soft_wrap = all(isinstance(item, (str, Text)) for item in items)
         # Rich has no public hook for changing recorded segments before HTML export.
+        if not hasattr(console, "_record_buffer_lock") or not hasattr(console, "_record_buffer"):
+            plain = io.StringIO()
+            Console(file=plain, theme=ui.THEME, width=100, color_system=None).print(
+                *items, soft_wrap=soft_wrap
+            )
+            return escape(plain.getvalue())
+        console.print(*items, soft_wrap=soft_wrap)
         with console._record_buffer_lock:
             console._record_buffer[:] = [
                 Segment(segment.text, segment.style.clear_meta_and_links(), segment.control)

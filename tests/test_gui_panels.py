@@ -46,7 +46,7 @@ def panel_app(tmp_path: Path) -> Iterator[tuple[Server, Store]]:
 def test_panel_transport_guards(panel_app: tuple[Server, Store], path: str) -> None:
     app, _ = panel_app
     for method in ["GET", "POST"]:
-        assert app.handle(method, path, headers(app, Cookie=""), b"{}").status == 403
+        assert app.handle(method, path, headers(app, Cookie=""), b"{}").status == 401
         assert app.handle(method, path, headers(app, Host="evil"), b"{}").status == 403
     assert app.handle("POST", path, headers(app, Origin="evil"), b"{}").status == 403
     assert (

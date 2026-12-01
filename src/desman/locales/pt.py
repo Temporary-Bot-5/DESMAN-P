@@ -656,6 +656,7 @@ MESSAGES: dict[str, Forms] = {
     "Shortcut created: {path}": "Atalho criado: {path}",
     "Could not create shortcut: {error}": "Não foi possível criar o atalho: {error}",
     "Shortcuts are not supported on this system yet.": "Este sistema ainda não suporta atalhos.",
+    "To open the page again: {url}": "Para reabrir a página: {url}",
     "Open this address in your browser: {url}": "Abra este endereço no seu navegador: {url}",
     "Use /worker to work on unfinished tasks until idle.": "Use /worker para processar tarefas pendentes até não haver mais trabalho.",
     "Create DESMAN shortcuts.": "Criar atalhos do DESMAN.",

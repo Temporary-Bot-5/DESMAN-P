@@ -647,6 +647,7 @@ MESSAGES: dict[str, Forms] = {
     "Shortcut created: {path}": "Kısayol oluşturuldu: {path}",
     "Could not create shortcut: {error}": "Kısayol oluşturulamadı: {error}",
     "Shortcuts are not supported on this system yet.": "Bu sistemde kısayollar henüz desteklenmiyor.",
+    "To open the page again: {url}": "Sayfayı yeniden açmak için: {url}",
     "Open this address in your browser: {url}": "Bu adresi tarayıcınızda açın: {url}",
     "Use /worker to work on unfinished tasks until idle.": "Yapılacak iş kalmayana kadar tamamlanmamış görevleri işlemek için /worker kullanın.",
     "Create DESMAN shortcuts.": "DESMAN kısayolları oluştur.",

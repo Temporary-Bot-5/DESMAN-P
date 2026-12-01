@@ -289,7 +289,10 @@ function rejectSession() {
   sessionRejected = true;
   clearInterval(panelsTimer);
   clearInterval(settingsTimer);
-  $("status").textContent = words.reopen || "Open the address printed by `desman gui` again.";
+  clearInterval(operatorTimer);
+  const message = words.reopen || "Open the address printed by `desman gui` again.";
+  $("status").textContent = message;
+  if (operatorOpen) $("settings-result").textContent = message;
 }
 
 async function api(path, options = {}) {
@@ -297,7 +300,7 @@ async function api(path, options = {}) {
   const headers = new Headers(options.headers);
   headers.set("X-Desman-Session", session);
   const response = await fetch(path, {...options, headers});
-  if (response.status === 403) rejectSession();
+  if (response.status === 401) rejectSession();
   return response;
 }
 
@@ -602,7 +605,7 @@ async function poll() {
   }
 
   function updateThinking() {
-    if (!thinkingLine || thinkingSince == null) return;
+    if (sessionRejected || !thinkingLine || thinkingSince == null) return;
     const seconds = Math.max(0, Math.floor(Date.now() / 1000 - thinkingSince));
     thinkingLine.lastElementChild.textContent = words.thinking.replace("{seconds}", seconds);
   }
@@ -1279,7 +1282,7 @@ async function refreshSettings(redraw = false, languageChanged = false) {
       drawSettings();
       if (languageChanged && focused) $("settings-nav").querySelector('[aria-current="true"]')?.focus({preventScroll: true});
     }
-  } catch { if (!ended && !uninstallPending) $("settings-result").textContent = words.invalid; }
+  } catch { if (!ended && !sessionRejected && !uninstallPending) $("settings-result").textContent = words.invalid; }
 }
 
 function startSettingsTimer() {
@@ -1762,7 +1765,7 @@ async function operatorRead(view, params = {}) {
 }
 
 function openOperator() {
-  if (!operatorPresent || operatorOpen) return;
+  if (!operatorPresent || operatorOpen || sessionRejected) return;
   operatorOpen = true;
   operatorStatus = {};
   operatorTab = "status";
@@ -1772,13 +1775,13 @@ function openOperator() {
   drawOperator();
   refreshOperatorStatus();
   operatorTimer = setInterval(() => {
-    if (ended) clearInterval(operatorTimer);
+    if (ended || sessionRejected) clearInterval(operatorTimer);
     else if (!document.hidden && operatorOpen) refreshOperatorStatus();
   }, 30000);
 }
 
 async function refreshOperatorStatus() {
-  if (operatorStatusRequest) return;
+  if (sessionRejected || operatorStatusRequest) return;
   const epoch = operatorEpoch;
   const request = operatorRead("status");
   operatorStatusRequest = request;
@@ -1788,7 +1791,7 @@ async function refreshOperatorStatus() {
   finally {
     if (operatorStatusRequest === request) operatorStatusRequest = null;
   }
-  if (!operatorOpen || epoch !== operatorEpoch) return;
+  if (sessionRejected || !operatorOpen || epoch !== operatorEpoch) return;
   // A failed poll (timeout, 429) says nothing about the assignment: keep what was known, so
   // the panel is not redrawn and nothing typed in it is lost.
   if (status.has_key && status.error && !status.scopes && operatorStatus.scopes) {

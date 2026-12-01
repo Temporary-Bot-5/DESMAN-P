@@ -666,6 +666,7 @@ MESSAGES: dict[str, Forms] = {
     "Shortcut created: {path}": "Ярлык создан: {path}",
     "Could not create shortcut: {error}": "Не удалось создать ярлык: {error}",
     "Shortcuts are not supported on this system yet.": "Ярлыки для этой системы пока не поддерживаются.",
+    "To open the page again: {url}": "Чтобы снова открыть страницу: {url}",
     "Open this address in your browser: {url}": "Откройте этот адрес в браузере: {url}",
     "Use /worker to work on unfinished tasks until idle.": "Команда /worker обрабатывает незавершённые задачи, пока есть доступная работа.",
     "Create DESMAN shortcuts.": "Создать ярлыки DESMAN.",

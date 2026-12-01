@@ -55,6 +55,7 @@ const descendants = node => [node, ...node.children.flatMap(descendants)];
 (async () => {
   const values = new Map();
   const status = {};
+  const settingsResult = {};
   const cleared = [];
   let visiblePath;
   let requests = 0;
@@ -66,17 +67,19 @@ const descendants = node => [node, ...node.children.flatMap(descendants)];
       setItem(key, value) { values.set(key, value); },
       getItem(key) { return values.get(key); },
     },
-    $: () => status,
+    $: id => id === 'status' ? status : settingsResult,
     words: {reopen: 'Reopen the launch address'},
     panelsTimer: 1,
     settingsTimer: 2,
+    operatorTimer: 3,
+    operatorOpen: true,
     clearInterval: id => cleared.push(id),
     fetch: async (path, {headers}) => {
       requests++;
       assert.equal(path, '/usage');
       assert.equal(headers.get('X-Desman-Session'), 'page-session');
       assert.equal(headers.get('Content-Type'), 'application/json');
-      return {status: 403};
+      return {status: requests === 1 ? 403 : 401};
     },
   });
   const sessionCode = source.slice(source.indexOf('function readSession('), source.indexOf('let panelsTimer'));
@@ -85,9 +88,14 @@ const descendants = node => [node, ...node.children.flatMap(descendants)];
   assert.equal(visiblePath, '/');
   context.location.hash = '';
   assert.equal(vm.runInContext('readSession()', context), 'page-session');
-  await vm.runInContext('api("/usage", {headers: {"Content-Type": "application/json"}})', context);
+  const request = 'api("/usage", {headers: {"Content-Type": "application/json"}})';
+  assert.equal((await vm.runInContext(request, context)).status, 403);
+  assert.deepEqual(cleared, []);
+  assert.equal(status.textContent, undefined);
+  assert.equal((await vm.runInContext(request, context)).status, 401);
   assert.equal(status.textContent, 'Reopen the launch address');
-  assert.deepEqual(cleared, [1, 2]);
+  assert.equal(settingsResult.textContent, status.textContent);
+  assert.deepEqual(cleared, [1, 2, 3]);
   await assert.rejects(vm.runInContext('api("/usage")', context));
-  assert.equal(requests, 1);
+  assert.equal(requests, 2);
 })().catch(error => {console.error(error);process.exitCode=1;});

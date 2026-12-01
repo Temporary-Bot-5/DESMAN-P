@@ -253,7 +253,7 @@ def test_registries_cli_json_and_authenticated_gui_route(
         "X-Desman-Session": app.session,
     }
     requests.clear()
-    assert app.handle("GET", "/registries", {"Host": "localhost:12345"}).status == 403
+    assert app.handle("GET", "/registries", {"Host": "localhost:12345"}).status == 401
     assert app.handle("GET", "/registries", headers).status == 200
     assert requests == []
     manager.save(Config(configured=True))

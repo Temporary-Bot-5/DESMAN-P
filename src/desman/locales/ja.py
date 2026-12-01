@@ -647,6 +647,7 @@ MESSAGES: dict[str, Forms] = {
     "Shortcut created: {path}": "ショートカットを作成しました：{path}",
     "Could not create shortcut: {error}": "ショートカットを作成できませんでした：{error}",
     "Shortcuts are not supported on this system yet.": "このシステムのショートカットはまだサポートされていません。",
+    "To open the page again: {url}": "ページをもう一度開くには: {url}",
     "Open this address in your browser: {url}": "ブラウザーでこのアドレスを開いてください: {url}",
     "Use /worker to work on unfinished tasks until idle.": "未完了のタスクを処理するには /worker を使います。処理できる作業がなくなると停止します。",
     "Create DESMAN shortcuts.": "DESMAN のショートカットを作成します。",

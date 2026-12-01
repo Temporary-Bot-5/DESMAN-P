@@ -337,7 +337,7 @@ def test_local_endpoint_auth_redaction_failures(
     monkeypatch.setattr(httpx, "Client", lambda **kw: original(transport=httpx.MockTransport(fail)))
     local_models._tags_cache.clear()
     before = sessions.conn.total_changes
-    assert app.handle("GET", "/local-models?q=x", headers(app, Cookie="")).status == 403
+    assert app.handle("GET", "/local-models?q=x", headers(app, Cookie="")).status == 401
     response = app.handle("GET", "/local-models?q=x", headers(app))
     assert response.status == 200
     result = json.loads(response.body)

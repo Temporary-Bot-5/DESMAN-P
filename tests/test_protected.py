@@ -71,6 +71,7 @@ def test_manifest_covers_the_minimum_protected_set() -> None:
         "core/tools.py",
         "core/coordinator.py",
         "runs.py",
+        "core/web.py",
         "core/webguard.py",
         "docker_cli.py",
         "sandbox_cli.py",

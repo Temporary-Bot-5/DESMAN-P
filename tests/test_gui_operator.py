@@ -51,7 +51,7 @@ def test_operator_data_with_and_without_key(
     assert get(app, "/sessions")["operator_key"] is False
     assert get(app, "/settings")["operator_key"] is False
     assert get(app, "/operator") == {"has_key": False}
-    assert app.handle("GET", "/operator", headers(app, Cookie="")).status == 403
+    assert app.handle("GET", "/operator", headers(app, Cookie="")).status == 401
 
     key = sign.NodeKey.generate()
     operator.install_key(key)

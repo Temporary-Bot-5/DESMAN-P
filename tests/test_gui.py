@@ -8,13 +8,16 @@ import re
 import threading
 import webbrowser
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import click
 import pytest
 from click.testing import CliRunner
+from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
@@ -50,19 +53,43 @@ def headers(app: Server, **extra: str) -> dict[str, str]:
     }
 
 
-def test_token_becomes_private_cookie_and_redirect(app: Server) -> None:
-    result = app.handle("GET", "/?token=" + app.token, {"Host": "localhost:12345"})
+def test_token_becomes_private_cookie_and_redirect() -> None:
+    addresses: list[str] = []
+    app = Server(WebFront(), 12345, poll_timeout=0, on_new_address=addresses.append)
+    token = app.token
+    path = "/?token=" + token
+    request = {"Host": "localhost:12345"}
+    result = app.handle("GET", path, request)
     assert result.status == 303
     assert result.headers["Location"] == f"/#{app.session}"
-    assert len({app.token, app.cookie, app.session}) == 3
-    reopened = app.handle("GET", "/?token=" + app.token, {"Host": "localhost:12345"})
+    assert len({token, app.token, app.cookie, app.session}) == 4
+    assert app.handle("GET", path, request).status == 403
+    assert addresses == [app.url]
+    new_path = "/?" + urlsplit(addresses[0]).query
+    reopened = app.handle("GET", new_path, request)
+    assert reopened.status == 303
     assert reopened.headers == result.headers
+    assert app.handle("GET", new_path, request).status == 403
+    assert len(addresses) == 2 and addresses[1] == app.url
     assert result.headers["Set-Cookie"] == f"desman={app.cookie}; HttpOnly; SameSite=Strict; Path=/"
-    assert app.token not in result.headers["Set-Cookie"]
-    assert app.token not in result.headers["Location"]
+    assert token not in result.headers["Set-Cookie"]
+    assert token not in result.headers["Location"]
     assert app.session not in result.headers["Set-Cookie"]
     assert app.handle("GET", "/?token=wrong", headers(app)).status == 403
     assert app.handle("GET", "/?token=日本", headers(app)).status == 403
+
+
+def test_concurrent_launch_token_use_has_one_winner(app: Server) -> None:
+    path = "/?token=" + app.token
+    barrier = threading.Barrier(2, timeout=5)
+
+    def open_page() -> int:
+        barrier.wait()
+        return app.handle("GET", path, {"Host": "127.0.0.1:12345"}).status
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [pool.submit(open_page) for _ in range(2)]
+        assert sorted(request.result() for request in requests) == [303, 403]
 
 
 @pytest.mark.parametrize(
@@ -96,7 +123,7 @@ def test_data_requires_session_header(
         del request["X-Desman-Session"]
     else:
         request["X-Desman-Session"] = session
-    assert app.handle(method, path, request, b"{}").status == 403
+    assert app.handle(method, path, request, b"{}").status == 401
 
 
 @pytest.mark.parametrize(
@@ -137,17 +164,10 @@ def test_host_rejected_even_for_token(app: Server, host: str) -> None:
 
 @pytest.mark.parametrize("cookie", ["", "desman=wrong", "other=value"])
 def test_every_route_requires_cookie(app: Server, cookie: str) -> None:
-    for path in (
-        "/",
-        "/app.js",
-        "/app.css",
-        "/strings.json",
-        "/events?after=0",
-        "/answer",
-        "/stop",
-        "/missing",
-    ):
+    for path in ("/", "/app.js", "/app.css", "/strings.json"):
         assert app.handle("GET", path, headers(app, Cookie=cookie)).status == 403
+    for path in ("/events?after=0", "/answer", "/stop", "/missing"):
+        assert app.handle("GET", path, headers(app, Cookie=cookie)).status == 401
 
 
 @pytest.mark.parametrize(
@@ -513,6 +533,10 @@ def test_app_runs_wizard_then_dispatcher_on_main_thread_and_cleans_up(
 
         def run(self) -> None:
             assert threading.current_thread() is threading.main_thread()
+            app = apps[0]
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                opened = pool.submit(app.handle, "GET", "/?token=" + app.token, headers(app))
+                assert opened.result().status == 303
             if interrupted:
                 raise KeyboardInterrupt
             click.echo("command output")
@@ -551,11 +575,14 @@ def test_app_runs_wizard_then_dispatcher_on_main_thread_and_cleans_up(
     [app] = apps
     assert seen == ["wizard", "banner", "chat", "pool start", "pool stop", "shutdown", "closed"]
     output = capsys.readouterr().out
-    assert browser == [app.url] and app.url in output
-    assert (f"Open this address in your browser: {app.url}" in output) is (not browser_result)
+    [launch_url] = browser
+    assert launch_url != app.url and launch_url in output
+    assert (f"Open this address in your browser: {launch_url}" in output) is (not browser_result)
+    assert f"To open the page again: {app.url}" in output
     assert pauses == [0.5] and app.front.ended
     assert list(app.front.events)[-1]["type"] == "end"
     captured = json.dumps(list(app.front.events))
+    assert app.url not in captured
     assert "wizard output" in captured
     assert ("command output" in captured) is not interrupted
     click.echo("restored")
@@ -594,6 +621,21 @@ def test_output_drops_links_and_preserves_colour(table_cell: bool) -> None:
     html = front.events[-1]["html"]
     assert "label" in html and "color: #800000" in html
     assert "<a" not in html and "<base" not in html and "example.invalid" not in html
+
+
+@pytest.mark.parametrize("attribute", ["_record_buffer", "_record_buffer_lock"])
+def test_render_without_rich_recording_internals_is_escaped(
+    monkeypatch: pytest.MonkeyPatch, attribute: str
+) -> None:
+    class ConsoleWithoutRecordingAttribute(Console):
+        def __init__(self, **kwargs: Any) -> None:
+            super().__init__(**kwargs)
+            delattr(self, attribute)
+
+    monkeypatch.setattr("desman.gui.front.Console", ConsoleWithoutRecordingAttribute)
+    html = WebFront.render(Text("<a>label</a>", style="link https://example.invalid/"))
+    assert html == "&lt;a&gt;label&lt;/a&gt;\n"
+    assert "<a" not in html
 
 
 def test_prose_is_not_hard_wrapped_but_tables_keep_their_layout() -> None:

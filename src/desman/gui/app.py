@@ -42,7 +42,14 @@ def run(
 ) -> None:
     """Keep setup and navigation on the main thread; model turns own their sessions."""
     front = WebFront()
-    app = Server(front, port)
+    terminal = ui.console()
+    terminal_lock = threading.Lock()
+
+    def show_address(url: str) -> None:
+        with terminal_lock:
+            terminal.print(t("To open the page again: {url}", url=url), soft_wrap=True)
+
+    app = Server(front, port, on_new_address=show_address)
     try:
         server = http_server(app)
     except OSError as exc:
@@ -57,6 +64,7 @@ def run(
             ),
             detail=t("Port {port} is busy.", port=port) if port else (exc.strerror or str(exc)),
         ) from exc
+    launch_url = app.url
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     try:
         thread.start()
@@ -64,14 +72,16 @@ def run(
         server.server_close()
         raise ServerStartError(str(exc)) from exc
     try:
-        ui.out(app.url)
+        with terminal_lock:
+            terminal.print(launch_url, soft_wrap=True)
         if open_browser:
             try:
-                opened = webbrowser.open(app.url)
+                opened = webbrowser.open(launch_url)
             except webbrowser.Error:
                 opened = False
             if not opened:
-                ui.note(t("Open this address in your browser: {url}", url=app.url))
+                with terminal_lock:
+                    ui.note(t("Open this address in your browser: {url}", url=app.url))
         with ui.use(front), ui.chat_output(), front.capture():
             try:
                 manager = load_config()

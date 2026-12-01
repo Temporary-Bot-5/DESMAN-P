@@ -14,6 +14,7 @@
 "core/tools.py" = "b9387a17b9790bee51bfd5f335ad375dd3efacc99c8140d9b7ed6c0daae92f05"
 "core/coordinator.py" = "36818e136718da809ce16ae5c5a3e69ed2b5b2ba97a0ad3e67a051c7cc9fc8dc"
 "runs.py" = "5770079eeb2db94fb4723cdacf43cba1722232ece98f4b4b3a699e149a6f70bf"
+"core/web.py" = "21dc980b5b2122d387a8b72ed28227eedd6db684a2ebb32790c469ff94a30f9c"
 "core/webguard.py" = "ac1ad60cdfb9f9bcd23949c9ec767c34438e4cb4c04840bd6b6afb7e4125474a"
 # The reviewer (and the executor it judges).
 "agents.py" = "ccdabcf9d4dabf90a080f71ec516a52e41a6cb58d107104d11d7536b69a9b370"

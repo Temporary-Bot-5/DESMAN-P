@@ -656,6 +656,7 @@ MESSAGES: dict[str, Forms] = {
     "Shortcut created: {path}": "Acceso directo creado: {path}",
     "Could not create shortcut: {error}": "No se pudo crear el acceso directo: {error}",
     "Shortcuts are not supported on this system yet.": "Este sistema aún no admite accesos directos.",
+    "To open the page again: {url}": "Para volver a abrir la página: {url}",
     "Open this address in your browser: {url}": "Abre esta dirección en tu navegador: {url}",
     "Use /worker to work on unfinished tasks until idle.": "Usa /worker para procesar tareas pendientes hasta que no quede trabajo.",
     "Create DESMAN shortcuts.": "Crear accesos directos de DESMAN.",

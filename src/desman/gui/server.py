@@ -6,7 +6,7 @@ import hmac
 import json
 import secrets
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from http.cookies import CookieError, SimpleCookie
@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 from socket import socket
+from threading import Lock
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import click
@@ -347,12 +348,20 @@ class Server:
     """Authenticate local browser requests before exposing the synchronous UI front."""
 
     def __init__(
-        self, front: WebFront, port: int, *, poll_timeout: float = 25, database: Path | None = None
+        self,
+        front: WebFront,
+        port: int,
+        *,
+        poll_timeout: float = 25,
+        database: Path | None = None,
+        on_new_address: Callable[[str], None] | None = None,
     ) -> None:
         self.database = database or db.default_db_path()
         self.front = front
         self.port = port
         self.token = secrets.token_urlsafe(32)
+        self._launch_lock = Lock()
+        self._on_new_address = on_new_address
         self.cookie = secrets.token_urlsafe(32)
         self.session = secrets.token_urlsafe(32)
         self.poll_timeout = min(max(poll_timeout, 0), 25)
@@ -376,12 +385,21 @@ class Server:
         if host not in {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}:
             return Response(403)
         url = urlsplit(path)
-        query = parse_qs(url.query)
-        if method == "GET" and url.path == "/" and "token" in query:
-            if len(query["token"]) != 1 or not hmac.compare_digest(
-                query["token"][0].encode(), self.token.encode()
-            ):
-                return Response(403)
+        launch_tokens = (
+            parse_qs(url.query, keep_blank_values=True).get("token")
+            if method == "GET" and url.path == "/"
+            else None
+        )
+        if launch_tokens is not None:
+            with self._launch_lock:
+                if len(launch_tokens) != 1 or not hmac.compare_digest(
+                    launch_tokens[0].encode(), self.token.encode()
+                ):
+                    return Response(403)
+                self.token = secrets.token_urlsafe(32)
+                new_address = self.url
+            if self._on_new_address is not None:
+                self._on_new_address(new_address)
             return Response(
                 303,
                 headers={
@@ -389,6 +407,9 @@ class Server:
                     "Set-Cookie": f"desman={self.cookie}; HttpOnly; SameSite=Strict; Path=/",
                 },
             )
+        if method == "POST" and headers.get("origin") != f"http://{host}":
+            return Response(403)
+        asset_request = method == "GET" and (url.path in ASSETS or url.path == "/strings.json")
         try:
             cookies = SimpleCookie()
             cookies.load(headers.get("cookie", ""))
@@ -399,15 +420,12 @@ class Server:
         except CookieError:
             authenticated = False
         if not authenticated:
-            return Response(403)
-        asset_request = method == "GET" and (url.path in ASSETS or url.path == "/strings.json")
+            return Response(403 if asset_request else 401)
         if not asset_request and not hmac.compare_digest(
             headers.get("x-desman-session", "").encode(), self.session.encode()
         ):
-            return Response(403)
+            return Response(401)
         if method == "POST":
-            if headers.get("origin") != f"http://{host}":
-                return Response(403)
             if url.path in {"/attach", "/detach"}:
                 return self._attachment(url.path, headers, body, oversized)
             if (
@@ -437,6 +455,7 @@ class Server:
                 self.front.stop()
                 return Response(200)
         if method == "GET":
+            query = parse_qs(url.query)
             if url.path in ASSETS:
                 name, content_type = ASSETS[url.path]
                 return Response(
