@@ -285,6 +285,9 @@ def supervise(
             if changed is None or len(changed) > protocol.MAX_PLAN_NODES:
                 stuck("nodes")
                 return
+            if not protocol.code_runs_kept(plan.nodes, changed):
+                stuck("runs_code")  # the registry would refuse it (ADR 0021)
+                return
             send(
                 sign.RecordKind.CLUSTER_PLAN,
                 protocol.ClusterPlan(**ref, version=plan.version + 1, nodes=changed),

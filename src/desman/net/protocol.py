@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import unicodedata
+from collections import Counter
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
 from urllib.parse import urlsplit
@@ -596,6 +597,20 @@ class PlanNode(BaseModel):
     depends_on: list[int] = Field(default_factory=list, max_length=MAX_PLAN_NODES)
     kind: Kind = Kind.TEXT
     runs_code: bool = False
+
+
+def code_runs_kept(before: list[PlanNode], after: list[PlanNode]) -> bool:
+    """A later plan version never adds or changes a code run (ADR 0021): each `runs_code` node
+    of `after` is one of `before`'s, with the same description, criteria and kind, each used
+    once. A split may move or re-wire it, never rewrite it."""
+    left = Counter((n.description, n.acceptance_criteria, n.kind) for n in before if n.runs_code)
+    for node in after:
+        if node.runs_code:
+            key = (node.description, node.acceptance_criteria, node.kind)
+            if not left[key]:
+                return False
+            left[key] -= 1
+    return True
 
 
 class ClusterPlan(BaseModel):

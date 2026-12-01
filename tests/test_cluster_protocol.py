@@ -75,3 +75,18 @@ def test_cluster_task_signs_code_only_when_allowed() -> None:
     allowed = protocol.ClusterTask(goal="g", acceptance_criteria="a", code=True)
     assert allowed.model_dump(mode="json")["code"] is True
     assert protocol.ClusterTask.model_validate(allowed.model_dump(mode="json")).code
+
+
+def test_a_later_plan_may_move_a_code_run_but_never_add_or_rewrite_one() -> None:
+    def n(text: str, *deps: int, code: bool = False) -> protocol.PlanNode:
+        return protocol.PlanNode(
+            description=text, acceptance_criteria="ok", depends_on=list(deps), runs_code=code
+        )
+
+    before = [n("A"), n("B", 0, code=True)]
+    # A split of A moves B to index 2 and re-wires it: the same code run.
+    assert protocol.code_runs_kept(before, [n("A1"), n("A2", 0), n("B", 1, code=True)])
+    assert protocol.code_runs_kept(before, [n("A1"), n("A2", 0)])  # dropped: allowed
+    assert not protocol.code_runs_kept(before, [n("A"), n("B, then more", 0, code=True)])
+    assert not protocol.code_runs_kept(before, [n("A", code=True), n("B", 0, code=True)])
+    assert not protocol.code_runs_kept(before, [n("B", code=True), n("B", 0, code=True)])

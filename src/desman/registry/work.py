@@ -407,7 +407,7 @@ def _cluster_lends_to(
     if row is None or row["status"] not in ("waiting", "running"):
         return False
     appointment = conn.execute(
-        "SELECT a.issued_at, a.expires_at, a.members_json FROM appointments a "
+        "SELECT a.issued_at, a.expires_at, a.members_json, a.operator FROM appointments a "
         "JOIN cluster_tasks c ON c.cluster=a.cluster WHERE c.id=? "
         "ORDER BY a.issued_at DESC, a.seq DESC LIMIT 1",
         (found.cluster,),
@@ -417,8 +417,11 @@ def _cluster_lends_to(
     ):
         return False
     if found.status == "execute":
-        return caller.owner is not None and caller.fingerprint in json.loads(
-            appointment["members_json"]
+        leader = store.node(conn, appointment["operator"])
+        return (
+            caller.owner is not None
+            and (leader is None or caller.owner != leader.owner)
+            and caller.fingerprint in json.loads(appointment["members_json"])
         )
     excluded = cluster_recheck_exclusions(conn, found)
     return not excluded(caller)

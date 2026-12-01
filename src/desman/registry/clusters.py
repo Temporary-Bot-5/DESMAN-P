@@ -243,6 +243,8 @@ def _accepted_counts(conn: sqlite3.Connection) -> dict[str, int]:
         " WHERE j.status = 'accepted' AND EXISTS ("
         " SELECT 1 FROM results v WHERE v.job = j.id AND v.round = r.round"
         " AND v.kind = 'verdict' AND v.outcome = 'accept' AND v.owner <> r.owner"
+        # rows from before ADR 0021 hold the fingerprint of a node without an owner
+        " AND v.owner <> v.node AND r.owner <> r.node"
         " ) GROUP BY r.node"
     ).fetchall()
     return {r["node"]: r["n"] for r in rows}
@@ -739,9 +741,9 @@ def _renew(
     if not members:
         # Too few owners for now: keep the members still here rather than lose a healthy
         # operator (a recheck may still go to any node of another owner).
-        members = [
-            m.fingerprint for m in stay if m.owner is not None and m.owner != leader.owner
-        ] or list(current.members)
+        members = [m.fingerprint for m in stay if m.owner is not None and m.owner != leader.owner]
+    if not members:
+        return  # nobody may serve under it: the operator is replaced when its term ends
     try:
         _appoint(conn, appointer, believed, found, current.operator, members, now, len(pool))
     except Refused:
@@ -898,11 +900,8 @@ def _take_plan(
     if plan.version != expected:
         raise refuse(Reason.MALFORMED, f"the next plan is version {expected}")
     if before is not None:
-        for index, node in enumerate(plan.nodes):
-            if node.runs_code and (
-                index >= len(before.body.nodes) or node != before.body.nodes[index]
-            ):
-                raise refuse(Reason.NOT_ALLOWED, f"node {index} cannot add or change a code run")
+        if not protocol.code_runs_kept(before.body.nodes, plan.nodes):
+            raise refuse(Reason.NOT_ALLOWED, "a later plan version cannot add or change a code run")
         given_up = work.jobs(conn, "operator", cluster=found.id)
         if not given_up and not found.replan:
             raise refuse(Reason.NOT_ALLOWED, "nothing to plan again")
