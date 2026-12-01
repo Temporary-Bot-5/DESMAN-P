@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import os
 from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
 
+import httpx
 import pytest
 
 from desman.core.states import TaskStatus
@@ -155,6 +157,27 @@ def _cluster_seeds() -> list[int]:
     )
 
 
+@pytest.fixture(scope="module", autouse=True)
+def name_cluster_owners() -> Iterator[None]:
+    from desman.net import protocol
+    from desman.registry import store, work
+    from faults import ClusterSimulation
+
+    handle = ClusterSimulation._handle
+
+    def assign_owner(sim: ClusterSimulation, request: httpx.Request) -> httpx.Response:
+        reply: httpx.Response = handle(sim, request)
+        if request.url.path == protocol.REGISTER and reply.status_code == 200:
+            fingerprint = reply.json()["node"]
+            with store.connection(sim.registry_db) as conn:
+                work.set_owner(conn, fingerprint, fingerprint)
+        return reply
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ClusterSimulation, "_handle", assign_owner)
+        yield
+
+
 @pytest.fixture(scope="module")
 def cluster_reports(tmp_path_factory: pytest.TempPathFactory) -> dict[int, Report]:
     from faults import simulate_clusters
@@ -282,7 +305,6 @@ def test_cluster_observations_are_incremental_and_include_get(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import sqlite3
-    from collections.abc import Iterator
     from contextlib import contextmanager
     from typing import Any
 

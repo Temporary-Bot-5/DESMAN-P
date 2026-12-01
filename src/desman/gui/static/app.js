@@ -1991,12 +1991,12 @@ function operatorOffer(parent, cluster) {
   const inputs = settingInput(form, words.op_inputs, "", "textarea");
   const kind = cluster ? null : operatorSelect(form, words.op_kind,
     ["text", "code", "analysis"].map(value => [value, words[`op_${value}`]]));
-  const runs = cluster ? null : settingInput(form, words.op_runs_code, false, "checkbox");
+  const runs = settingInput(form, cluster ? words.op_allow_code : words.op_runs_code, false, "checkbox");
   const days = operatorDays(form, 7, cluster ? 30 : 90);
   operatorChange(form, title, cluster ? "cluster add" : "job add", () => ({
     [cluster ? "goal" : "description"]: goal.value, acceptance: acceptance.value,
     inputs: inputs.value.split(/\r?\n/).filter(line => line.trim()), days: Number(days.value),
-    ...(cluster ? {} : {kind: kind.value, runs_code: runs.checked}),
+    ...(cluster ? {code: runs.checked} : {kind: kind.value, runs_code: runs.checked}),
   }));
 }
 

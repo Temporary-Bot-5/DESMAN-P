@@ -86,7 +86,7 @@ def test_operator_data_with_and_without_key(
         ("key remove", {}),
         ("job add", OFFER | {"description": "Write code.", "kind": "code", "runs_code": True}),
         *[("job settle", {"id": REF, "decision": word}) for word in ("accept", "again", "drop")],
-        ("cluster add", OFFER | {"goal": "Solve it"}),
+        ("cluster add", OFFER | {"goal": "Solve it", "code": True}),
         ("cluster settle", {"id": REF, "decision": "again", "note": "Keep the result."}),
         *[("cluster settle", {"id": REF, "decision": word}) for word in ("accept", "drop")],
         ("complaint dismiss", {"id": REF}),

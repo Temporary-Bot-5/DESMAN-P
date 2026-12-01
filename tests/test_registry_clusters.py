@@ -48,10 +48,15 @@ def add_task(db_path: Path, operator: sign.NodeKey, clock: FakeClock, **spec: An
         return admin.add_cluster_task(conn, operator, task, days=7, now=clock()).id
 
 
-def member(registry: Registry, clock: FakeClock, *, lead: bool = False) -> Node:
+def member(
+    registry: Registry, clock: FakeClock, *, lead: bool = False, owner: str | None = ""
+) -> Node:
     """A node that registered, lends a module and claimed once (saying whether it may lead)."""
     found = Node(registry, clock)
     assert found.register([LOCAL]).status_code == 200
+    if owner is not None:
+        with store.connection(registry.path) as conn:
+            work.set_owner(conn, found.fingerprint, owner or found.fingerprint)
     say(found, lead=lead)
     return found
 
@@ -147,10 +152,10 @@ def heartbeat(*nodes: Node) -> None:
 
 
 def formed(
-    registry: Registry, db_path: Path, operator: sign.NodeKey, clock: FakeClock
+    registry: Registry, db_path: Path, operator: sign.NodeKey, clock: FakeClock, **spec: Any
 ) -> tuple[str, Node, Node, Node]:
     """A cluster task, and the three nodes it was appointed to (leader first)."""
-    task = add_task(db_path, operator, clock)
+    task = add_task(db_path, operator, clock, **spec)
     lead = member(registry, clock, lead=True)
     a = member(registry, clock)
     b = member(registry, clock)
@@ -176,6 +181,7 @@ def test_a_cluster_is_formed_once_three_nodes_are_free(
         why = clusters.why_waiting(
             conn, appointer, registry.root, clock(), registry.online, row(db_path, task)
         )
+    # Too few nodes, not too few owners: the count says what is missing.
     assert why == ("free", 2)
 
     b = member(registry, clock)
@@ -257,6 +263,8 @@ def test_who_is_not_free(
     assert row(db_path, task).status == "waiting"
     late = Node(registry, clock)
     assert late.register([LOCAL]).status_code == 200
+    with store.connection(db_path) as conn:
+        work.set_owner(conn, late.fingerprint, "late")
     clock.advance(registry.online.total_seconds() + 1)
     heartbeat(lead, second)
     say(late)  # takes jobs now, but has not said it is alive for too long
@@ -321,7 +329,9 @@ def test_the_operator_plans_lends_and_finishes(
     appointer: sign.NodeKey,
     clock: FakeClock,
 ) -> None:
-    task, lead, a, b = formed(registry, db_path, operator, clock)
+    task, lead, a, b = formed(
+        registry, db_path, operator, clock, inputs={"source": "Poem brief", "node-0": "Shadowed"}
+    )
     state = mine(lead)
     first = plan(lead, state)
     answer = send(lead, first)
@@ -332,16 +342,25 @@ def test_the_operator_plans_lends_and_finishes(
     # A node whose dependency is not accepted yet waits; a job that is not the plan's node too.
     assert refusal(send(lead, job(lead, state, plan_id, 1))) == "not_allowed"
     assert refusal(send(lead, job(lead, state, plan_id, 0, description="Other"))) == "malformed"
-    lent0 = job(lead, state, plan_id, 0)
+    lent0 = job(lead, state, plan_id, 0, inputs={"source": "Poem brief", "node-0": "Shadowed"})
     assert send(lead, lent0).status_code == 200
-    assert refusal(send(lead, job(lead, state, plan_id, 0))) == "conflict"  # lent already
+    assert (
+        refusal(
+            send(
+                lead,
+                job(lead, state, plan_id, 0, inputs={"source": "Poem brief", "node-0": "Shadowed"}),
+            )
+        )
+        == "conflict"
+    )
 
     # The operator never executes its own cluster's job; a member does.
     assert say(lead, lead=True) is None
     work_ = say(a)
     assert work_ is not None and work_["task"]["record"]["id"] == lent0.record.id
     assert work_["task"]["record"]["kind"] == "cluster_job"
-    assert hand_in(a, work_, output="Roses...").json()["status"] == "recheck"
+    result = hand_in(a, work_, output="Roses...", files=[{"path": "poem.txt", "text": "Draft"}])
+    assert result.json()["status"] == "recheck"
 
     # The recheck goes to neither the executor nor the operator.
     assert say(a) is None
@@ -355,7 +374,18 @@ def test_the_operator_plans_lends_and_finishes(
     assert state["jobs"][0]["result"]["record"]["body"]["output"] == "Roses..."
     assert len(state["jobs"][0]["verdicts"]) == 1
 
-    lent1 = job(lead, state, plan_id, 1)
+    forged = job(lead, state, plan_id, 1, inputs={"node-0": "Unreviewed words"})
+    assert refusal(send(lead, forged)) == "malformed"
+    accepted = protocol.Result.model_validate(state["jobs"][0]["result"]["record"]["body"])
+    lent1 = job(
+        lead,
+        state,
+        plan_id,
+        1,
+        inputs=protocol.cluster_inputs(
+            {"source": "Poem brief", "node-0": "Shadowed"}, [0], {0: accepted}
+        ),
+    )
     assert send(lead, lent1).status_code == 200
     # Not a member, not the operator: a stranger never executes a cluster job ...
     stranger = member(registry, clock)
@@ -484,7 +514,7 @@ def test_a_job_that_runs_code_and_gives_up_goes_to_the_inbox(
     appointer: sign.NodeKey,
     clock: FakeClock,
 ) -> None:
-    task, lead, a, b = formed(registry, db_path, operator, clock)
+    task, lead, a, b = formed(registry, db_path, operator, clock, code=True)
     state = mine(lead)
     nodes = [{"description": "Run it", "acceptance_criteria": "Exit 0", "runs_code": True}]
     first = plan(lead, state, nodes=nodes)
@@ -509,7 +539,14 @@ def test_a_job_that_runs_code_and_gives_up_goes_to_the_inbox(
     with store.connection(db_path) as conn:
         again = clusters.settle(conn, task, "again", clock(), note="Try once more")
         assert again.status == "waiting" and again.note == "Try once more" and again.replan
+    assert say(lead, lead=True) is None
+    assert row(db_path, task).status == "waiting"
+    clock.advance(1)
+    successor = member(registry, clock, lead=True)
+    with store.connection(db_path) as conn:
+        current = clusters.newest(conn, row(db_path, task).cluster)
         dropped = work.job(conn, lent.record.id)
+    assert current is not None and current.operator == successor.fingerprint
     assert dropped is not None and (dropped.status, dropped.reason) == ("dropped", "no_member_left")
 
 
@@ -712,17 +749,20 @@ def test_cli_appointer_cluster_add_clusters_inbox_settle(
     again = registry_cli("appointer", "create")
     assert again.exit_code == 0 and appointer_key.fingerprint[:16] in again.output
 
-    added = registry_cli("cluster", "add", "--goal", "A [bold]poem[/bold]", "--acceptance", "Four")
+    added = registry_cli(
+        "cluster", "add", "--goal", "A [bold]poem[/bold]", "--acceptance", "Four", "--code"
+    )
     assert added.exit_code == 0, added.output
     listed = json.loads(registry_cli("clusters", "--json").output)
     assert len(listed) == 1 and listed[0]["status"] == "waiting"
     task = listed[0]["task"]
+    assert row(db_path, task).task.code
     assert "appointer is not assigned" in listed[0]["why"]
 
     with store.connection(db_path) as conn:
         admin.assign(conn, root, appointer_key.public, {sign.Scope.APPOINT}, days=30, now=clock())
     lead = member(registry, clock, lead=True)
-    assert "1 of 3" in registry_cli("clusters").output
+    assert "1 of 3 free nodes" in json.loads(registry_cli("clusters", "--json").output)[0]["why"]
     member(registry, clock)
     member(registry, clock)
     shown = registry_cli("cluster", "show", task[:8])
@@ -821,7 +861,7 @@ def test_settle_again_replans_unreviewable_code_even_with_an_untried_member(
     appointer: sign.NodeKey,
     clock: FakeClock,
 ) -> None:
-    task, lead, a, b = formed(registry, db_path, operator, clock)
+    task, lead, a, b = formed(registry, db_path, operator, clock, code=True)
     nodes = [NODES[0] | {"runs_code": True}]
     for version in range(1, protocol.MAX_PLAN_VERSIONS + 1):
         state = mine(lead)
@@ -855,8 +895,11 @@ def test_settle_again_replans_unreviewable_code_even_with_an_untried_member(
             assert dropped is not None and dropped.status == "dropped"
             assert dropped.result == found.result
         clock.advance(1)
+        assert lead.heartbeat([]).status_code == 200
         assert b.heartbeat([LOCAL]).status_code == 200
-        assert say(b) is None  # allows the registry to appoint the cluster again
+        assert say(b) is None
+        lead = member(registry, clock, lead=True)
+        assert mine(lead)["role"] == "operator"
 
 
 def test_a_task_its_old_operators_cannot_lead_does_not_hold_up_a_newer_one(
@@ -946,3 +989,252 @@ def test_nodes_get_only_the_appointments_they_need(
         state["appointments"][0]["record"]["id"],
         state["appointments"][-1]["record"]["id"],
     ]
+
+
+def test_cluster_seats_require_three_named_owners(
+    registry: Registry,
+    db_path: Path,
+    operator: sign.NodeKey,
+    appointer: sign.NodeKey,
+    clock: FakeClock,
+) -> None:
+    task = add_task(db_path, operator, clock)
+    unnamed = member(registry, clock, lead=True, owner=None)
+    leader = member(registry, clock, lead=True, owner="Leader")
+    same_owner = member(registry, clock, owner="Leader")
+    first = member(registry, clock, owner="First")
+    duplicate = member(registry, clock, owner="First")
+    assert row(db_path, task).status == "waiting"
+    with store.connection(db_path) as conn:
+        # naming the unnamed node's owner could seat it: that is what is missing
+        assert clusters.why_waiting(
+            conn, appointer, registry.root, clock(), registry.online, row(db_path, task)
+        ) == ("unnamed_owners", 4)
+    registry_cli_free = unnamed  # it stays unnamed: without it, owners are what is missing
+    with store.connection(db_path) as conn:
+        conn.execute(
+            "UPDATE nodes SET takes_jobs = 0 WHERE fingerprint = ?",
+            (registry_cli_free.fingerprint,),
+        )
+        assert clusters.why_waiting(
+            conn, appointer, registry.root, clock(), registry.online, row(db_path, task)
+        ) == ("too_few_owners", 4)
+
+    other = member(registry, clock, owner="Other")
+    with store.connection(db_path) as conn:
+        current = clusters.newest(conn, row(db_path, task).cluster)
+    assert current is not None and current.operator == leader.fingerprint
+    assert same_owner.fingerprint not in current.members
+    assert set(current.members) == {first.fingerprint, duplicate.fingerprint, other.fingerprint}
+
+
+def test_cluster_recheck_excludes_recorded_executor_owner_and_past_operator_owner(
+    registry: Registry,
+    db_path: Path,
+    operator: sign.NodeKey,
+    appointer: sign.NodeKey,
+    clock: FakeClock,
+) -> None:
+    task, lead, executor, _ = formed(registry, db_path, operator, clock)
+    with store.connection(db_path) as conn:
+        work.set_owner(conn, lead.fingerprint, "Former operator")
+        work.set_owner(conn, executor.fingerprint, "Executor")
+    unnamed = member(registry, clock, owner=None)
+    related_executor = member(registry, clock, owner="Executor")
+    related_operator = member(registry, clock, owner="Former operator")
+    successor = member(registry, clock, lead=True, owner="Successor")
+    say(lead)
+    clock.advance(1)
+    state = mine(successor)
+    assert state["role"] == "operator"
+    independent = member(registry, clock, owner="Independent")
+    planned = plan(successor, state)
+    assert send(successor, planned).status_code == 200
+    lent = job(successor, state, planned.record.id, 0)
+    assert send(successor, lent).status_code == 200
+    execution = say(executor)
+    assert execution is not None and execution["stage"] == "execute"
+    assert hand_in(executor, execution).json()["status"] == "recheck"
+    with store.connection(db_path) as conn:
+        work.set_owner(conn, executor.fingerprint, "Renamed executor")
+        found = work.job(conn, lent.record.id)
+        assert found is not None
+        reviewers = clusters._untried_reviewers(conn, found)
+    for node in (unnamed, related_executor, related_operator, lead, successor):
+        assert node.fingerprint not in reviewers
+        assert say(node, lead=node is successor) is None
+    check = say(independent)
+    assert check is not None and check["stage"] == "recheck"
+    assert row(db_path, task).status == "running"
+
+
+def test_reviewer_ranking_uses_owners_at_hand_in(
+    registry: Registry, db_path: Path, operator: sign.NodeKey, clock: FakeClock
+) -> None:
+    executor = member(registry, clock, owner="Executor")
+    reviewer = member(registry, clock, owner="Reviewer")
+    for result_owner, verdict_owner in [
+        ("Executor", "Executor"),
+        (None, "Reviewer"),
+        ("Executor", None),
+        ("Executor", "Reviewer"),
+    ]:
+        with store.connection(db_path) as conn:
+            work.set_owner(conn, executor.fingerprint, result_owner)
+            work.set_owner(conn, reviewer.fingerprint, "Temporary reviewer")
+            admin.add_job(
+                conn, operator, protocol.Job(description="x", acceptance_criteria="y"),
+                days=1, now=clock(),
+            )  # fmt: skip
+        execution = say(executor)
+        assert execution is not None and hand_in(executor, execution).json()["status"] == "recheck"
+        recheck = say(reviewer)
+        assert recheck is not None and recheck["stage"] == "recheck"
+        with store.connection(db_path) as conn:
+            work.set_owner(conn, reviewer.fingerprint, verdict_owner)
+        assert hand_in(reviewer, recheck).json()["status"] == "accepted"
+    with store.connection(db_path) as conn:
+        assert clusters._accepted_counts(conn) == {executor.fingerprint: 1}
+
+
+def test_cluster_code_requires_the_signed_task_flag(
+    registry: Registry,
+    db_path: Path,
+    operator: sign.NodeKey,
+    appointer: sign.NodeKey,
+    clock: FakeClock,
+) -> None:
+    _, lead, _, _ = formed(registry, db_path, operator, clock)
+    state = mine(lead)
+    code_node = NODES[0] | {"runs_code": True}
+    answer = send(lead, plan(lead, state, nodes=[code_node]))
+    assert refusal(answer) == "not_allowed"
+    planned = plan(lead, state)
+    assert send(lead, planned).status_code == 200
+    assert (
+        refusal(send(lead, job(lead, state, planned.record.id, 0, runs_code=True))) == "not_allowed"
+    )
+
+
+def test_revised_cluster_plan_cannot_add_or_change_code_nodes(
+    registry: Registry,
+    db_path: Path,
+    operator: sign.NodeKey,
+    appointer: sign.NodeKey,
+    clock: FakeClock,
+) -> None:
+    task, lead, _, _ = formed(registry, db_path, operator, clock, code=True)
+    state = mine(lead)
+    code_node = NODES[0] | {"runs_code": True}
+    assert send(lead, plan(lead, state, nodes=[code_node, NODES[1]])).status_code == 200
+    with store.connection(db_path) as conn:
+        conn.execute("UPDATE cluster_tasks SET replan = 1 WHERE id = ?", (task,))
+    for nodes in (
+        [code_node | {"description": "different code"}, NODES[1]],
+        [code_node, NODES[1] | {"runs_code": True}],
+        [code_node, NODES[1], code_node],
+    ):
+        assert refusal(send(lead, plan(lead, state, version=2, nodes=nodes))) == "not_allowed"
+    assert send(lead, plan(lead, state, version=2, nodes=[code_node, NODES[1]])).status_code == 200
+
+
+def test_renewal_refills_only_with_independent_named_owners(
+    registry: Registry,
+    db_path: Path,
+    operator: sign.NodeKey,
+    appointer: sign.NodeKey,
+    clock: FakeClock,
+) -> None:
+    task, lead, stay, gone = formed(registry, db_path, operator, clock)
+    unnamed = member(registry, clock, owner=None)
+    leader_duplicate = member(registry, clock, owner=lead.fingerprint)
+    member_duplicate = member(registry, clock, owner=stay.fingerprint)
+    replacement = member(registry, clock, owner="Replacement")
+    clock.advance(TERM / 2 + 1)
+    heartbeat(lead, stay, unnamed, leader_duplicate, member_duplicate, replacement)
+    state = mine(lead)
+    with store.connection(db_path) as conn:
+        current = clusters.newest(conn, row(db_path, task).cluster)
+    assert state["role"] == "operator"
+    assert current is not None and gone.fingerprint not in current.members
+    assert set(current.members) == {stay.fingerprint, replacement.fingerprint}
+
+
+def test_renewal_without_a_second_owner_keeps_the_members_still_here(
+    registry: Registry,
+    db_path: Path,
+    operator: sign.NodeKey,
+    appointer: sign.NodeKey,
+    clock: FakeClock,
+) -> None:
+    task, lead, stay, gone = formed(registry, db_path, operator, clock)
+    with store.connection(db_path) as conn:
+        before = clusters.newest(conn, row(db_path, task).cluster)
+    assert before is not None
+    clock.advance(TERM / 2 + 1)
+    heartbeat(lead, stay)  # `gone` is late and no node of a third owner is free
+    assert mine(lead)["role"] == "operator"
+    with store.connection(db_path) as conn:
+        current = clusters.newest(conn, row(db_path, task).cluster)
+    assert current is not None and current.expires_at > before.expires_at
+    assert current.operator == lead.fingerprint and current.members == [stay.fingerprint]
+
+
+def test_waiting_says_when_naming_owners_is_what_is_missing(
+    registry: Registry,
+    db_path: Path,
+    operator: sign.NodeKey,
+    appointer: sign.NodeKey,
+    clock: FakeClock,
+) -> None:
+    task = add_task(db_path, operator, clock)
+    member(registry, clock, lead=True)
+    member(registry, clock)
+    member(registry, clock, owner=None)  # online and lending, but nobody named its owner
+    assert row(db_path, task).status == "waiting"
+    with store.connection(db_path) as conn:
+        why = clusters.why_waiting(
+            conn, appointer, registry.root, clock(), registry.online, row(db_path, task)
+        )
+    assert why == ("unnamed_owners", 2)
+
+
+def test_a_member_of_the_leaders_owner_is_not_counted_as_able_to_execute(
+    registry: Registry,
+    db_path: Path,
+    operator: sign.NodeKey,
+    appointer: sign.NodeKey,
+    clock: FakeClock,
+) -> None:
+    task, lead, a, b = formed(registry, db_path, operator, clock)
+    with store.connection(db_path) as conn:
+        named = store.node(conn, lead.fingerprint)
+        assert named is not None and named.owner is not None
+        work.set_owner(conn, a.fingerprint, named.owner)
+        found = row(db_path, task)
+        current = clusters.newest(conn, found.cluster)
+        assert current is not None
+        leader = store.node(conn, lead.fingerprint)
+        renamed = store.node(conn, a.fingerprint)
+        other = store.node(conn, b.fingerprint)
+        assert leader is not None and renamed is not None and other is not None
+        assert not work.may_execute(conn, current.operator, renamed)
+        assert work.may_execute(conn, current.operator, other)
+
+
+def test_unnamed_owners_is_the_reason_only_when_naming_them_would_help(
+    registry: Registry,
+    db_path: Path,
+    operator: sign.NodeKey,
+    appointer: sign.NodeKey,
+    clock: FakeClock,
+) -> None:
+    task = add_task(db_path, operator, clock)
+    member(registry, clock, owner="A")
+    member(registry, clock, owner="B")
+    member(registry, clock, owner=None)  # unnamed, and nobody here may lead
+    with store.connection(db_path) as conn:
+        why = clusters.why_waiting(
+            conn, appointer, registry.root, clock(), registry.online, row(db_path, task)
+        )
+    assert why == ("no_leader", 2)

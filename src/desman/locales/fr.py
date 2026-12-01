@@ -10,6 +10,9 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "some online nodes have no owner (desman-registry owner)": "certains nœuds en ligne n’ont pas de propriétaire (desman-registry owner)",
+    "Allow code to run in the cluster.": "Autoriser l’exécution de code dans le cluster.",
+    "fewer than two other owners are free": "moins de deux autres propriétaires sont disponibles",
     "Open the address printed in the terminal that started DESMAN again.": "Rouvrez l’adresse affichée dans le terminal qui a lancé DESMAN.",
     "Code will be run for this task.": "Du code sera exécuté pour cette tâche.",
     "One master model does the whole task: {provider}/{model}": "Un modèle maître réalise toute la tâche : {provider}/{model}",

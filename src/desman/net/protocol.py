@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import unicodedata
+from collections import Counter
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
 from urllib.parse import urlsplit
@@ -20,7 +21,9 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     StringConstraints,
+    model_serializer,
     model_validator,
 )
 
@@ -464,6 +467,56 @@ class Result(BaseModel):
         return self
 
 
+MARKER: Final = "\n[truncated]"
+
+
+def inputs(values: dict[str, str]) -> dict[str, str]:
+    """Fit escaped JSON bytes, with a visible cut marker and at most sixteen inputs."""
+    out: dict[str, str] = {}
+    remaining = MAX_INPUT_BYTES
+    items = list(values.items())
+    if len(items) > 16:
+        name, value = items[15]
+        items = items[:15] + [
+            (
+                name,
+                "[additional inputs folded into this entry]\n"
+                + value
+                + "\n"
+                + json.dumps(dict(items[16:]), ensure_ascii=False),
+            )
+        ]
+    for i, (name, value) in enumerate(items):
+        budget = remaining // (len(items) - i)
+        if len(json.dumps(value, ensure_ascii=True)) > budget:
+            lo, hi = 0, len(value)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if len(json.dumps(value[:mid] + MARKER, ensure_ascii=True)) <= budget:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            value = value[:lo] + MARKER
+        out[name] = value
+        remaining -= len(json.dumps(value, ensure_ascii=True))
+    return out
+
+
+def cluster_inputs(
+    task_inputs: dict[str, str], depends_on: list[int], results: dict[int, Result]
+) -> dict[str, str]:
+    """Build the signed job inputs from the task and its accepted dependencies."""
+    values: dict[str, str] = {}
+    for dep in depends_on:
+        result = results[dep]
+        values[f"node-{dep}"] = result.output + "".join(
+            f"\n{f.path}: {f.text}" for f in result.files
+        )
+    for name, value in task_inputs.items():
+        values.setdefault(name, value)
+    return inputs(values)
+
+
 class Verdict(BaseModel):
     """The body of a `verdict` record: a node's review of another node's result."""
 
@@ -515,7 +568,17 @@ class ClusterTask(BaseModel):
 
     goal: str = Field(min_length=1, max_length=4000)
     acceptance_criteria: str = Field(min_length=1, max_length=2000)
+    code: bool = False
+    """The person allows code to run in the cluster (ADR 0021). Left out of the signed body
+    when false, so nodes of the release before it still read such a task."""
     inputs: dict[InputName, str] = Field(default_factory=dict, max_length=16)
+
+    @model_serializer(mode="wrap")
+    def _without_default_code(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if not self.code:
+            data.pop("code", None)
+        return data
 
     @model_validator(mode="after")
     def _inputs_fit(self) -> ClusterTask:
@@ -534,6 +597,20 @@ class PlanNode(BaseModel):
     depends_on: list[int] = Field(default_factory=list, max_length=MAX_PLAN_NODES)
     kind: Kind = Kind.TEXT
     runs_code: bool = False
+
+
+def code_runs_kept(before: list[PlanNode], after: list[PlanNode]) -> bool:
+    """A later plan version never adds or changes a code run (ADR 0021): each `runs_code` node
+    of `after` is one of `before`'s, with the same description, criteria and kind, each used
+    once. A split may move or re-wire it, never rewrite it."""
+    left = Counter((n.description, n.acceptance_criteria, n.kind) for n in before if n.runs_code)
+    for node in after:
+        if node.runs_code:
+            key = (node.description, node.acceptance_criteria, node.kind)
+            if not left[key]:
+                return False
+            left[key] -= 1
+    return True
 
 
 class ClusterPlan(BaseModel):

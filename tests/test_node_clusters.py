@@ -51,8 +51,14 @@ SPLIT = json.dumps(
 
 @pytest.fixture
 def task(
-    registry_db: Path, root: sign.NodeKey, operator: sign.NodeKey, clock: FakeClock, root_pub: Path
+    registry_db: Path,
+    root: sign.NodeKey,
+    operator: sign.NodeKey,
+    clock: FakeClock,
+    root_pub: Path,
+    world: World,
 ) -> str:
+    world.name_cluster_owners = True
     path = registry_db.parent / store.APPOINTER_KEY
     sign.create_node_key(path)
     appointer = sign.load_node_key(path)
@@ -1181,3 +1187,96 @@ def test_lending_uses_one_appointment_snapshot(
         assert all(
             field in appointment_queries[0] for field in ("issued_at", "expires_at", "members_json")
         )
+
+
+CODE_PLAN = json.dumps(
+    {
+        "subtasks": [
+            {
+                "description": "Run the script and report its output",
+                "acceptance_criteria": "The output",
+                "kind": "code",
+                "runs_code": True,
+            }
+        ]
+    }
+)
+
+
+@pytest.mark.parametrize("allowed", [False, True])
+def test_first_plan_runs_code_only_when_the_task_allows_it(
+    allowed: bool,
+    task: str,
+    machine: Callable[[str, FakeLLM], Machine],
+    world: World,
+    clock: FakeClock,
+) -> None:
+    leader = setup(machine, clock)[0]
+    state = snapshot(leader, world, clock)
+    assert state.task is not None
+    body = dict(state.task.record.body, code=True) if allowed else state.task.record.body
+    signed_task = state.task.model_copy(
+        update={"record": state.task.record.model_copy(update={"body": body})}
+    )
+    fresh = state.model_copy(update={"task": signed_task, "plans": [], "jobs": []})
+    sent: list[Any] = []
+    cluster.supervise(
+        fresh,
+        FakeLLM().on("Plan task", CODE_PLAN, repeat_last=True),
+        lambda kind, body: sent.append(body),
+        pytest.fail,
+    )
+    assert len(sent) == 1 and isinstance(sent[0], protocol.ClusterPlan)
+    assert [n.runs_code for n in sent[0].nodes] == [allowed]
+
+
+@pytest.mark.parametrize("allowed", [False, True])
+def test_split_that_asks_for_a_code_run(
+    allowed: bool,
+    task: str,
+    machine: Callable[[str, FakeLLM], Machine],
+    world: World,
+    clock: FakeClock,
+) -> None:
+    leader = setup(machine, clock)[0]
+    clock.advance(120)
+    leader.poll()
+    state = snapshot(leader, world, clock)
+    assert state.jobs and state.task is not None
+    body = dict(state.task.record.body, code=True) if allowed else state.task.record.body
+    given_back = state.model_copy(
+        update={
+            "task": state.task.model_copy(
+                update={"record": state.task.record.model_copy(update={"body": body})}
+            ),
+            "jobs": [state.jobs[0].model_copy(update={"status": "operator"})],
+        }
+    )
+    sent: list[Any] = []
+    stuck: list[str] = []
+    cluster.supervise(
+        given_back,
+        FakeLLM().on(
+            "Split subtask",
+            json.dumps(
+                {
+                    "subtasks": [
+                        {"description": "First half", "acceptance_criteria": "First"},
+                        {
+                            "description": "Run the script",
+                            "acceptance_criteria": "Its output",
+                            "kind": "code",
+                            "runs_code": True,
+                            "depends_on": [0],
+                        },
+                    ]
+                }
+            ),
+            repeat_last=True,
+        ),
+        lambda kind, body: sent.append(body),
+        stuck.append,
+    )
+    # A split never adds a code run, whether or not the task allows code (ADR 0021).
+    assert not stuck and len(sent) == 1 and isinstance(sent[0], protocol.ClusterPlan)
+    assert not any(n.runs_code for n in sent[0].nodes)

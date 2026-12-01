@@ -76,6 +76,7 @@ class World:
         self.registry = registry
         self.requests: list[tuple[str, str]] = []
         self.down = False
+        self.name_cluster_owners = False
 
     def handle(self, req: httpx.Request) -> httpx.Response:
         self.requests.append((req.method, req.url.path))
@@ -84,6 +85,10 @@ class World:
         reply = self.registry.handle(
             req.method, req.url.raw_path.decode("ascii"), req.headers.multi_items(), req.content
         )
+        if self.name_cluster_owners and req.url.path == protocol.REGISTER and reply.status == 200:
+            fingerprint = reply.body["node"]
+            with store.connection(self.registry.path) as conn:
+                work.set_owner(conn, fingerprint, fingerprint)
         return httpx.Response(reply.status, json=reply.body)
 
     @property

@@ -1,16 +1,15 @@
 """Clusters in the registry (ADR 0006; ROADMAP T.4b): DESMAN appoints a node to lead a cluster.
 
 A **cluster task** is a goal the global operator signed (`cluster_task`, scope `tasks`;
-`desman-registry cluster add`). It waits until there are enough free nodes: one that may lead
-(`Claim.lead`) and two others, one to execute and one to recheck (`NEEDED`). Then the registry
-signs an **appointment** by itself with its appointer key (`appointer.key`, assigned by the root
-with the scope `appoint` alone): the leader is the free node with the most results accepted on
-recheck (then the oldest), the members the next ones in the same order, at most
-`sign.MAX_MEMBERS`. No thresholds (the owner, 2026-11-10): what keeps a malicious node from going
-unnoticed is that a result is never rechecked on the device that made it (`work.py`).
+`desman-registry cluster add`). It waits for one named owner who may lead and two other
+named owners, one to execute and one to recheck (`NEEDED`, ADR 0021). The registry signs an
+**appointment** with its appointer key (`appointer.key`, assigned by the root with scope
+`appoint` alone). The leader is the free node with the most results accepted by a reviewer of
+another owner (then the oldest). Members follow the same ranking, up to `sign.MAX_MEMBERS`,
+and have owners other than the leader's.
 
-**Free** = taking part, not revoked, heartbeat within the window (`online`), its last claim took
-jobs and it lends a module, and it is neither the operator nor a member of a running cluster.
+**Free** = named owner, taking part, not revoked, heartbeat within the window (`online`),
+its last claim took jobs and it lends a module, and it has no seat in a running cluster.
 
 The operator polls its cluster (`poll`, `GET /v1/clusters/mine`); each poll is its heartbeat,
 and past half its term it gets a fresh appointment (gone members replaced by free nodes). It
@@ -37,7 +36,7 @@ import json
 import sqlite3
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal
 
@@ -59,7 +58,15 @@ MAX_OPERATORS_LOST: Final = 3
 Status = protocol.ClusterStatus
 Decision = protocol.OperatorDecision
 _Refuse = Callable[[Reason, str], Refused]
-Waiting = Literal["no_appointer", "appointer_not_assigned", "trust_list", "no_leader", "free"]
+Waiting = Literal[
+    "no_appointer",
+    "appointer_not_assigned",
+    "trust_list",
+    "unnamed_owners",
+    "no_leader",
+    "too_few_owners",
+    "free",
+]
 
 
 class SettleError(ValueError):
@@ -239,7 +246,10 @@ def _busy(conn: sqlite3.Connection) -> set[str]:
 def _accepted_counts(conn: sqlite3.Connection) -> dict[str, int]:
     rows = conn.execute(
         "SELECT r.node, count(*) AS n FROM jobs j JOIN results r ON r.id = j.result"
-        " WHERE j.status = 'accepted' GROUP BY r.node"
+        " WHERE j.status = 'accepted' AND EXISTS ("
+        " SELECT 1 FROM results v WHERE v.job = j.id AND v.round = r.round"
+        " AND v.kind = 'verdict' AND v.outcome = 'accept' AND v.owner <> r.owner"
+        " ) GROUP BY r.node"
     ).fetchall()
     return {r["node"]: r["n"] for r in rows}
 
@@ -255,11 +265,41 @@ def _available(found: store.Node, now: datetime, online: timedelta) -> bool:
 def free_nodes(conn: sqlite3.Connection, now: datetime, online: timedelta) -> list[store.Node]:
     """Free nodes, best first: most results accepted on recheck, then the oldest."""
     busy = _busy(conn)
-    counts = _accepted_counts(conn)
     found = [
-        n for n in store.nodes(conn) if _available(n, now, online) and n.fingerprint not in busy
+        n
+        for n in store.nodes(conn)
+        if n.owner is not None and _available(n, now, online) and n.fingerprint not in busy
     ]
-    return sorted(found, key=lambda n: (-counts.get(n.fingerprint, 0), n.registered_at))
+    return sorted(found, key=_pool_order(conn))
+
+
+def _ready(believed: sign.Trust, pool: list[store.Node], excluded: set[str]) -> bool:
+    """The pool holds a leader and enough other owners to appoint a cluster now."""
+    leader = next((node for node in pool if _may_lead(believed, node, excluded)), None)
+    return leader is not None and len(pool) >= NEEDED and bool(_members(leader, pool, NEEDED))
+
+
+def _pool_order(conn: sqlite3.Connection) -> Callable[[store.Node], tuple[int, str]]:
+    """The order of `free_nodes`: most results accepted by another owner, then the oldest."""
+    counts = _accepted_counts(conn)
+    return lambda n: (-counts.get(n.fingerprint, 0), n.registered_at)
+
+
+def _unnamed(
+    conn: sqlite3.Connection, believed: sign.Trust, now: datetime, online: timedelta
+) -> list[store.Node]:
+    """Online nodes lending a module that have no seat only because nobody named their owner
+    (the root's and operators' nodes never sit in a cluster, named or not)."""
+    busy = _busy(conn)
+    return [
+        n
+        for n in store.nodes(conn)
+        if n.owner is None
+        and _available(n, now, online)
+        and n.fingerprint not in busy
+        and n.fingerprint != believed.root_fingerprint
+        and believed.operator(n.fingerprint) is None
+    ]
 
 
 def _may_lead(believed: sign.Trust, found: store.Node, excluded: set[str]) -> bool:
@@ -270,6 +310,17 @@ def _may_lead(believed: sign.Trust, found: store.Node, excluded: set[str]) -> bo
         and found.fingerprint != believed.root_fingerprint
         and believed.operator(found.fingerprint) is None
     )
+
+
+def _members(leader: store.Node, pool: list[store.Node], limit: int) -> list[str]:
+    """Keep the ranking while reserving a seat for a second owner if necessary."""
+    candidates = [node for node in pool if node.owner is not None and node.owner != leader.owner]
+    if len({node.owner for node in candidates}) < NEEDED - 1:
+        return []
+    chosen = candidates[:limit]
+    if len({node.owner for node in chosen}) < NEEDED - 1:
+        chosen[-1] = next(node for node in candidates if node.owner != chosen[0].owner)
+    return [node.fingerprint for node in chosen]
 
 
 def _appointer_stands(believed: sign.Trust, appointer: sign.NodeKey) -> bool:
@@ -298,9 +349,20 @@ def why_waiting(
         return "appointer_not_assigned", len(pool)
     if believed.fresh() is not None:
         return "trust_list", len(pool)
-    excluded = work.cluster_operators(conn, task.id) if task.lost else set()
-    if not any(_may_lead(believed, n, excluded) for n in pool):
+    excluded = work.cluster_operators(conn, task.id)
+    leader = next((node for node in pool if _may_lead(believed, node, excluded)), None)
+    if not _ready(believed, pool, excluded):
+        # naming their owners is what is missing if, named, they would make the cluster
+        named = [
+            replace(n, owner=f"unnamed {n.fingerprint}")
+            for n in _unnamed(conn, believed, now, online)
+        ]
+        if named and _ready(believed, sorted([*pool, *named], key=_pool_order(conn)), excluded):
+            return "unnamed_owners", len(pool)
+    if leader is None:
         return "no_leader", len(pool)
+    if len(pool) >= NEEDED and not _members(leader, pool, sign.MAX_MEMBERS):
+        return "too_few_owners", len(pool)
     return "free", len(pool)
 
 
@@ -438,18 +500,22 @@ def _untried_members(conn: sqlite3.Connection, found: ClusterTaskRow, job: work.
         r["node"]
         for r in conn.execute("SELECT node FROM leases WHERE job = ?", (job.id,)).fetchall()
     }
-    return set(current.members) - tried
+    able = {
+        fingerprint
+        for fingerprint in current.members
+        if (member := store.node(conn, fingerprint)) is not None
+        and work.may_execute(conn, current.operator, member)
+    }
+    return able - tried
 
 
 def _untried_reviewers(conn: sqlite3.Connection, job: work.JobRow) -> set[str]:
     """Registered nodes that could recheck, including those currently offline."""
     excluded = work.cluster_recheck_exclusions(conn, job)
-    if excluded is None:
-        return set()
     return {
         node.fingerprint
         for node in store.nodes(conn)
-        if node.fingerprint not in excluded and work.can_lend_model(node)
+        if not excluded(node) and work.can_lend_model(node)
     }
 
 
@@ -524,12 +590,13 @@ def tick(
         for found in waiting:  # the oldest first
             if len(pool) < NEEDED:
                 break
-            excluded = work.cluster_operators(conn, found.id) if found.lost else set()
-            leaders = [n for n in pool if _may_lead(believed, n, excluded)]
-            if not leaders:
+            excluded = work.cluster_operators(conn, found.id)
+            leader = next((node for node in pool if _may_lead(believed, node, excluded)), None)
+            if leader is None:
                 continue  # its former operators may still lead a newer one
-            leader = leaders[0]
-            members = [n.fingerprint for n in pool if n is not leader][: sign.MAX_MEMBERS]
+            members = _members(leader, pool, sign.MAX_MEMBERS)
+            if not members:
+                continue
             _appoint(conn, appointer, believed, found, leader.fingerprint, members, now, len(pool))
             chosen = {leader.fingerprint, *members}
             pool = [n for n in pool if n.fingerprint not in chosen]
@@ -707,14 +774,31 @@ def _renew(
         return
     if db.parse_iso(found.expires_at) <= now:
         return
+    leader = store.node(conn, current.operator)
+    if leader is None or leader.owner is None:
+        return
     stay = []
     for fingerprint in current.members:
         member = store.node(conn, fingerprint)
         if member is not None and _available(member, now, online):
-            stay.append(fingerprint)
-    pool = [n.fingerprint for n in free_nodes(conn, now, online)]
-    wanted = max(len(current.members), 1)
-    members = (stay + [f for f in pool if f != current.operator])[:wanted] or current.members
+            stay.append(member)
+    pool = free_nodes(conn, now, online)
+    # Every member still here with a named owner other than the leader's keeps its seat (it may
+    # hold a lease; one that no longer qualifies loses it, and `may_execute` refuses it new
+    # leases anyway); free nodes refill the seats of those gone, owners not seated yet first,
+    # and a node of a second owner is added when the members share one.
+    kept = [m for m in stay if m.owner is not None and m.owner != leader.owner]
+    others = [n for n in pool if n.owner is not None and n.owner != leader.owner]
+    # owners not seated yet first (stable: the ranking holds within each group)
+    others.sort(key=lambda n: n.owner in {m.owner for m in kept})
+    chosen = kept + others[: max(len(current.members), NEEDED - 1) - len(kept)]
+    if chosen and len({m.owner for m in chosen}) < NEEDED - 1 and len(chosen) < sign.MAX_MEMBERS:
+        second = next((n for n in others if n.owner != chosen[0].owner), None)
+        if second is not None:
+            chosen.append(second)
+    members = [m.fingerprint for m in chosen]
+    if not members:
+        return  # nobody may serve under it: the operator is replaced when its term ends
     try:
         _appoint(conn, appointer, believed, found, current.operator, members, now, len(pool))
     except Refused:
@@ -864,11 +948,15 @@ def _take_plan(
     moment: str,
 ) -> int:
     plan = protocol.ClusterPlan.model_validate(record.body)
+    if not found.task.code and any(node.runs_code for node in plan.nodes):
+        raise refuse(Reason.NOT_ALLOWED, "the cluster task does not allow code")
     before = latest_plan(conn, found.cluster)
     expected = 1 if before is None else before.body.version + 1
     if plan.version != expected:
         raise refuse(Reason.MALFORMED, f"the next plan is version {expected}")
     if before is not None:
+        if not protocol.code_runs_kept(before.body.nodes, plan.nodes):
+            raise refuse(Reason.NOT_ALLOWED, "a later plan version cannot add or change a code run")
         given_up = work.jobs(conn, "operator", cluster=found.id)
         if not given_up and not found.replan:
             raise refuse(Reason.NOT_ALLOWED, "nothing to plan again")
@@ -898,6 +986,8 @@ def _take_job(
 ) -> int:
     record = signed.record
     body = protocol.ClusterJob.model_validate(record.body)
+    if body.job.runs_code and not found.task.code:
+        raise refuse(Reason.NOT_ALLOWED, "the cluster task does not allow code")
     plan = latest_plan(conn, found.cluster)
     if plan is None or body.plan != plan.id or body.version != plan.body.version:
         raise refuse(Reason.NOT_ALLOWED, "not the cluster's current plan")
@@ -915,6 +1005,17 @@ def _take_job(
     accepted = accepted_nodes(conn, found.id)
     if any(d not in accepted for d in node.depends_on):
         raise refuse(Reason.NOT_ALLOWED, "a node it depends on is not accepted yet")
+    results: dict[int, protocol.Result] = {}
+    for dep in node.depends_on:
+        row = conn.execute(
+            "SELECT signed_json FROM results WHERE id = ?", (accepted[dep].result,)
+        ).fetchone()
+        if row is None:
+            raise refuse(Reason.MALFORMED, "inputs are not the accepted results")
+        result = sign.Signed.model_validate_json(row["signed_json"])
+        results[dep] = protocol.Result.model_validate(result.record.body)
+    if job.inputs != protocol.cluster_inputs(found.task.inputs, node.depends_on, results):
+        raise refuse(Reason.MALFORMED, "inputs are not the accepted results")
     for other in work.jobs(conn, cluster=found.id):
         other_body = other.cluster_job
         if (
