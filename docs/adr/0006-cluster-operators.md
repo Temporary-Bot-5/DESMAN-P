@@ -3,6 +3,9 @@
 Status: accepted (ROADMAP T.4; owner's requirements 2026-11-05 in `PROJECT_PLAN.md` and the
 T.4 entry of `ROADMAP.md`)
 
+Amended by ADR 0021 (cluster trust): the rule of decision 3 becomes "another owner", cluster
+seats need an owner named by the registry's holder, and code runs only by the cluster task's leave.
+
 ## Context
 
 ADR 0004 left the cluster to the registry: a global operator (the owner, with an operator key
