@@ -249,8 +249,6 @@ def _accepted_counts(conn: sqlite3.Connection) -> dict[str, int]:
         " WHERE j.status = 'accepted' AND EXISTS ("
         " SELECT 1 FROM results v WHERE v.job = j.id AND v.round = r.round"
         " AND v.kind = 'verdict' AND v.outcome = 'accept' AND v.owner <> r.owner"
-        # rows from before ADR 0021 hold the fingerprint of a node without an owner
-        " AND v.owner <> v.node AND r.owner <> r.node"
         " ) GROUP BY r.node"
     ).fetchall()
     return {r["node"]: r["n"] for r in rows}
@@ -276,11 +274,18 @@ def free_nodes(conn: sqlite3.Connection, now: datetime, online: timedelta) -> li
     return sorted(found, key=lambda n: (-counts.get(n.fingerprint, 0), n.registered_at))
 
 
-def _unnamed(conn: sqlite3.Connection, now: datetime, online: timedelta) -> bool:
-    """An online node lending a module that has no seat only because nobody named its owner."""
+def _unnamed(
+    conn: sqlite3.Connection, believed: sign.Trust, now: datetime, online: timedelta
+) -> bool:
+    """An online node lending a module that has no seat only because nobody named its owner
+    (the root's and operators' nodes never sit in a cluster, named or not)."""
     busy = _busy(conn)
     return any(
-        n.owner is None and _available(n, now, online) and n.fingerprint not in busy
+        n.owner is None
+        and _available(n, now, online)
+        and n.fingerprint not in busy
+        and n.fingerprint != believed.root_fingerprint
+        and believed.operator(n.fingerprint) is None
         for n in store.nodes(conn)
     )
 
@@ -335,7 +340,7 @@ def why_waiting(
     excluded = work.cluster_operators(conn, task.id)
     leader = next((node for node in pool if _may_lead(believed, node, excluded)), None)
     ready = leader is not None and len(pool) >= NEEDED and bool(_members(leader, pool, NEEDED))
-    if not ready and _unnamed(conn, now, online):
+    if not ready and _unnamed(conn, believed, now, online):
         return "unnamed_owners", len(pool)  # naming their owners is what is missing
     if leader is None:
         return "no_leader", len(pool)
@@ -761,8 +766,10 @@ def _renew(
         if member is not None and _available(member, now, online):
             stay.append(member)
     pool = free_nodes(conn, now, online)
-    # Every member still here keeps its seat (it may hold a lease); free nodes refill the seats
-    # of those gone, and a node of a second owner is added when the members share one.
+    # Every member still here with a named owner other than the leader's keeps its seat (it may
+    # hold a lease; one that no longer qualifies loses it, and `may_execute` refuses it new
+    # leases anyway); free nodes refill the seats of those gone, owners not seated yet first,
+    # and a node of a second owner is added when the members share one.
     kept = [m for m in stay if m.owner is not None and m.owner != leader.owner]
     others = [n for n in pool if n.owner is not None and n.owner != leader.owner]
     # owners not seated yet first (stable: the ranking holds within each group)

@@ -263,7 +263,10 @@ def supervise(
                 if not parts:
                     stuck("cannot_split")
                     return
-                if any(part.runs_code for part in parts):
+                if not task.code:
+                    # nothing in this cluster runs code: the parts are done without a run
+                    parts = [part.model_copy(update={"runs_code": False}) for part in parts]
+                elif any(part.runs_code for part in parts):
                     stuck("runs_code")  # a split never adds a code run (ADR 0021)
                     return
                 # Keep accepted indices stable and append the replacement's continuation.

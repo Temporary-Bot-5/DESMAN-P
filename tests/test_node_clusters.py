@@ -1230,18 +1230,29 @@ def test_first_plan_runs_code_only_when_the_task_allows_it(
     assert [n.runs_code for n in sent[0].nodes] == [allowed]
 
 
-def test_split_that_asks_for_a_code_run_is_stuck(
-    task: str, machine: Callable[[str, FakeLLM], Machine], world: World, clock: FakeClock
+@pytest.mark.parametrize("allowed", [False, True])
+def test_split_that_asks_for_a_code_run(
+    allowed: bool,
+    task: str,
+    machine: Callable[[str, FakeLLM], Machine],
+    world: World,
+    clock: FakeClock,
 ) -> None:
     leader = setup(machine, clock)[0]
     clock.advance(120)
     leader.poll()
     state = snapshot(leader, world, clock)
-    assert state.jobs
+    assert state.jobs and state.task is not None
+    body = dict(state.task.record.body, code=True) if allowed else state.task.record.body
     given_back = state.model_copy(
-        update={"jobs": [state.jobs[0].model_copy(update={"status": "operator"})]}
+        update={
+            "task": state.task.model_copy(
+                update={"record": state.task.record.model_copy(update={"body": body})}
+            ),
+            "jobs": [state.jobs[0].model_copy(update={"status": "operator"})],
+        }
     )
-    sent: list[sign.RecordKind] = []
+    sent: list[Any] = []
     stuck: list[str] = []
     cluster.supervise(
         given_back,
@@ -1263,7 +1274,11 @@ def test_split_that_asks_for_a_code_run_is_stuck(
             ),
             repeat_last=True,
         ),
-        lambda kind, body: sent.append(kind),
+        lambda kind, body: sent.append(body),
         stuck.append,
     )
-    assert not sent and stuck == ["runs_code"]
+    if allowed:  # a split never adds a code run
+        assert not sent and stuck == ["runs_code"]
+    else:  # nothing in this cluster runs code: the part is done without a run
+        assert not stuck and len(sent) == 1 and isinstance(sent[0], protocol.ClusterPlan)
+        assert not any(n.runs_code for n in sent[0].nodes)
