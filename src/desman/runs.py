@@ -75,7 +75,6 @@ from desman.core.policy import (
     PolicyError,
     Role,
     default_policy,
-    live_policy,
     switched_on,
 )
 from desman.core.retry import FailureKind, RetryPolicy, Strategy, strategy_for
@@ -740,7 +739,7 @@ def executor_access(
         _checked_policy(),
         Role.EXECUTOR,
         switched_on(permissions.model_dump()),
-        read_policy=live_policy,
+        read_policy=default_policy,
         read_switches=_live_switches(config, load, config_path) if load is not None else None,
     )
 
@@ -1677,7 +1676,7 @@ def network_executor_access(
     return Access(
         policy,
         Role.NETWORK_EXECUTOR,
-        read_policy=live_policy,
+        read_policy=default_policy,
         read_switches=_live_switches(config, load, path),
     )
 

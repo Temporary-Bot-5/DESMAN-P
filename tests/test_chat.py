@@ -741,9 +741,9 @@ def test_model_task_consent(
         [shown] = windows
         lines = shown.splitlines()
         assert lines[0] == expected
-        assert lines[-3] == "[bold]Title[/bold]"
-        assert lines[-2].startswith("Goal long ")
-        assert len(lines[-2]) == 300
+        assert lines[-3] == "Title: [bold]Title[/bold]"
+        assert lines[-2].startswith("Goal: Goal long ")
+        assert len(lines[-2].removeprefix("Goal: ")) == 300
     tasks = sessions.conn.execute("SELECT id FROM tasks").fetchall()
     if answer:
         [row] = tasks
@@ -764,7 +764,9 @@ def test_model_task_consent(
         assert journal["action"] == "operator_declined"
 
 
-@pytest.mark.parametrize("failure", ["command guard", "task guard", "master", "copy"])
+@pytest.mark.parametrize(
+    "failure", ["command guard", "task guard", "typed guard", "plain guard", "master", "copy"]
+)
 def test_failed_confirmed_start_is_journaled_and_shared(
     sessions: Sessions, monkeypatch: pytest.MonkeyPatch, clock: FakeClock, failure: str
 ) -> None:
@@ -779,10 +781,15 @@ def test_failed_confirmed_start_is_journaled_and_shared(
     from desman.planner import PLAN
 
     configured()
-    args = {"title": "Title", "goal": "Goal", "runs_code": True, "master": failure == "master"}
+    args = {
+        "title": "Title",
+        "goal": "Goal",
+        "runs_code": failure != "plain guard",
+        "master": failure == "master",
+    }
     turn: dict[str, object] = (
         {"type": "task", **args}
-        if failure == "task guard"
+        if failure in ("task guard", "plain guard")
         else {"type": "command", "name": "run", "args": args}
     )
     llm = (
@@ -796,15 +803,19 @@ def test_failed_confirmed_start_is_journaled_and_shared(
     )
     reason = "The test stopped the start."
     confirmed = False
+    guard_checks = 0
 
     def confirm(question: str, *, default: bool) -> bool:
         nonlocal confirmed
         assert not default
+        assert guard_checks == 1
         confirmed = True
         return True
 
     def guard(*_args: object) -> None:
-        if confirmed and failure.endswith("guard"):
+        nonlocal guard_checks
+        guard_checks += 1
+        if failure in ("typed guard", "plain guard") or (confirmed and failure.endswith("guard")):
             raise click.ClickException(reason)
 
     def unexpected_access(*_args: object, **_kwargs: object) -> None:
@@ -815,26 +826,80 @@ def test_failed_confirmed_start_is_journaled_and_shared(
 
     monkeypatch.setattr(ui, "confirm", confirm)
     monkeypatch.setattr(runs, "guard", guard)
-    if failure == "command guard":
+    if failure.endswith("guard"):
         monkeypatch.setattr(runs, "executor_access", unexpected_access)
     context = Chat(sessions, background_tasks=True, sleep=clock.sleep)
     if failure == "copy":
         context.attach_file(task_files.Given("input.txt", "input", 5, "input.txt"))
         monkeypatch.setattr(task_files, "place", cannot_copy)
-    context._message("Please help")
-    assert confirmed
+    if failure == "typed guard":
+        context.session_id = sessions.add(None, Role.USER, "Please help").session_id
+        context._typed("run Goal")
+    else:
+        context._message("Please help")
+    assert confirmed == (failure not in ("typed guard", "plain guard"))
     assert not sessions.conn.execute("SELECT id FROM tasks").fetchall()
-    [journal] = sessions.conn.execute("SELECT action FROM operator_log").fetchall()
-    assert journal["action"] == "operator_declined"
+    journal = sessions.conn.execute("SELECT action, details_json FROM operator_log").fetchall()
+    if failure == "plain guard":
+        assert not journal
+    else:
+        [decision] = journal
+        assert decision["action"] == "operator_declined"
+        assert json.loads(decision["details_json"]).get("typed", False) == (
+            failure == "typed guard"
+        )
     assert context.session_id is not None
+    wording = (
+        "The task was not started:"
+        if failure in ("task guard", "plain guard")
+        else "/run did not run:"
+    )
     if failure == "master":
         reason = "No model ready for a master module."
     assert any(
-        message.kind is Kind.EVENT
-        and "/run did not run:" in message.text
-        and reason in message.text
+        message.kind is Kind.EVENT and wording in message.text and reason in message.text
         for message in sessions.messages(context.session_id)
     )
+
+
+@pytest.mark.parametrize("interruption", ["abort", "sqlite"])
+def test_consent_is_journaled_if_start_raises(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, clock: FakeClock, interruption: str
+) -> None:
+    import sqlite3
+
+    import click
+
+    from desman import runs
+    from desman.core.store import Store
+    from desman.interlocutor import CHAT
+    from desman.llm.fake import FakeLLM
+    from desman.planner import PLAN
+
+    configured()
+    llm = (
+        FakeLLM()
+        .on(CHAT, '{"type":"task","title":"Title","goal":"Goal","runs_code":true}')
+        .on(PLAN, '{"subtasks":[{"id":"one","description":"Goal","acceptance_criteria":"Done"}]}')
+    )
+    monkeypatch.setattr(runs, "models", lambda *_args, **_kwargs: runs.Models(llm, None))
+    monkeypatch.setattr(ui, "confirm", lambda *_args, **_kwargs: True)
+    error = click.Abort if interruption == "abort" else sqlite3.OperationalError
+
+    def stop(*_args: object, **_kwargs: object) -> None:
+        raise error()
+
+    if interruption == "abort":
+        monkeypatch.setattr("desman.chat.plan", stop)
+    else:
+        monkeypatch.setattr(Store, "create_task", stop)
+
+    with pytest.raises(error):
+        Chat(sessions, background_tasks=True, sleep=clock.sleep)._message("Please help")
+
+    assert not sessions.conn.execute("SELECT id FROM tasks").fetchall()
+    [journal] = sessions.conn.execute("SELECT action FROM operator_log").fetchall()
+    assert journal["action"] == "operator_declined"
 
 
 @pytest.mark.parametrize(
@@ -883,6 +948,11 @@ def test_chat_prefetch_uses_written_or_explicitly_run_urls(
     monkeypatch.setattr(runs, "models", lambda *_args, **_kwargs: runs.Models(llm, None))
     requests: list[str] = []
 
+    from unittest.mock import Mock
+
+    access = Mock(wraps=runs.executor_access)
+    monkeypatch.setattr(runs, "executor_access", access)
+
     def page(self: Web, url: str) -> dict[str, str]:
         requests.append(url)
         return {"url": url, "text": "Short document"}
@@ -890,6 +960,7 @@ def test_chat_prefetch_uses_written_or_explicitly_run_urls(
     def confirm(question: str, *, default: bool) -> bool:
         assert not default
         assert not requests
+        assert access.call_count == 0
         if mode == "model-command":
             assert question == "Apply this change?"
             return True
@@ -914,6 +985,7 @@ def test_chat_prefetch_uses_written_or_explicitly_run_urls(
     else:
         context._message("Please read that.")
     assert requests == expected
+    assert access.call_count == (0 if mode == "decline" else 1)
 
 
 def test_typed_permission_grant_runs_immediately(
@@ -945,7 +1017,7 @@ def test_model_run_window_shows_code_before_bounded_goal(sessions: Sessions) -> 
     assert isinstance(proposal, commands.Proposal)
     warning, title, preview = proposal.lines
     assert warning == "The work must run code."
-    assert title == "Line break"
-    assert preview.startswith("Start a task: First line long ")
-    assert len(preview.removeprefix("Start a task: ")) == 300
+    assert title == "Title: Line break"
+    assert preview.startswith("Goal: First line long ")
+    assert len(preview.removeprefix("Goal: ")) == 300
     assert "\n" not in preview

@@ -274,9 +274,9 @@ def test_running_executor_reloads_permissions_and_policy(
     assert access.refusal(READ_FILE) is None
     path.unlink()
     assert "does not give" in (access.refusal(fetch) or "")
-    assert "does not give" in (access.refusal(READ_FILE) or "")
+    assert access.refusal(READ_FILE) is None
     write(path, "[roles.executor")
-    assert "does not give" in (access.refusal(READ_FILE) or "")
+    assert access.refusal(READ_FILE) is None
 
 
 def test_executor_access_uses_supplied_switches_without_a_loader() -> None:

@@ -450,7 +450,12 @@ def test_chat_without_a_master_keeps_files_pending(
     chat.sessions.register_turn(seq)
     chat.sessions.reply_to = seq
     chat._message(request, added=True)
-    assert not chat.sessions.turn_settled(seq)
+    assert chat.sessions.turn_settled(seq)
+    assert chat.session_id is not None
+    assert any(
+        message.text.startswith("The task was not started:")
+        for message in chat.sessions.messages(chat.session_id)
+    )
     output = capsys.readouterr()
     assert (
         real.no_master is not None

@@ -63,7 +63,9 @@ _TOPICS = (
         "`/master admit PROVIDER/MODEL` needs a current passing check with default limits for a new admission. "
         "`/master revoke PROVIDER/MODEL` excludes even a catalog model. An admitted local "
         "model needs no tuning preference. All masters need enough context and no per-request cap. "
-        "When the interlocutor proposes a task that must run code or use a master, DESMAN asks for confirmation. "
+        "When the interlocutor proposes a task that must run code or use a master, DESMAN checks "
+        "protected files before prompting. The prompt labels the title and goal. "
+        "Tool access warnings appear after confirmation. "
         "A ready master is required; extend and redo otherwise use the cluster with a warning. "
         "`/stats` compares the person’s master and cluster tasks.",
     ),

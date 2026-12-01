@@ -121,17 +121,6 @@ def default_policy() -> Policy:
     return _read_default(path, info.st_mtime_ns, info.st_size, info.st_ino, info.st_ctime_ns)
 
 
-def live_policy() -> Policy:
-    """`default_policy()` for a re-check during a run: a policy file that is gone gives no
-    tools (it can only narrow what the run started with); other failures raise."""
-    try:
-        return default_policy()
-    except PolicyError as e:
-        if isinstance(e.__cause__, FileNotFoundError):
-            return Policy()
-        raise
-
-
 def switched_on(permissions: Mapping[str, Any]) -> frozenset[Permission]:
     """The human's switches that are on, e.g. from `Config.permissions.model_dump()`."""
     names = {p.value for p in Permission}

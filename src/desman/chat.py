@@ -69,7 +69,7 @@ from desman.config import Config, ConfigError, open_config
 from desman.core import calls, choices, db, nodes, operator
 from desman.core.context import CHARS_PER_TOKEN, estimate_tokens
 from desman.core.nodes import Author as NodeAuthor
-from desman.core.policy import Access
+from desman.core.policy import Access, PolicyError, executor_access, switched_on
 from desman.core.profile import NOTE_CHARS, Author, Note, Profile, ProfileFull
 from desman.core.report import InboxWatch, TaskReport, inbox, task_report
 from desman.core.sandbox import Sandbox
@@ -1010,7 +1010,7 @@ class Chat:
                 interlocutor,
                 attached=attached,
                 by_person=typed,
-                asked=not typed,
+                asked=True,
             )
 
         def resume_task(task_id: str) -> bool:
@@ -1074,6 +1074,8 @@ class Chat:
                     or isinstance(args, commands.TaskHideArgs)
                     and args.finished
                 )
+                if needs_confirmation and isinstance(args, commands.RunArgs):
+                    runs.guard(self.store)
                 if needs_confirmation and not self._confirmed(made):
                     shared = False
                     made = (
@@ -1085,10 +1087,14 @@ class Chat:
                     if not needs_confirmation:
                         for warning in made.warnings:
                             ui.warn(warning)
-                    made = made.apply()
-                    if task_started is False:
-                        if needs_confirmation:
+                    try:
+                        made = made.apply()
+                    except (sqlite3.Error, KeyboardInterrupt):
+                        if isinstance(args, commands.RunArgs):
                             self._journal(entry, args, False, before, typed=typed)
+                        raise
+                    if task_started is False:
+                        self._journal(entry, args, False, before, typed=typed)
                         return False
         except click.ClickException as e:
             ui.error(e.format_message())
@@ -1212,7 +1218,10 @@ class Chat:
         )
 
     def _confirmed(self, proposal: commands.Proposal, *, in_prompt: bool = False) -> bool:
-        """Show the proposal as plain text and wait for the person's answer."""
+        """Show the code's lines as plain text and wait for the person's answer.
+
+        Model-supplied task titles and goals appear only as labelled data.
+        """
         try:
             if in_prompt:
                 return ui.confirm(
@@ -1397,23 +1406,16 @@ class Chat:
 
         def failed_start(reason: str) -> bool:
             ui.error(reason)
-            if consent is not None:
-                entry, args, before = consent
-                self._journal(entry, args, False, before)
-            if asked or consent is not None:
-                self._result(
-                    t("{command} did not run: {error}", command="/run", error=reason), None, config
-                )
+            if asked:
+                said = t("{command} did not run: {error}", command="/run", error=reason)
+            else:
+                said = t("The task was not started: {error}", error=reason)
+            self._result(said, None, config)
             return False
 
         master = models.master_status() if turn.master or self.master_mode else None
         if master is not None and master.models is None and models.choice is not None:
             return failed_start(master.problem or t("No model ready for a master module."))
-        sandbox = Sandbox()
-        try:
-            access = self._access(config, sandbox)
-        except click.ClickException as e:
-            return failed_start(e.format_message())
         urls = documents.reading_urls(turn.goal)
         if urls and not by_person:
             messages = self.sessions.messages(self.session_id) if self.session_id else []
@@ -1426,8 +1428,16 @@ class Chat:
             urls = [url for url in urls if url in written]
         needs_consent = not by_person and not asked and (turn.runs_code or turn.master)
         if needs_consent:
-            if urls and not runs.document_fetch_allowed(access):
-                urls = []
+            try:
+                runs.guard(self.store)
+                if urls:
+                    preview_access = executor_access(switched_on(config.permissions.model_dump()))
+                    if not runs.document_fetch_allowed(preview_access):
+                        urls = []
+            except click.ClickException as e:
+                return failed_start(e.format_message())
+            except PolicyError as e:
+                return failed_start(t("Cannot use the tool policy: {error}", error=e))
             lines: list[str] = []
             if turn.runs_code:
                 lines.append(t("Code will be run for this task."))
@@ -1443,7 +1453,7 @@ class Chat:
                         )
                     )
             lines.extend(t("Fetch before starting: {url}", url=url) for url in urls)
-            lines.extend(actions.one_line(value, 300) for value in (turn.title, turn.goal))
+            lines.extend(commands.task_preview(turn.title, turn.goal))
             before = self._saved_config()
             proposal = commands.Proposal(
                 lines, lambda: commands.Outcome(None), question=t("Start this task?")
@@ -1463,117 +1473,127 @@ class Chat:
                 self._result(t("The person declined. Nothing started."), None, config)
                 return False
             consent = entry, args, before
+        task_id: str | None = None
+        try:
+            sandbox = Sandbox()
             try:
-                runs.guard(self.store)
+                access = self._access(config, sandbox)
             except click.ClickException as e:
                 return failed_start(e.format_message())
-        root = workspace_root_for(self.store.conn)
-        pending = self.pending_files.get(self.session_id or "")
-        taken = pending.snapshot() if pending is not None else []
-        inputs = [*taken, *(attached or [])]
-        given = [task_files.handover(root, source, ref) for source, ref in self._sources(turn)]
-        for handover in given:
-            if handover.left:
-                ui.warn(
-                    t(
-                        "Some files of task {source} are too many or too large to copy, so the "
-                        "new task does not get them: {files}",
-                        source=handover.ref,
-                        files=", ".join(f.path for f in handover.left),
-                    )
-                )
-        reader = (
-            runs.document_web(turn.goal, config, self.store, access, self._http) if urls else None
-        )
-        fetched = (
-            documents.prefetch(turn.goal, reader, allowed=True, only=urls)
-            if reader is not None
-            else documents.Prefetched([], [])
-        )
-        all_inputs = inputs + fetched.given
-        docs = documents.attached(all_inputs)
-        goal = turn.goal + documents.files_note(all_inputs, docs)
-        paths = [path for handover in given for path in handover.paths()]
-        if paths:  # what the workers see is the goal: the files are named in it, by code
-            goal += (
-                "\n\nFiles of earlier work are in this task's workspace (read them with the "
-                "file tools): " + ", ".join(paths) + "."
-            )
-        if master is not None:
-            planned = Planned(master_plan(goal), "master")
-            if master.choice is not None:
-                actions.show_master(master.choice.provider.name, master.choice.model)
-        else:
-            ui.note(t("Planning…"))
-            with (
-                provider_wait.waiting(
-                    sleep=self.sleep, clock=self.store.clock, announce=ui.provider_wait
-                ) as wait_state,
-                self._for(calls.Role.PLANNER),
-            ):  # the task does not exist yet: the session asked
-                planned = plan(
-                    models.for_(calls.Role.PLANNER),
-                    goal,
-                    limit=runs.tuned(config.tuning, "max_subtasks"),
-                    # A temporary chat's work is given no personal node, as it is told no note.
-                    tree=runs.task_tree(self.store.conn, config.personalize and not self.temporary),
-                    clock=self.store.clock,
-                )
-            if planned.error is not None:
-                ui.provider_limit(wait_state.limited_until)
-                ui.warn(
-                    t(
-                        "The model did not make a plan, so the goal is the only subtask: {error}",
-                        error=planned.error,
-                    )
-                )
-        spec = must_run(planned.spec) if turn.runs_code else planned.spec
-        spec = documents.in_parts(runs.tuned_spec(spec, config.tuning), docs)
-        copied: dict[str, list[str]] = {}
-        placed: list[str] = []
-
-        def copy(_conn: sqlite3.Connection, new_task: str) -> None:
-            # Inside the transaction that creates the task: no worker can claim its work
-            # before the files its goal names are there, and a failed copy leaves no task.
+            root = workspace_root_for(self.store.conn)
+            pending = self.pending_files.get(self.session_id or "")
+            taken = pending.snapshot() if pending is not None else []
+            inputs = [*taken, *(attached or [])]
+            given = [task_files.handover(root, source, ref) for source, ref in self._sources(turn)]
             for handover in given:
-                copied[handover.ref] = task_files.hand_over(root, new_task, handover)
-            if all_inputs:
-                placed.extend(task_files.place(root, new_task, inputs, prefetched=fetched.given))
-            if self.sessions.reply_to is not None:
-                self.sessions.settle_turn(self.sessions.reply_to, task_id=new_task)
-
-        try:
-            task_id = self.store.create_task(
-                spec,
-                details={
-                    **planned.details(),
-                    "title": turn.title,
-                    **documents.audit_details(docs, fetched),
-                },
-                session_id=self.session_id,
-                also=copy,
+                if handover.left:
+                    ui.warn(
+                        t(
+                            "Some files of task {source} are too many or too large to copy, so the "
+                            "new task does not get them: {files}",
+                            source=handover.ref,
+                            files=", ".join(f.path for f in handover.left),
+                        )
+                    )
+            reader = (
+                runs.document_web(turn.goal, config, self.store, access, self._http)
+                if urls
+                else None
             )
-        except (OSError, PathEscapeError, sqlite3.Error, task_files.GivenFileError) as e:
-            if all_inputs:
-                reason = t(
-                    "The attached files could not be saved. The task was not started: {error}",
-                    error=e,
+            fetched = (
+                documents.prefetch(turn.goal, reader, allowed=True, only=urls)
+                if reader is not None
+                else documents.Prefetched([], [])
+            )
+            all_inputs = inputs + fetched.given
+            docs = documents.attached(all_inputs)
+            goal = turn.goal + documents.files_note(all_inputs, docs)
+            paths = [path for handover in given for path in handover.paths()]
+            if paths:  # what the workers see is the goal: the files are named in it, by code
+                goal += (
+                    "\n\nFiles of earlier work are in this task's workspace (read them with the "
+                    "file tools): " + ", ".join(paths) + "."
                 )
+            if master is not None:
+                planned = Planned(master_plan(goal), "master")
+                if master.choice is not None:
+                    actions.show_master(master.choice.provider.name, master.choice.model)
             else:
-                if isinstance(e, sqlite3.Error):
-                    raise
-                reason = t(
-                    "The files of an earlier task could not be copied, so the task was not "
-                    "started: {error}",
-                    error=e,
+                ui.note(t("Planning…"))
+                with (
+                    provider_wait.waiting(
+                        sleep=self.sleep, clock=self.store.clock, announce=ui.provider_wait
+                    ) as wait_state,
+                    self._for(calls.Role.PLANNER),
+                ):  # the task does not exist yet: the session asked
+                    planned = plan(
+                        models.for_(calls.Role.PLANNER),
+                        goal,
+                        limit=runs.tuned(config.tuning, "max_subtasks"),
+                        # A temporary chat's work is given no personal node, as it is told no note.
+                        tree=runs.task_tree(
+                            self.store.conn, config.personalize and not self.temporary
+                        ),
+                        clock=self.store.clock,
+                    )
+                if planned.error is not None:
+                    ui.provider_limit(wait_state.limited_until)
+                    ui.warn(
+                        t(
+                            "The model did not make a plan, so the goal is the only subtask: {error}",
+                            error=planned.error,
+                        )
+                    )
+            spec = must_run(planned.spec) if turn.runs_code else planned.spec
+            spec = documents.in_parts(runs.tuned_spec(spec, config.tuning), docs)
+            copied: dict[str, list[str]] = {}
+            placed: list[str] = []
+
+            def copy(_conn: sqlite3.Connection, new_task: str) -> None:
+                # Inside the transaction that creates the task: no worker can claim its work
+                # before the files its goal names are there, and a failed copy leaves no task.
+                for handover in given:
+                    copied[handover.ref] = task_files.hand_over(root, new_task, handover)
+                if all_inputs:
+                    placed.extend(
+                        task_files.place(root, new_task, inputs, prefetched=fetched.given)
+                    )
+                if self.sessions.reply_to is not None:
+                    self.sessions.settle_turn(self.sessions.reply_to, task_id=new_task)
+
+            try:
+                task_id = self.store.create_task(
+                    spec,
+                    details={
+                        **planned.details(),
+                        "title": turn.title,
+                        **documents.audit_details(docs, fetched),
+                    },
+                    session_id=self.session_id,
+                    also=copy,
                 )
-            failed_start(reason)
-            if taken:
-                ui.note(t("Your files are still pending."))
-            return False
-        if consent is not None:
-            entry, args, before = consent
-            self._journal(entry, args, True, before)
+            except (OSError, PathEscapeError, sqlite3.Error, task_files.GivenFileError) as e:
+                if all_inputs:
+                    reason = t(
+                        "The attached files could not be saved. The task was not started: {error}",
+                        error=e,
+                    )
+                else:
+                    if isinstance(e, sqlite3.Error):
+                        raise
+                    reason = t(
+                        "The files of an earlier task could not be copied, so the task was not "
+                        "started: {error}",
+                        error=e,
+                    )
+                failed_start(reason)
+                if taken:
+                    ui.note(t("Your files are still pending."))
+                return False
+        finally:
+            if consent is not None:
+                entry, args, before = consent
+                self._journal(entry, args, task_id is not None, before)
         if pending is not None:
             pending.consume(taken)
         ref = self.store.short_id(task_id)

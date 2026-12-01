@@ -1784,6 +1784,13 @@ def _apply_or_revert(ctx: Context, proposal: int, action: applying.Action) -> Pr
     return Proposal(proposals_cli.plan_lines(plan), apply, proposals_cli.cautions(ctx.store, plan))
 
 
+def task_preview(title: str, goal: str) -> list[str]:
+    return [
+        t("Title: {title}", title=actions.one_line(title, 300)),
+        t("Goal: {goal}", goal=actions.one_line(goal, 300)),
+    ]
+
+
 def _run(ctx: Context, args: RunArgs) -> Proposal:
     title = args.title or actions.one_line(args.goal, 60)
 
@@ -1796,8 +1803,7 @@ def _run(ctx: Context, args: RunArgs) -> Proposal:
         lines.append(t("The work must run code."))
     if args.master:
         lines.append(t("Give the whole goal to one master module."))
-    lines.append(actions.one_line(title, 300))
-    lines.append(t("Start a task: {goal}", goal=actions.one_line(args.goal, 300)))
+    lines.extend(task_preview(title, args.goal))
     return Proposal(lines, apply)
 
 
