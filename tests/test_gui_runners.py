@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 from click.testing import CliRunner
+from rich.style import Style
+from rich.text import Text
 
 from conftest import FakeClock
 from desman import runs, ui, uninstall_cli
@@ -662,6 +664,19 @@ def test_restart_recovers_queued_inputs_and_waits_for_late_reply(page: Harness) 
     finally:
         gate.set()
         new.close()
+
+
+def test_stored_ansi_links_are_removed_from_transcript(page: Harness) -> None:
+    styled = "\x1b]8;;https://example.invalid/\x1b\\label\x1b]8;;\x1b\\"
+    decoded = Text.from_ansi(styled)
+    assert decoded.plain == "label"
+    style = decoded.spans[0].style
+    assert isinstance(style, Style) and style.link == "https://example.invalid/"
+    message = page.sessions.add(None, Role.DESMAN, "label", styled=styled)
+    page.front.session(message.session_id, False)
+    html = "".join(page.front.poll(0, timeout=0)["transcript"])
+    assert "label" in html
+    assert "<a" not in html and "<base" not in html and "example.invalid" not in html
 
 
 def test_clear_persists_screen_boundary_without_changing_context(page: Harness) -> None:

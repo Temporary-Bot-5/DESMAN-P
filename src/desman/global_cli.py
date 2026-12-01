@@ -1049,7 +1049,7 @@ def print_status(found: Status, *, tz: tzinfo | None = None) -> None:
     table = ui.table("", "", title=t("desman-global"))
     table.show_header = False
     table.add_row(Text(t("taking part"), style="muted"), t("yes") if found.enabled else t("no"))
-    table.add_row(Text(t("registry"), style="muted"), found.registry or t("not known yet"))
+    table.add_row(Text(t("registry"), style="muted"), Text(found.registry or t("not known yet")))
     table.add_row(Text(t("node key"), style="muted"), found.node or t("none yet"))
     table.add_row(t("Lead clusters"), setting_state(found.lead))
     table.add_row(t("Borrow web search"), setting_state(found.borrow_search))
@@ -1371,7 +1371,7 @@ def submit_proposal_command(proposal: int, confirm: str | None, as_json: bool) -
                         hash=digest,
                     )
                 )
-                ui.out(t("Registry: {address}", address=address))
+                ui.out(Text(t("Registry: {address}", address=address)))
                 ui.out(Text(json.dumps(preview, ensure_ascii=False, indent=2, sort_keys=True)))
                 ui.note(summary_warning())
             return
@@ -1758,7 +1758,7 @@ def _report_command(
                     hash=digest,
                 )
             )
-            ui.out(t("Registry: {address}", address=address))
+            ui.out(Text(t("Registry: {address}", address=address)))
             ui.out(Text(json.dumps(preview, ensure_ascii=False, indent=2, sort_keys=True)))
             ui.note(report_warning(signed.report))
         return

@@ -10,6 +10,7 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Open the address printed by `desman gui` again.": "`desman gui` द्वारा दिखाया गया पता फिर से खोलें।",
     "Code will be run for this task.": "इस कार्य के लिए कोड चलाया जाएगा।",
     "One master model does the whole task: {provider}/{model}": "एक मास्टर मॉडल पूरा कार्य करेगा: {provider}/{model}",
     "Fetch before starting: {url}": "शुरू करने से पहले प्राप्त करें: {url}",

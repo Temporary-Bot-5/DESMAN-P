@@ -28,15 +28,28 @@ from desman.i18n import language, t
 
 MAX_BODY = 64 * 1024
 SECURITY = {
-    "Content-Security-Policy": "default-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; frame-ancestors 'none'",
+    "Content-Security-Policy": (
+        "default-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; "
+        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
+    ),
     "X-Frame-Options": "DENY",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
 }
 
+ASSETS = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/img/logo.png": ("img/logo.png", "image/png"),
+    "/img/banner.png": ("img/banner.png", "image/png"),
+    "/img/module.png": ("img/module.png", "image/png"),
+}
+
 
 def strings() -> dict[str, str]:
     return {
+        "reopen": t("Open the address printed by `desman gui` again."),
         "pause": t("Pause"),
         "resume": t("Resume"),
         "replace": t("Replace"),
@@ -341,6 +354,7 @@ class Server:
         self.port = port
         self.token = secrets.token_urlsafe(32)
         self.cookie = secrets.token_urlsafe(32)
+        self.session = secrets.token_urlsafe(32)
         self.poll_timeout = min(max(poll_timeout, 0), 25)
 
     @property
@@ -371,7 +385,7 @@ class Server:
             return Response(
                 303,
                 headers={
-                    "Location": "/",
+                    "Location": f"/#{self.session}",
                     "Set-Cookie": f"desman={self.cookie}; HttpOnly; SameSite=Strict; Path=/",
                 },
             )
@@ -385,6 +399,11 @@ class Server:
         except CookieError:
             authenticated = False
         if not authenticated:
+            return Response(403)
+        asset_request = method == "GET" and (url.path in ASSETS or url.path == "/strings.json")
+        if not asset_request and not hmac.compare_digest(
+            headers.get("x-desman-session", "").encode(), self.session.encode()
+        ):
             return Response(403)
         if method == "POST":
             if headers.get("origin") != f"http://{host}":
@@ -418,15 +437,8 @@ class Server:
                 self.front.stop()
                 return Response(200)
         if method == "GET":
-            assets = {
-                "/": ("index.html", "text/html; charset=utf-8"),
-                "/app.js": ("app.js", "text/javascript; charset=utf-8"),
-                "/app.css": ("app.css", "text/css; charset=utf-8"),
-            }
-            for name in ("logo", "banner", "module"):
-                assets[f"/img/{name}.png"] = (f"img/{name}.png", "image/png")
-            if url.path in assets:
-                name, content_type = assets[url.path]
+            if url.path in ASSETS:
+                name, content_type = ASSETS[url.path]
                 return Response(
                     200,
                     files("desman.gui").joinpath("static", name).read_bytes(),

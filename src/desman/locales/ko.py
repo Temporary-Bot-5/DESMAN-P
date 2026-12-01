@@ -10,6 +10,7 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Open the address printed by `desman gui` again.": "`desman gui`가 표시한 주소를 다시 여세요.",
     "Code will be run for this task.": "이 작업에서 코드가 실행됩니다.",
     "One master model does the whole task: {provider}/{model}": "마스터 모델 하나가 전체 작업을 수행합니다: {provider}/{model}",
     "Fetch before starting: {url}": "시작 전에 가져올 주소: {url}",

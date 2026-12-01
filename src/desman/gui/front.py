@@ -24,6 +24,7 @@ import click
 from pydantic import BaseModel, ConfigDict, ValidationError
 from rich.console import Console, RenderableType
 from rich.panel import Panel
+from rich.segment import Segment
 from rich.text import Text
 
 from desman import providers, ui
@@ -343,6 +344,14 @@ class WebFront(ui.Front):
             color_system="truecolor",
         )
         console.print(*items, soft_wrap=all(isinstance(item, (str, Text)) for item in items))
+        # Rich has no public hook for changing recorded segments before HTML export.
+        with console._record_buffer_lock:
+            console._record_buffer[:] = [
+                Segment(segment.text, segment.style.clear_meta_and_links(), segment.control)
+                if segment.style is not None
+                else segment
+                for segment in console._record_buffer
+            ]
         return console.export_html(inline_styles=True, code_format="{code}")
 
     def out(self, *items: RenderableType | str) -> None:

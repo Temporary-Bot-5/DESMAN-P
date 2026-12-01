@@ -39,7 +39,7 @@ global.text = (tag, value, parent) => { const e = new Element(tag); e.textConten
 global.button = (p, label, fn) => {const b = text('button', label, p); b.addEventListener('click', fn); return b;};
 global.words = {auto: 'Auto', model: 'Model', provider: 'Provider', key: 'Key', search: 'Search'};
 const source = fs.readFileSync(process.argv[2], 'utf8');
-vm.runInThisContext(source.slice(source.indexOf('let openPicker ='), source.indexOf('async function post(')));
+vm.runInThisContext(source.slice(source.indexOf('let openPicker ='), source.indexOf('function rejectSession(')));
 const panel = new Element('section');
 const p = picker(panel, 'Scope', [{value:'here', label:'Only here', disabled:true, hint:'This role cannot use it'}, {value:'role', label:'Everywhere'}, {value:'more', label:'Another choice', group:'Others'}], 'role');
 let changes = 0; p.addEventListener('change', () => changes++);
@@ -67,7 +67,7 @@ const role = {providers:[
  {id:'groq',name:'Groq',models:['groq/one','groq/two'],keys:[{fingerprint:'a',label:'A'}]},
  {id:'ollama',name:'Ollama',models:['ollama/local'],keys:[]}
 ], candidate_keys:[{provider:'groq',fingerprint:'a',label:'A'},{provider:'other',fingerprint:'b',label:'B'}]};
-global.fetch = async () => ({ok:true, json: async () => ({models:[{value:'groq/live',label:'live',known:false}]})});
+global.api = async () => ({ok:true, json: async () => ({models:[{value:'groq/live',label:'live',known:false}]})});
 const choices = rolePickers(panel, role, null, 'a');
 assert.equal(choices.provider.value, 'a'); assert.equal(choices.model.value, ''); assert.equal(choices.key.value, 'a');
 assert.equal(choices.model.requestValue, ''); // Auto is sent as Auto, never as the first model
@@ -169,9 +169,9 @@ assert.deepEqual(taskCards.map(n => n.children[0].children[1].title), ['Unpin', 
 
 // Settings' 1.5-second refresh defers a requested redraw until the picker loses focus.
 global.settingsData = null; global.settingsPending = null; global.settingsRedraw = false;
-global.ended = false; global.uninstallPending = false;
+global.ended = false; global.sessionRejected = false; global.uninstallPending = false;
 global.operatorOpen = false; global.showOperatorButton = () => {};
-global.fetch = async () => ({ok: true, json: async () => ({})});
+global.api = async () => ({ok: true, json: async () => ({})});
 let draws = 0; global.drawSettings = () => draws++;
 global.$ = () => panel;
 vm.runInThisContext(source.slice(source.indexOf('async function refreshSettings('), source.indexOf('function openSettings(')));
@@ -187,16 +187,16 @@ vm.runInThisContext(source.slice(source.indexOf('async function refreshSettings(
   assert.equal(stopped, true); assert.equal(local.model.value, 'ollama/local');
   assert.equal(download.change.model, 'author/repo');
   assert.equal(settingsPending, null); // a card download cannot wait forever for a closed settings modal
-  const originalFetch = global.fetch;
+  const originalFetch = global.api;
   let deliver;
-  global.fetch = () => new Promise(resolve => { deliver = resolve; });
+  global.api = () => new Promise(resolve => { deliver = resolve; });
   const changing = rolePickers(new Element('section'), role, 'groq/one', 'a');
   const loading = changing.model.onopen();
   changing.model.value = 'groq/two'; changing.model.onchange({});
   deliver({ok:true, json:async () => ({models:[{value:'groq/one',label:'one'}, {value:'groq/two',label:'two'}]})});
   await loading;
   assert.equal(changing.model.value, 'groq/two'); // a delayed listing never undoes a user's selection
-  global.fetch = originalFetch;
+  global.api = originalFetch;
   trigger.dispatchEvent({type:'click'});
   await refreshSettings(true); assert.equal(draws, 0);
   await refreshSettings(); assert.equal(draws, 0);
@@ -217,7 +217,7 @@ vm.runInThisContext(source.slice(source.indexOf('async function refreshSettings(
   const originalClearInterval = global.clearInterval;
   global.clearInterval = id => { assert.equal(id, 123); timerCleared = true; };
   let rejectRefresh;
-  global.fetch = () => new Promise((_, reject) => { rejectRefresh = reject; });
+  global.api = () => new Promise((_, reject) => { rejectRefresh = reject; });
   const inFlight = refreshSettings();
   global.post = async () => {
     assert.equal(timerCleared, true);
@@ -231,7 +231,7 @@ vm.runInThisContext(source.slice(source.indexOf('async function refreshSettings(
   assert.equal(controls['settings-result'].textContent, '');
   assert.equal(controls.status.textContent, '');
   global.clearInterval = originalClearInterval;
-  global.fetch = originalFetch;
+  global.api = originalFetch;
   const originalRefresh = refreshSettings;
   let refreshed = null, modulesDrawn = 0, panelsDrawn = 0;
   global.refreshSettings = async (...args) => { refreshed = args; };
@@ -290,7 +290,7 @@ vm.runInThisContext(source.slice(source.indexOf('async function refreshSettings(
     words: {model:'Model', delete:'Delete', status_ready:'Ready', off:'Off'},
     settingSave(row, change, label) {saved.push({row, change, label});},
     picker() {return {dataset:{}, isConnected:true, value:'', setOptions() {}};},
-    fetch: async () => ({ok:true, json:async () => ({
+    api: async () => ({ok:true, json:async () => ({
       options:[{downloaded:true, value:'tiny:latest', label:'tiny:latest', hint:'5 GB'},
         {downloaded:false, value:'hf.co/other', label:'other', hint:'8 GB'}],
       notes:[], reachable:true, host:'http://configured.test', selected:'tiny:latest',

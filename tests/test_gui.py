@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import threading
 import webbrowser
 from collections.abc import Callable
 from http.client import HTTPConnection
+from pathlib import Path
 from typing import Any
 
 import click
 import pytest
 from click.testing import CliRunner
+from rich.table import Table
 from rich.text import Text
 
 from desman import i18n, runs, ui
@@ -40,6 +43,7 @@ def headers(app: Server, **extra: str) -> dict[str, str]:
     return {
         "Host": f"127.0.0.1:{app.port}",
         "Cookie": f"desman={app.cookie}",
+        "X-Desman-Session": app.session,
         "Origin": f"http://127.0.0.1:{app.port}",
         "Content-Type": "application/json",
         **extra,
@@ -48,11 +52,79 @@ def headers(app: Server, **extra: str) -> dict[str, str]:
 
 def test_token_becomes_private_cookie_and_redirect(app: Server) -> None:
     result = app.handle("GET", "/?token=" + app.token, {"Host": "localhost:12345"})
-    assert result.status == 303 and result.headers["Location"] == "/"
+    assert result.status == 303
+    assert result.headers["Location"] == f"/#{app.session}"
+    assert len({app.token, app.cookie, app.session}) == 3
+    reopened = app.handle("GET", "/?token=" + app.token, {"Host": "localhost:12345"})
+    assert reopened.headers == result.headers
     assert result.headers["Set-Cookie"] == f"desman={app.cookie}; HttpOnly; SameSite=Strict; Path=/"
     assert app.token not in result.headers["Set-Cookie"]
+    assert app.token not in result.headers["Location"]
+    assert app.session not in result.headers["Set-Cookie"]
     assert app.handle("GET", "/?token=wrong", headers(app)).status == 403
     assert app.handle("GET", "/?token=日本", headers(app)).status == 403
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/events?after=0"),
+        ("GET", "/sessions"),
+        ("GET", "/tasks"),
+        ("GET", "/modules"),
+        ("GET", "/settings"),
+        ("GET", "/usage"),
+        ("GET", "/operator"),
+        ("GET", "/registries"),
+        ("GET", "/local-models"),
+        ("GET", "/source-models"),
+        ("GET", "/img/unknown.png"),
+        ("POST", "/action"),
+        ("POST", "/answer"),
+        ("POST", "/stop"),
+        ("POST", "/attach"),
+        ("POST", "/detach"),
+        ("POST", "/app.js"),
+    ],
+)
+@pytest.mark.parametrize("session", [None, "wrong", "日本"])
+def test_data_requires_session_header(
+    app: Server, method: str, path: str, session: str | None
+) -> None:
+    request = headers(app)
+    if session is None:
+        del request["X-Desman-Session"]
+    else:
+        request["X-Desman-Session"] = session
+    assert app.handle(method, path, request, b"{}").status == 403
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/",
+        "/app.js",
+        "/app.css",
+        "/strings.json",
+        "/img/logo.png",
+        "/img/banner.png",
+        "/img/module.png",
+    ],
+)
+def test_assets_need_only_the_cookie(app: Server, path: str) -> None:
+    request = headers(app)
+    del request["X-Desman-Session"]
+    assert app.handle("GET", path, request).status == 200
+
+
+def test_page_fetches_data_through_session_helper() -> None:
+    source = Path("src/desman/gui/static/app.js").read_text(encoding="utf-8")
+    start = source.index("async function api(")
+    end = source.index("\n}\n", start)
+    assert 'headers.set("X-Desman-Session", session)' in source[start:end]
+    assert len(re.findall(r"\bfetch\s*\(", source[start:end])) == 1
+    outside = source[:start] + source[end:]
+    assert not re.search(r'\bfetch\s*\((?!"/strings\.json"\))', outside)
 
 
 @pytest.mark.parametrize(
@@ -117,7 +189,8 @@ def test_security_headers_on_every_response_and_static_files(app: Server) -> Non
         if path in {"/app.js", "/app.css", "/strings.json"}:
             assert result.status == 200 and result.body
     assert SECURITY["Content-Security-Policy"] == (
-        "default-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; frame-ancestors 'none'"
+        "default-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; "
+        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
     )
     page = app.handle("GET", "/", headers(app)).body.decode()
     assert '<script src="/app.js" defer>' in page and "<style" not in page
@@ -368,12 +441,17 @@ def test_real_loopback_request() -> None:
         connection.request("GET", "/?token=" + app.token)
         response = connection.getresponse()
         assert response.status == 303
+        assert response.getheader("Location") == f"/#{app.session}"
         cookie = response.getheader("Set-Cookie")
         response.read()
         assert cookie is not None
         connection.request("GET", "/", headers={"Cookie": cookie.split(";", 1)[0]})
         response = connection.getresponse()
         assert response.status == 200 and b"/app.js" in response.read()
+        connection.request("GET", "/events", headers=headers(app))
+        response = connection.getresponse()
+        assert response.status == 200
+        assert "events" in json.loads(response.read())
     finally:
         connection.close()
         server.shutdown()
@@ -503,9 +581,22 @@ def test_every_window_can_be_cancelled(kind: str) -> None:
     assert list(front.events)[-1]["type"] == "prompt_closed"
 
 
-def test_prose_is_not_hard_wrapped_but_tables_keep_their_layout() -> None:
-    from rich.table import Table
+@pytest.mark.parametrize("table_cell", [False, True])
+def test_output_drops_links_and_preserves_colour(table_cell: bool) -> None:
+    front = WebFront()
+    markup = "[red][link=https://example.invalid/]label[/link][/red]"
+    if table_cell:
+        table = Table("Column")
+        table.add_row(markup)
+        front.out(table)
+    else:
+        front.out(markup)
+    html = front.events[-1]["html"]
+    assert "label" in html and "color: #800000" in html
+    assert "<a" not in html and "<base" not in html and "example.invalid" not in html
 
+
+def test_prose_is_not_hard_wrapped_but_tables_keep_their_layout() -> None:
     prose = "A long sentence with words. " * 20
     assert WebFront.render(Text(prose)).rstrip("\n") == prose
     table = Table("Column", width=100)

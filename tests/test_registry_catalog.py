@@ -247,7 +247,11 @@ def test_registries_cli_json_and_authenticated_gui_route(
     assert not second["in_use"] and not second["answers"] and second["latency_ms"] is None
 
     app = Server(WebFront(), 12345)
-    headers = {"Host": "localhost:12345", "Cookie": f"desman={app.cookie}"}
+    headers = {
+        "Host": "localhost:12345",
+        "Cookie": f"desman={app.cookie}",
+        "X-Desman-Session": app.session,
+    }
     requests.clear()
     assert app.handle("GET", "/registries", {"Host": "localhost:12345"}).status == 403
     assert app.handle("GET", "/registries", headers).status == 200

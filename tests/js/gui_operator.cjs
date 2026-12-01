@@ -167,7 +167,7 @@ assert.deepEqual(actions.pop(), {
 });
 
 context.complaint = {id: "complaint", about_node: "node", status: "open", text: script, message_text: script};
-context.fetch = async path => {
+context.api = async path => {
   assert.equal(path, "/operator?view=complaint&id=complaint");
   return {ok: true, json: async () => ({has_key: true, ...context.complaint})};
 };
@@ -193,7 +193,7 @@ context.fetch = async path => {
   ]);
 
   for (const view of ["jobs", "clusters", "complaints", "suspensions", "nodes", "reports"]) {
-    context.fetch = async path => {
+    context.api = async path => {
       assert.equal(path, `/operator?view=${view}`);
       return {ok: true, json: async () => ({has_key: true, [view]: []})};
     };

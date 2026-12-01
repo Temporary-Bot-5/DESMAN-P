@@ -17,7 +17,7 @@ const source = fs.readFileSync(process.argv[2], 'utf8');
 vm.runInThisContext(source.slice(source.indexOf('let usageFocus ='),source.indexOf('$("usage-close").addEventListener')));
 let paths = [];
 const data = {rows:[{provider:'groq',key:'#1 masked',calls:4,failed:1,limited:1,tokens_in:42,tokens_out:8,last_call:'2026-11-09T12:00'}],removed:true,limits:[{provider:'groq',key:'#1 masked',name:'requests',left:'0 / 0',reset:'',limits_current:true,exhausted_for_good:true},{provider:'groq',key:'removed',name:'tokens',left:'3 / 8',limits_current:false,exhausted_for_good:false}]};
-global.fetch = async path => { paths.push(path); return {ok:true,json:async () => data}; };
+global.api = async path => { paths.push(path); return {ok:true,json:async () => data}; };
 const descendants = node => [node, ...node.children.flatMap(descendants)];
 (async () => {
   openUsage();
@@ -49,4 +49,45 @@ const descendants = node => [node, ...node.children.flatMap(descendants)];
   assert.ok(sidebar.indexOf('words.usage, openUsage') < sidebar.indexOf('words.settings}`'));
   assert.ok(!source.includes('type: "usage"'));
   assert.ok(!source.includes('moduleSnapshot.removed'));
+})().catch(error => {console.error(error);process.exitCode=1;});
+
+// Exercise the actual transport helper independently of the usage window.
+(async () => {
+  const values = new Map();
+  const status = {};
+  const cleared = [];
+  let visiblePath;
+  let requests = 0;
+  const context = vm.createContext({
+    Headers,
+    location: {hash: '#page-session'},
+    history: {replaceState(_state, _title, path) { visiblePath = path; }},
+    sessionStorage: {
+      setItem(key, value) { values.set(key, value); },
+      getItem(key) { return values.get(key); },
+    },
+    $: () => status,
+    words: {reopen: 'Reopen the launch address'},
+    panelsTimer: 1,
+    settingsTimer: 2,
+    clearInterval: id => cleared.push(id),
+    fetch: async (path, {headers}) => {
+      requests++;
+      assert.equal(path, '/usage');
+      assert.equal(headers.get('X-Desman-Session'), 'page-session');
+      assert.equal(headers.get('Content-Type'), 'application/json');
+      return {status: 403};
+    },
+  });
+  const sessionCode = source.slice(source.indexOf('function readSession('), source.indexOf('let panelsTimer'));
+  const apiCode = source.slice(source.indexOf('function rejectSession('), source.indexOf('async function post('));
+  vm.runInContext(sessionCode + apiCode, context);
+  assert.equal(visiblePath, '/');
+  context.location.hash = '';
+  assert.equal(vm.runInContext('readSession()', context), 'page-session');
+  await vm.runInContext('api("/usage", {headers: {"Content-Type": "application/json"}})', context);
+  assert.equal(status.textContent, 'Reopen the launch address');
+  assert.deepEqual(cleared, [1, 2]);
+  await assert.rejects(vm.runInContext('api("/usage")', context));
+  assert.equal(requests, 1);
 })().catch(error => {console.error(error);process.exitCode=1;});
