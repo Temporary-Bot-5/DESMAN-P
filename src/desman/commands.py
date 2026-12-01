@@ -147,6 +147,7 @@ class Context:
     """Plan what a continuation adds and add it to the task (ADR 0010), then run it further:
     the chat's, with its models. None where nothing can be planned."""
     on_page: bool = False
+    run_urls: tuple[str, ...] = ()
 
     def config(self) -> Config:
         try:
@@ -1787,7 +1788,7 @@ def _apply_or_revert(ctx: Context, proposal: int, action: applying.Action) -> Pr
 def task_preview(title: str, goal: str) -> list[str]:
     return [
         t("Title: {title}", title=actions.one_line(title, 300)),
-        t("Goal: {goal}", goal=actions.one_line(goal, 300)),
+        t("Goal: {goal}", goal=goal),
     ]
 
 
@@ -1803,6 +1804,7 @@ def _run(ctx: Context, args: RunArgs) -> Proposal:
         lines.append(t("The work must run code."))
     if args.master:
         lines.append(t("Give the whole goal to one master module."))
+    lines.extend(t("Fetch before starting: {url}", url=url) for url in ctx.run_urls)
     lines.extend(task_preview(title, args.goal))
     return Proposal(lines, apply)
 

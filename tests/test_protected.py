@@ -117,7 +117,7 @@ def test_a_fresh_database_takes_the_release_as_approved(
     assert len(approvals(conn)) == 1  # recorded once
 
 
-def test_guard_reuses_hashes_and_checks_a_replaced_file(
+def test_guard_rehashes_files_after_in_place_edit(
     pkg: Package, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import os
@@ -126,21 +126,22 @@ def test_guard_reuses_hashes_and_checks_a_replaced_file(
     protected.require(conn, pkg.layout)
     read = Mock(wraps=protected.content)
     monkeypatch.setattr(protected, "content", read)
-    protected.require(conn, pkg.layout)
-    read.reset_mock()
-    protected.require(conn, pkg.layout)
-    read.assert_not_called()
-
     path = pkg.package / "agents.py"
-    stamp = path.stat()
-    replacement = path.with_suffix(".new")
-    replacement.write_bytes(b"REVIEW = 0\n")
-    os.utime(replacement, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
-    replacement.replace(path)
+    protected.require(conn, pkg.layout)
+    assert any(call.args == (path,) for call in read.call_args_list)
+
+    before = path.stat()
+    path.write_bytes(b"REVIEW = 0\n")
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    after = path.stat()
+    assert (after.st_mtime_ns, after.st_size, after.st_ino) == (
+        before.st_mtime_ns,
+        before.st_size,
+        before.st_ino,
+    )
     with pytest.raises(Blocked) as blocked:
         protected.require(conn, pkg.layout)
     assert [change.path for change in blocked.value.changes] == ["desman/agents.py"]
-    read.assert_called_once_with(path)
 
 
 def test_a_release_that_does_not_match_its_hashes_is_not_taken(

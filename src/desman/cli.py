@@ -678,9 +678,7 @@ def worker(
             read_tuning=lambda: network_config.tuning,
             read_master=lambda: network_config.master,
         )
-        network_access = runs.network_executor_access(
-            access.policy, config, manager.load, manager.config_path
-        )
+        network_access = runs.network_executor_access(access.policy, config, manager.load)
         crew = runs.network_crew(
             store,
             config,
@@ -1257,7 +1255,6 @@ def _executor_access(as_json: bool, sandbox: Sandbox) -> Access:
         stderr=as_json,
         sandbox=sandbox,
         load=manager.load,
-        config_path=manager.config_path,
     )
 
 

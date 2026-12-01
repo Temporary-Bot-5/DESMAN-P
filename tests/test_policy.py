@@ -288,7 +288,7 @@ def test_executor_access_uses_supplied_switches_without_a_loader() -> None:
     assert "has not turned on" in (access.refusal(fetch) or "")
 
 
-def test_live_access_reuses_unchanged_files(
+def test_live_access_rereads_unchanged_files(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from desman.core import policy as policy_module
@@ -311,20 +311,20 @@ def test_live_access_reuses_unchanged_files(
         return load_policy(path, known_tools)
 
     monkeypatch.setattr(policy_module, "load_policy", read_policy)
-    access = runs_module.executor_access(config, load=load_config, config_path=manager.config_path)
+    access = runs_module.executor_access(config, load=load_config)
     fetch = builtin_registry().get("web_fetch")
     assert fetch is not None
     for _ in range(3):
         assert "has not turned on" in (access.refusal(fetch) or "")
-    assert (config_reads, policy_reads) == (1, 1)
+    assert (config_reads, policy_reads) == (3, 4)
     manager.save(make_config(permissions=Permissions(network_access=True)))
     write(path, '[roles.executor]\ntools = ["web_fetch", "read_file"]\n')
     for _ in range(3):
         assert access.refusal(fetch) is None
-    assert (config_reads, policy_reads) == (2, 2)
+    assert (config_reads, policy_reads) == (6, 7)
 
 
-def test_live_access_detects_same_size_replacements_with_preserved_mtime(
+def test_live_access_detects_in_place_edits_with_preserved_mtime(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     manager = ConfigManager(tmp_path / "config.json")
@@ -337,17 +337,17 @@ def test_live_access_detects_same_size_replacements_with_preserved_mtime(
     assert fetch is not None and access.refusal(fetch) is None
 
     before = manager.config_path.stat()
-    manager.save(make_config(permissions=Permissions(shell_execution=True)))
+    saved = manager.config_path.read_bytes()
+    updated = saved.replace(b'"network_access": true', b'"network_access":false')
+    assert updated != saved
+    manager.config_path.write_bytes(updated)
     os.utime(manager.config_path, ns=(before.st_atime_ns, before.st_mtime_ns))
     after = manager.config_path.stat()
     assert (after.st_mtime_ns, after.st_size) == (before.st_mtime_ns, before.st_size)
     assert "has not turned on" in (access.refusal(fetch) or "")
 
     before = path.stat()
-    replacement = write(
-        tmp_path / "replacement.toml", '[roles.executor]\ntools = [             "web_fetch"]\n'
-    )
-    replacement.replace(path)
+    write(path, '[roles.executor]\ntools = [             "web_fetch"]\n')
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
     after = path.stat()
     assert (after.st_mtime_ns, after.st_size) == (before.st_mtime_ns, before.st_size)

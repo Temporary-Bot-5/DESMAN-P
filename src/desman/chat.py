@@ -998,12 +998,19 @@ class Chat:
             ui.error(t("DESMAN needs configuring before this command can use models."))
             return False
 
-        task_started: bool | None = None
+        task_started = False
+        run_attempted = False
+        start_failure: str | None = None
+        run_urls: list[str] | None = None
+
+        def mark_started() -> None:
+            nonlocal task_started
+            task_started = True
 
         def start_task(title: str, goal: str, runs_code: bool, master: bool) -> None:
-            nonlocal task_started
+            nonlocal start_failure
             assert models is not None
-            task_started = self._task(
+            start_failure = self._task(
                 NewTask(type="task", title=title, goal=goal, runs_code=runs_code, master=master),
                 config,
                 models,
@@ -1011,6 +1018,8 @@ class Chat:
                 attached=attached,
                 by_person=typed,
                 asked=True,
+                urls=run_urls,
+                on_created=mark_started,
             )
 
         def resume_task(task_id: str) -> bool:
@@ -1063,6 +1072,15 @@ class Chat:
         )
         shared = True
         try:
+            if not typed and isinstance(args, commands.RunArgs):
+                runs.guard(self.store)
+                try:
+                    run_urls = self._task_urls(args.goal, by_person=False, preview=config)
+                except PolicyError as e:
+                    raise click.ClickException(
+                        t("Cannot use the tool policy: {error}", error=e)
+                    ) from e
+                context.run_urls = tuple(run_urls)
             made = entry.handler(context, args)
             if isinstance(made, commands.Proposal):
                 needs_confirmation = (
@@ -1074,9 +1092,9 @@ class Chat:
                     or isinstance(args, commands.TaskHideArgs)
                     and args.finished
                 )
-                if needs_confirmation and isinstance(args, commands.RunArgs):
-                    runs.guard(self.store)
-                if needs_confirmation and not self._confirmed(made):
+                if needs_confirmation and not self._confirmed(
+                    made, in_prompt=self.background_tasks and isinstance(args, commands.RunArgs)
+                ):
                     shared = False
                     made = (
                         made.on_decline()
@@ -1087,15 +1105,26 @@ class Chat:
                     if not needs_confirmation:
                         for warning in made.warnings:
                             ui.warn(warning)
-                    try:
+                    if isinstance(args, commands.RunArgs):
+                        run_attempted = True
+                        try:
+                            made = made.apply()
+                        except (Exception, KeyboardInterrupt) as e:
+                            start_failure = type(e).__name__
+                            raise
+                        finally:
+                            self._journal(
+                                entry,
+                                args,
+                                task_started,
+                                before,
+                                typed=typed,
+                                start_failure=start_failure,
+                            )
+                        if not task_started:
+                            return False
+                    else:
                         made = made.apply()
-                    except (sqlite3.Error, KeyboardInterrupt):
-                        if isinstance(args, commands.RunArgs):
-                            self._journal(entry, args, False, before, typed=typed)
-                        raise
-                    if task_started is False:
-                        self._journal(entry, args, False, before, typed=typed)
-                        return False
         except click.ClickException as e:
             ui.error(e.format_message())
             self._result(
@@ -1106,6 +1135,8 @@ class Chat:
             return False
         except (ui.Cancelled, click.Abort):
             ui.out("")
+            if run_attempted:
+                return False
             made = commands.Outcome({"declined": True}, done=False)
         if made.open_page:
             self.open_page = self.exit_requested = True
@@ -1113,7 +1144,7 @@ class Chat:
         if made.done and made.exit_message is not None:
             self.exit_requested = True
             ui.out(Text(made.exit_message))
-        if typed or kind is not commands.Kind.READ:
+        if not run_attempted and (typed or kind is not commands.Kind.READ):
             self._journal(entry, args, made.done, before, typed=typed)
         if not made.done:
             ui.note(t("Nothing changed."))
@@ -1253,6 +1284,7 @@ class Chat:
         before: Config | None,
         *,
         typed: bool = False,
+        start_failure: str | None = None,
     ) -> None:
         """The operator's journal: the command, confirmed or declined, and what it changed in
         the config (a key by its fingerprint, a permission by its name). Private fields
@@ -1270,7 +1302,9 @@ class Chat:
             details = {"command": entry.name, "args_given": sorted(given), "temporary": True}
         if typed:
             details["typed"] = True
-        action = "operator_command" if done else "operator_declined"
+        if not done and start_failure is not None:
+            details.update(started=False, reason=start_failure)
+        action = "operator_command" if done or start_failure is not None else "operator_declined"
         operator.record(conn, action, details, session_id=self.session_id)
         for change, about in commands.config_changes(before, self._saved_config()):
             operator.record(
@@ -1390,6 +1424,23 @@ class Chat:
 
     # ── Tasks ────────────────────────────────────────────────────────────────
 
+    def _task_urls(self, goal: str, *, by_person: bool, preview: Config | None = None) -> list[str]:
+        urls = documents.reading_urls(goal)
+        if urls and not by_person:
+            messages = self.sessions.messages(self.session_id) if self.session_id else []
+            written = {
+                url
+                for message in messages
+                if message.role is Role.USER and message.kind is Kind.MESSAGE
+                for url in documents.urls(message.text, limit=None)
+            }
+            urls = [url for url in urls if url in written]
+        if urls and preview is not None:
+            access = executor_access(switched_on(preview.permissions.model_dump()))
+            if not runs.document_fetch_allowed(access):
+                return []
+        return urls
+
     def _task(
         self,
         turn: NewTask,
@@ -1400,44 +1451,43 @@ class Chat:
         by_person: bool,
         asked: bool,
         attached: list[task_files.Given] | None = None,
-    ) -> bool:
-        """Start the task, with user-written goals and prior consent tracked separately."""
+        urls: list[str] | None = None,
+        on_created: Callable[[], None] | None = None,
+    ) -> str | None:
+        """Start the task, returning a reason code if it could not start."""
         consent: tuple[commands.Entry, commands.RunArgs, Config | None] | None = None
 
-        def failed_start(reason: str) -> bool:
+        failure: str | None = None
+
+        def failed_start(reason: str, code: str, *, complete: bool = False) -> str:
+            nonlocal failure
+            failure = code
             ui.error(reason)
             if asked:
                 said = t("{command} did not run: {error}", command="/run", error=reason)
+            elif complete:
+                said = reason
             else:
                 said = t("The task was not started: {error}", error=reason)
             self._result(said, None, config)
-            return False
+            return code
 
         master = models.master_status() if turn.master or self.master_mode else None
         if master is not None and master.models is None and models.choice is not None:
-            return failed_start(master.problem or t("No model ready for a master module."))
-        urls = documents.reading_urls(turn.goal)
-        if urls and not by_person:
-            messages = self.sessions.messages(self.session_id) if self.session_id else []
-            written = {
-                url
-                for message in messages
-                if message.role is Role.USER and message.kind is Kind.MESSAGE
-                for url in documents.urls(message.text, limit=None)
-            }
-            urls = [url for url in urls if url in written]
+            return failed_start(
+                master.problem or t("No model ready for a master module."), "master_unavailable"
+            )
         needs_consent = not by_person and not asked and (turn.runs_code or turn.master)
         if needs_consent:
             try:
                 runs.guard(self.store)
-                if urls:
-                    preview_access = executor_access(switched_on(config.permissions.model_dump()))
-                    if not runs.document_fetch_allowed(preview_access):
-                        urls = []
+                urls = self._task_urls(turn.goal, by_person=False, preview=config)
             except click.ClickException as e:
-                return failed_start(e.format_message())
+                return failed_start(e.format_message(), type(e).__name__)
             except PolicyError as e:
-                return failed_start(t("Cannot use the tool policy: {error}", error=e))
+                return failed_start(
+                    t("Cannot use the tool policy: {error}", error=e), type(e).__name__
+                )
             lines: list[str] = []
             if turn.runs_code:
                 lines.append(t("Code will be run for this task."))
@@ -1471,15 +1521,17 @@ class Chat:
                 self._journal(entry, args, False, before)
                 ui.note(t("Nothing started."))
                 self._result(t("The person declined. Nothing started."), None, config)
-                return False
+                return None
             consent = entry, args, before
+        if urls is None:
+            urls = self._task_urls(turn.goal, by_person=by_person)
         task_id: str | None = None
         try:
             sandbox = Sandbox()
             try:
                 access = self._access(config, sandbox)
             except click.ClickException as e:
-                return failed_start(e.format_message())
+                return failed_start(e.format_message(), type(e).__name__)
             root = workspace_root_for(self.store.conn)
             pending = self.pending_files.get(self.session_id or "")
             taken = pending.snapshot() if pending is not None else []
@@ -1586,14 +1638,19 @@ class Chat:
                         "started: {error}",
                         error=e,
                     )
-                failed_start(reason)
+                code = failed_start(reason, type(e).__name__, complete=True)
                 if taken:
                     ui.note(t("Your files are still pending."))
-                return False
+                return code
+            if on_created is not None:
+                on_created()
+        except (Exception, KeyboardInterrupt) as e:
+            failure = type(e).__name__
+            raise
         finally:
             if consent is not None:
                 entry, args, before = consent
-                self._journal(entry, args, task_id is not None, before)
+                self._journal(entry, args, task_id is not None, before, start_failure=failure)
         if pending is not None:
             pending.consume(taken)
         ref = self.store.short_id(task_id)
@@ -1637,7 +1694,7 @@ class Chat:
             self._work(
                 task_id, ref, config, models, access, interlocutor, sandbox, document_reader=reader
             )
-        return True
+        return None
 
     def _sources(self, turn: NewTask) -> list[tuple[str, str]]:
         """The tasks of `turn.files_from` (id and short ref) that are this session's own; the
@@ -1679,9 +1736,7 @@ class Chat:
     def _access(self, config: Config, sandbox: Sandbox) -> Access:
         runs.guard(self.store)
         manager = open_config()
-        return runs.executor_access(
-            config, sandbox=sandbox, load=manager.load, config_path=manager.config_path
-        )
+        return runs.executor_access(config, sandbox=sandbox, load=manager.load)
 
     def _work(
         self,

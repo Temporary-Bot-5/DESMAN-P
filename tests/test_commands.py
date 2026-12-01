@@ -416,7 +416,7 @@ def test_run_starts_a_task_of_the_session_after_yes(fake: FakeLLM) -> None:
     fake.on("Review subtask", '{"verdict": "accept"}')
     fake.on(RETELL, '{"text": "Found TP 1351."}')
     result = chat("flights to Lisbon", "y")
-    assert "Start a task: Find cheap flights to Lisbon" in result.output
+    assert "Title: Flights\n  Goal: Find cheap flights to Lisbon" in result.output
     assert "Found TP 1351." in result.output
     assert any(m.task_id for m in conversation())
 
@@ -427,7 +427,7 @@ def test_run_confirmation_shows_the_requested_mode(
 ) -> None:
     fake.on(CHAT, asks("run", goal="Check the output", master=master, runs_code=runs_code))
     result = chat("check the output", "n")
-    assert "Start a task: Check the output" in result.output
+    assert "Title: Check the output\n  Goal: Check the output" in result.output
     assert ("Give the whole goal to one master module." in result.output) == master
     assert ("The work must run code." in result.output) == runs_code
 

@@ -34,7 +34,6 @@ import sqlite3
 import tomllib
 from dataclasses import dataclass
 from enum import StrEnum
-from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Final
 
@@ -137,38 +136,6 @@ def sha256(data: bytes | None) -> str | None:
     return None if data is None else hashlib.sha256(data).hexdigest()
 
 
-def _stamp(path: Path) -> tuple[int, int, int, int]:
-    info = path.stat()
-    return info.st_mtime_ns, info.st_size, info.st_ino, info.st_ctime_ns
-
-
-@lru_cache(maxsize=256)
-def _file_hash(path: Path, stamp: tuple[int, int, int, int]) -> str | None:
-    return sha256(content(path))
-
-
-@lru_cache(maxsize=16)
-def _manifest(layout: Layout, stamp: tuple[int, int, int, int]) -> Manifest:
-    return load_manifest(layout)
-
-
-def _current_hashes(layout: Layout) -> dict[str, str | None]:
-    try:
-        manifest = _manifest(layout, _stamp(layout.manifest))
-    except FileNotFoundError as e:
-        raise ProtectedError(f"{layout.manifest} is missing") from e
-    except OSError as e:
-        raise ProtectedError(f"{layout.manifest} cannot be used: {e}") from e
-    now: dict[str, str | None] = {}
-    for name in (PREFIX + MANIFEST, *manifest.expected(layout)):
-        path = layout.file(name)
-        try:
-            now[name] = _file_hash(path, _stamp(path))
-        except FileNotFoundError:
-            now[name] = None
-    return now
-
-
 def snapshot(layout: Layout, manifest: Manifest) -> dict[str, bytes | None]:
     """Every protected file now, by path: the manifest's list and the manifest itself."""
     paths = [PREFIX + MANIFEST, *manifest.expected(layout)]
@@ -266,9 +233,6 @@ def changes(conn: sqlite3.Connection, layout: Layout | None = None) -> list[Chan
     A database with no approval yet takes the release as approved (recorded as such) when every
     file matches the shipped hashes; otherwise the changes are against those hashes."""
     layout = here() if layout is None else layout
-    approval = _latest(conn)
-    if approval is not None:
-        return _diff(_approved(conn, approval, layout), _current_hashes(layout))
     files, found, release = _state(conn, layout)
     if release:
         with db.transaction(conn):

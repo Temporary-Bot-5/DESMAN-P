@@ -22,7 +22,7 @@ import tomllib
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
 from enum import StrEnum
-from functools import cache, lru_cache
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -105,20 +105,9 @@ def _known_tools() -> frozenset[str]:
     return frozenset(builtin_registry().names)
 
 
-@lru_cache(maxsize=1)
-def _read_default(path: Path, mtime_ns: int, size: int, ino: int, ctime_ns: int) -> Policy:
-    return load_policy(path, known_tools=_known_tools())
-
-
 def default_policy() -> Policy:
-    """The shipped policy, read again whenever the file changes (a live `Access` re-checks it
-    at every tool call)."""
-    path = POLICY_PATH
-    try:
-        info = path.stat()
-    except OSError as e:
-        raise PolicyError(f"{path}: cannot read it ({e})") from e
-    return _read_default(path, info.st_mtime_ns, info.st_size, info.st_ino, info.st_ctime_ns)
+    """Read the shipped policy. A live access checks it at every tool call."""
+    return load_policy(POLICY_PATH, known_tools=_known_tools())
 
 
 def switched_on(permissions: Mapping[str, Any]) -> frozenset[Permission]:

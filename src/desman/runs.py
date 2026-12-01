@@ -43,7 +43,6 @@ from desman.agents import (
 from desman.config import (
     Config,
     ConfigError,
-    ConfigManager,
     MasterChoices,
     Tuning,
     open_config,
@@ -657,37 +656,19 @@ def label(llm: LLM) -> str:
 
 
 def _live_switches(
-    config: Config, load: Callable[[], Config], path: Path | None
+    config: Config, load: Callable[[], Config]
 ) -> Callable[[], frozenset[Permission]]:
-    """Read switches live and reuse successful reads of the same file version."""
-    if path is None:
-        manager = getattr(load, "__self__", None)
-        if isinstance(manager, ConfigManager):
-            path = manager.config_path
+    """Read switches live, retaining the last good switches if a read fails."""
     current = switched_on(config.permissions.model_dump())
-    stamp: tuple[int, int, int, int] | None = None
-
-    def fingerprint(path: Path) -> tuple[int, int, int, int]:
-        info = path.stat()
-        return info.st_mtime_ns, info.st_size, info.st_ino, info.st_ctime_ns
 
     def read() -> frozenset[Permission]:
-        nonlocal stamp, current
+        nonlocal current
         try:
-            if path is None:
-                current = switched_on(load().permissions.model_dump())
-            else:
-                changed = fingerprint(path)
-                if changed != stamp:
-                    permissions = load().permissions
-                    if fingerprint(path) == changed:
-                        current = switched_on(permissions.model_dump())
-                        stamp = changed
+            current = switched_on(load().permissions.model_dump())
         except FileNotFoundError:
             current = frozenset()
-            stamp = None
         except (OSError, ConfigError):
-            pass  # The last good switches stay in force during a read failure.
+            pass
         return current
 
     return read
@@ -699,7 +680,6 @@ def executor_access(
     stderr: bool = False,
     sandbox: Sandbox | None = None,
     load: Callable[[], Config] | None = None,
-    config_path: Path | None = None,
 ) -> Access:
     """What the executor's tools may do: the tool policy within the human's permissions. Warns
     about switches that are on but cannot work, and about admin_rights at every run."""
@@ -740,7 +720,7 @@ def executor_access(
         Role.EXECUTOR,
         switched_on(permissions.model_dump()),
         read_policy=default_policy,
-        read_switches=_live_switches(config, load, config_path) if load is not None else None,
+        read_switches=_live_switches(config, load) if load is not None else None,
     )
 
 
@@ -1670,14 +1650,12 @@ def coordinator(
     )
 
 
-def network_executor_access(
-    policy: Policy, config: Config, load: Callable[[], Config], path: Path | None = None
-) -> Access:
+def network_executor_access(policy: Policy, config: Config, load: Callable[[], Config]) -> Access:
     return Access(
         policy,
         Role.NETWORK_EXECUTOR,
         read_policy=default_policy,
-        read_switches=_live_switches(config, load, path),
+        read_switches=_live_switches(config, load),
     )
 
 

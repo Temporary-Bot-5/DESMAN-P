@@ -64,7 +64,7 @@ _TOPICS = (
         "`/master revoke PROVIDER/MODEL` excludes even a catalog model. An admitted local "
         "model needs no tuning preference. All masters need enough context and no per-request cap. "
         "When the interlocutor proposes a task that must run code or use a master, DESMAN checks "
-        "protected files before prompting. The prompt labels the title and goal. "
+        "protected files before prompting. The prompt shows the title and full goal. "
         "Tool access warnings appear after confirmation. "
         "A ready master is required; extend and redo otherwise use the cluster with a warning. "
         "`/stats` compares the person’s master and cluster tasks.",
@@ -97,8 +97,10 @@ _TOPICS = (
         "are unsupported. The planner sees the paths and character counts. Workers read the "
         "files as task material with read_file. Code reads long files in parts and does the "
         "same for long linked pages on direct reading requests with web access. For tasks proposed by "
-        "the interlocutor, DESMAN prefetches only URLs the person wrote in that chat. It schedules notes for each "
-        "part, then combines them. Saved web sources are omitted from task output files. Code checks quotes against the evidence.",
+        "the interlocutor, DESMAN prefetches only URLs the person wrote in that chat. "
+        "When confirmation is required, the prompt lists the URLs to fetch before starting. "
+        "DESMAN schedules notes for each part, then combines them. Saved web sources are omitted "
+        "from task output files. Code checks quotes against the evidence.",
     ),
     Topic(
         "retries",
@@ -230,7 +232,7 @@ _TOPICS = (
         "check for protected changes before taking more work. Removing the saved configuration "
         "turns off all permission switches for active work. A missing tool policy denies all tools. "
         "If a confirmed task fails to start, the interlocutor receives the reason and the operator "
-        "journal records the command as not done.",
+        "journal records the confirmation, the failed start and a reason code.",
     ),
     Topic(
         "proposals",
