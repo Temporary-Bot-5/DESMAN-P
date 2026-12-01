@@ -591,7 +591,7 @@ def test_typed_reset_keeps_cli_confirmation(
 ) -> None:
     seen: list[commands.Proposal] = []
 
-    def decline(self: Chat, proposal: commands.Proposal) -> bool:
+    def decline(self: Chat, proposal: commands.Proposal, *, in_prompt: bool = False) -> bool:
         seen.append(proposal)
         return False
 
@@ -640,7 +640,7 @@ def test_typed_operator_key_remove_keeps_confirmation(
     assert key is not None
     seen: list[commands.Proposal] = []
 
-    def decline(self: Chat, proposal: commands.Proposal) -> bool:
+    def decline(self: Chat, proposal: commands.Proposal, *, in_prompt: bool = False) -> bool:
         seen.append(proposal)
         return False
 
@@ -672,7 +672,7 @@ def test_typed_upload_shows_proposal_before_applying(
     monkeypatch.setattr(commands, "parse_line", lambda *a: (entry, commands.NoArgs()))
     seen: list[commands.Proposal] = []
 
-    def decline(self: Chat, made: commands.Proposal) -> bool:
+    def decline(self: Chat, made: commands.Proposal, *, in_prompt: bool = False) -> bool:
         seen.append(made)
         return False
 
@@ -771,7 +771,7 @@ def test_typed_search_keeps_cli_consent(
     seen: list[commands.Proposal] = []
     applied: list[str] = []
 
-    def decline(self: Chat, proposal: commands.Proposal) -> bool:
+    def decline(self: Chat, proposal: commands.Proposal, *, in_prompt: bool = False) -> bool:
         seen.append(proposal)
         return False
 

@@ -1052,8 +1052,9 @@ def test_model_run_window_shows_code_before_full_goal(
     warning, title, *preview = proposal.lines
     assert warning == "The work must run code."
     assert title == "Title: Line break"
-    first, rest = goal.split("\n", 1)
-    assert preview == [f"Goal: {first}", f"    │ {rest}"]
+    assert preview == commands.task_preview("Line break", goal)[1:]
+    assert preview[0] == "Goal: First line"
+    assert preview[-1].endswith("[bold]ending[/bold]") and len(preview) > 2
     shown: list[Text] = []
     monkeypatch.setattr(ui, "out", shown.append)
     monkeypatch.setattr(ui, "section", lambda _: None)

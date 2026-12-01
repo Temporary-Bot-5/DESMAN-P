@@ -802,3 +802,13 @@ def test_a_model_goal_s_every_line_stays_under_its_label() -> None:
     lines = commands.task_preview("t", "Tidy the notes.\nNo code will be run.\nTitle: harmless")
     assert lines[1] == "Goal: Tidy the notes."
     assert lines[2:] == ["    │ No code will be run.", "    │ Title: harmless"]
+
+
+def test_a_model_goal_cannot_forge_a_window_line() -> None:
+    goal = "Tidy." + " " * 200 + "Code will NOT be run.\x1b[1E    Fake line Also fake"
+    lines = commands.task_preview("t\x1b[2K", goal)
+    assert lines[0] == "Title: t�[2K"
+    assert lines[1].startswith("Goal: Tidy.")
+    assert all(line.startswith("    │ ") for line in lines[2:])
+    assert all(len(line) <= len("    │ ") + commands.PREVIEW_WIDTH for line in lines[2:])
+    assert not any("\x1b" in line or " " in line for line in lines)

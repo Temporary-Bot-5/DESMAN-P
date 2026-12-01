@@ -37,7 +37,7 @@ from __future__ import annotations
 import sqlite3
 import time
 from collections.abc import Callable
-from contextlib import AbstractContextManager, ExitStack
+from contextlib import AbstractContextManager, ExitStack, nullcontext, suppress
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -1111,16 +1111,25 @@ class Chat:
                             made = made.apply()
                         except BaseException as e:  # the page's Stop is one too; re-raised
                             start_failure = type(e).__name__
+                            # A journal that fails now must not hide why the start failed.
+                            with suppress(Exception):
+                                self._journal(
+                                    entry,
+                                    args,
+                                    task_started,
+                                    before,
+                                    typed=typed,
+                                    start_failure=start_failure,
+                                )
                             raise
-                        finally:
-                            self._journal(
-                                entry,
-                                args,
-                                task_started,
-                                before,
-                                typed=typed,
-                                start_failure=start_failure,
-                            )
+                        self._journal(
+                            entry,
+                            args,
+                            task_started,
+                            before,
+                            typed=typed,
+                            start_failure=start_failure,
+                        )
                         if not task_started:
                             return False
                     else:
@@ -1267,7 +1276,8 @@ class Chat:
                 )
             ui.section(t("Confirm"))
             for line in proposal.lines:
-                ui.out(Text("  " + line))
+                # Never wrapped: a continuation would start at the margin, unlabelled.
+                ui.out(Text("  " + line, no_wrap=True, overflow="ellipsis"))
             for warning in proposal.warnings:
                 ui.warn(warning)
             return ui.confirm(proposal.question or t("Apply this change?"), default=False)
@@ -1458,6 +1468,7 @@ class Chat:
         consent: tuple[commands.Entry, commands.RunArgs, Config | None] | None = None
 
         failure: str | None = None
+        unwinding = False
 
         def failed_start(reason: str, code: str, *, complete: bool = False) -> str:
             nonlocal failure
@@ -1646,11 +1657,14 @@ class Chat:
                 on_created()
         except BaseException as e:  # the page's Stop is one too; re-raised
             failure = type(e).__name__
+            unwinding = True
             raise
         finally:
             if consent is not None:
                 entry, args, before = consent
-                self._journal(entry, args, task_id is not None, before, start_failure=failure)
+                # While an exception unwinds, a journal that fails must not hide it.
+                with suppress(Exception) if unwinding else nullcontext():
+                    self._journal(entry, args, task_id is not None, before, start_failure=failure)
         if pending is not None:
             pending.consume(taken)
         ref = self.store.short_id(task_id)

@@ -23,12 +23,13 @@ import json
 import os
 import re
 import sys
+import textwrap
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 import click
 import httpx
@@ -1785,12 +1786,22 @@ def _apply_or_revert(ctx: Context, proposal: int, action: applying.Action) -> Pr
     return Proposal(proposals_cli.plan_lines(plan), apply, proposals_cli.cautions(ctx.store, plan))
 
 
+_CONTROL: Final = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]")
+PREVIEW_WIDTH: Final = 72
+
+
 def task_preview(title: str, goal: str) -> list[str]:
-    """A model's title and goal as labelled data: the whole goal, every line of it indented
-    under its label, so no line of it can pass for one of the window's own."""
-    lines = goal.splitlines() or [""]
+    """A model's title and goal as labelled data: the whole goal, cut into short lines each
+    indented under its label, with control characters (terminal escapes) made visible, so no
+    part of it can pass for one of the window's own lines."""
+    clean = _CONTROL.sub("\ufffd", goal.replace("\r\n", "\n").replace("\r", "\n"))
+    lines = [
+        part
+        for line in clean.split("\n")
+        for part in (textwrap.wrap(line, PREVIEW_WIDTH, replace_whitespace=False) or [""])
+    ]
     return [
-        t("Title: {title}", title=actions.one_line(title, 300)),
+        t("Title: {title}", title=_CONTROL.sub("\ufffd", actions.one_line(title, 120))),
         t("Goal: {goal}", goal=lines[0]),
         *("    │ " + line for line in lines[1:]),
     ]

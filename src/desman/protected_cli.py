@@ -154,7 +154,12 @@ def print_state(conn: sqlite3.Connection, changes: list[Change], *, with_diff: b
         ui.out(Text("  " + line))
     if with_diff:
         for change in changes:
-            text = protected.diff(conn, change)
+            try:
+                text = protected.diff(conn, change)
+            except protected.ProtectedError as e:
+                raise click.ClickException(
+                    t("Cannot check the protected files: {error}", error=e)
+                ) from e
             if text is None:
                 ui.note(
                     t(

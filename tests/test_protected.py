@@ -588,3 +588,10 @@ def test_an_unreadable_protected_file_is_the_guard_s_error_not_a_crash(
     monkeypatch.setattr(Path, "read_bytes", refuse)
     with pytest.raises(protected_module.ProtectedError, match="cannot read it"):
         protected_module.content(path)
+
+
+def test_a_folder_in_place_of_a_protected_file_counts_as_missing(tmp_path: Path) -> None:
+    (tmp_path / "f.py").mkdir()
+    (tmp_path / "plain").write_text("x")
+    assert protected.content(tmp_path / "f.py") is None
+    assert protected.content(tmp_path / "plain" / "f.py") is None  # NotADirectoryError
