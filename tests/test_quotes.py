@@ -145,3 +145,26 @@ def test_additional_quote_marks(left: str, right: str) -> None:
 @pytest.mark.parametrize("phrase", ["a quote with {braces}", "a quote with `backticks`"])
 def test_ascii_quote_with_code_characters(phrase: str) -> None:
     assert quotes(f'She said "{phrase}".') == [phrase]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("In the ‘90s sales rose. He said it’s ‘the best year ever’.", "the best year ever"),
+        ("the '90s and the band's 'greatest hits album' sold", "greatest hits album"),
+        ("'em and 'tis before 'another long phrase'", "another long phrase"),
+        ("He wrote '2025 marked a turning point'.", "2025 marked a turning point"),
+        ("He wrote ‘ 2025 marked a turning point ’.", "2025 marked a turning point"),
+        ("He said ‘the dogs’ owners walked home’.", "the dogs’ owners walked home"),
+        ("He said 'the dogs' owners walked home'.", "the dogs' owners walked home"),
+        ("‘stray opening mark\nstray closer’ then ‘over here is a quote’", "over here is a quote"),
+        ("‚stray opening mark\nstray closer‘ then ‚over here is a quote’", "over here is a quote"),
+    ],
+)
+def test_single_quote_context_and_line_boundaries(text: str, expected: str) -> None:
+    assert quotes(text) == [expected]
+
+
+@pytest.mark.parametrize(("left", "right"), [("‘", "’"), ("‚", "‘"), ("'", "'")])
+def test_single_quote_span_is_bounded(left: str, right: str) -> None:
+    assert quotes(left + "x" * 10_000 + right) == []

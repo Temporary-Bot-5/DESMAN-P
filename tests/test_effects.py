@@ -460,7 +460,10 @@ def test_retry_sees_stale_files_sizes_and_writer_attempt_within_budget(
     )
     ws = Workspace(tmp_path, task)
     ws.write("unknown.txt", "other")
+    for reserved in ("InPuT/sample.txt", "WeB/source.txt", ".TOOL-RESULTS/cache.txt"):
+        ws.write(reserved, "reserved")
     files = workspace_files(store, sub, ws, 4000)
+    assert [file["path"] for file in files] == ["tasks.json", "unknown.txt"]
     assert files[-1] == {"path": "unknown.txt", "size": 5}
     assert workspace_files(store, sub, ws, 1) == []
     called: list[int] = []

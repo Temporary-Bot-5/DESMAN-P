@@ -39,6 +39,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import textwrap
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -382,7 +383,7 @@ def _workspace_outputs(
         folder, slash, _ = path.partition("/")
         if slash and folder.startswith("from-"):
             continue
-        if not is_work_file(path) or path.startswith(("input/", "web/", TOOL_RESULTS_DIR)):
+        if not is_work_file(path) or untrusted_file(path) or path.lower().startswith("input/"):
             continue
         try:
             modified = workspace.mtime(path)
@@ -432,10 +433,10 @@ def _untrusted_writes(
     tainted = {path for path in paths if untrusted_file(path)}
     executions = store.executions(subtask.id)
     workspace = workspace or Workspace(workspace_root_for(store.conn), subtask.task_id)
+    received_untrusted = False
     for execution in range(executions):
-        received_untrusted = execution == executions - 1 and any(
-            _untrusted_result(row) for row in earlier_rows
-        )
+        if execution == executions - 1:
+            received_untrusted |= any(_untrusted_result(row) for row in earlier_rows)
         for row in store.effects(subtask.id, execution):
             if row["state"] != "done":
                 continue
@@ -464,40 +465,64 @@ _CODE_FENCE = re.compile(
 )
 
 
-def review_modules(
-    store: Store, subtask: Subtask, workspace: Workspace, artifact: object
-) -> tuple[ReviewModule, ...]:
-    """Python in non-.py outputs and fences, with stable, unused module names."""
-    paths = dict.fromkeys(
-        path
-        for execution in range(store.executions(subtask.id))
-        for path in _written_paths(store.effects(subtask.id, execution))
-    )
-    windows, _ = _command_windows(store, subtask)
-    paths.update(dict.fromkeys(path for path, _ in _workspace_outputs(workspace, windows)))
-    sources = []
-    for path in paths:
+_REVIEW_MODULE_BYTES: Final = 200_000
+"""Maximum total source bytes copied into generated review modules."""
+
+
+def _review_sources(
+    workspace: Workspace, paths: set[str], artifact: object
+) -> Iterator[tuple[str, str, str]]:
+    for path in sorted(paths):
         if Path(path).suffix.lower() == ".py" or not is_work_file(path):
             continue
         try:
-            sources.append((workspace.read_text(path), path))
+            if workspace.size(path) > _REVIEW_MODULE_BYTES:
+                continue
+            data = workspace.read(path, limit=_REVIEW_MODULE_BYTES + 1)
+            if len(data) > _REVIEW_MODULE_BYTES:
+                continue
+            source = data.decode("utf-8")
         except (OSError, UnicodeError, PathEscapeError):
             continue
+        stem = re.sub(r"[^a-zA-Z0-9_]+", "_", path)[:100]
+        name = f"review_{stem}"
+        if (
+            len(path) > 100
+            or not re.fullmatch(r"[a-z0-9_]+\.[a-z0-9]+", path)
+            or name.startswith("review_fence_")
+        ):
+            name += "_" + hashlib.sha256(path.encode("utf-8")).hexdigest()[:12]
+        yield name, source, path
+
     fences = (match for value in string_values(artifact) for match in _CODE_FENCE.finditer(value))
     for index, match in enumerate(fences, 1):
         if match[1].strip().lower() in {"", "py", "python"}:
-            sources.append((match[2], f"result fence {index}"))
+            yield f"review_fence_{index}", textwrap.dedent(match[2]), f"result fence {index}"
 
-    if not sources:
-        return ()
-    modules = []
-    directories: list[str] = []
-    existing = list(workspace.iter_files(on_directory=directories.append))
-    used_names = {
-        path.partition("/")[0].partition(".")[0].casefold() for path in (*existing, *directories)
+
+def review_modules(
+    store: Store, subtask: Subtask, workspace: Workspace, artifact: object
+) -> tuple[ReviewModule, ...]:
+    """Copy bounded Python sources under names derived from file paths or fence positions.
+
+    Workspace name collisions can change an import name. Fence positions can refer to
+    different code in a later result. Use the current attempt's mapping when reviewing.
+    """
+    paths = {
+        path
+        for execution in range(store.executions(subtask.id))
+        for path in _written_paths(store.effects(subtask.id, execution))
     }
-    index = 0
-    for source, origin in sources:
+    windows, _ = _command_windows(store, subtask)
+    paths.update(path for path, _ in _workspace_outputs(workspace, windows))
+    sources = _review_sources(workspace, paths, artifact)
+    modules: list[ReviewModule] = []
+    used_names: set[str] = set()
+    remaining = _REVIEW_MODULE_BYTES
+    for base, source, origin in sources:
+        size = len(source.encode("utf-8"))
+        if size > remaining:
+            continue
         try:
             tree = ast.parse(source)
         except (SyntaxError, ValueError, RecursionError):
@@ -507,12 +532,26 @@ def review_modules(
             for node in tree.body
         ):
             continue
-        while True:
-            index += 1
-            name = f"review_code_{index}"
-            if name not in used_names:
-                break
+        if not modules:
+            directories: list[str] = []
+            existing = list(workspace.iter_files(on_directory=directories.append))
+            used_names = {
+                path.partition("/")[0].partition(".")[0].casefold()
+                for path in (*existing, *directories)
+            }
+        name = base
+        if name.casefold() in used_names:
+            suffix = hashlib.sha256(origin.encode("utf-8")).hexdigest()[:12]
+            name = f"{base}_{suffix}"
+            index = 2
+            while name.casefold() in used_names:
+                name = f"{base}_{suffix}_{index}"
+                index += 1
+        used_names.add(name.casefold())
         modules.append(ReviewModule(name, source, origin))
+        remaining -= size
+        if not remaining:
+            break
     return tuple(modules)
 
 
@@ -740,7 +779,7 @@ def workspace_files(
     for path in workspace.files():
         if chars <= 0:
             break
-        if not is_work_file(path) or path.startswith(TOOL_RESULTS_DIR):
+        if not is_work_file(path) or untrusted_file(path) or path.lower().startswith("input/"):
             continue
         try:
             item: dict[str, Any] = {"path": path, "size": workspace.size(path)}

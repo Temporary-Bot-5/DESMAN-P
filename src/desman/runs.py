@@ -4,9 +4,10 @@ The operator (ADR 0003) is the coordinator with its planner, executor and review
 put together from the config: the models (a lineup per role, `llm.router`; the executor's per
 kind of subtask, each with its other lineup for retries with another model), the executor's
 access (the tool policy within the human's permissions) and its tools.
-The review harness seals the exit status and JUnit bytes at pytest session finish. A valid
-seal shows that the run reached that hook with that report. Code under test shares the process
-and could still forge a seal if it extracts the key from the runner's memory.
+A valid review seal shows that the report the host reads was present at pytest's session end
+in a run that reached it. Rewriting the report, summary and exit status outside pytest is
+refused. Code under test that patches pytest, the runner or builtins in process can still
+make tests appear to pass. The owner accepted this residual risk on 2026-12-02.
 """
 
 from __future__ import annotations
@@ -837,6 +838,7 @@ import sys
 def main():
     import hmac
     import os
+    import stat
     import traceback
     from hashlib import sha256
 
@@ -857,6 +859,10 @@ def main():
         sys.exit("Review runner requires a 32-byte seal key on stdin")
     seal = hmac.new(key, digestmod=sha256)
     del key
+    update_seal, seal_digest = seal.update, seal.hexdigest
+    open_report, read_report, close_report = os.open, os.read, os.close
+    stat_report, is_regular, write_seal = os.fstat, stat.S_ISREG, os.write
+    read_flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
     if sys.platform == "wasi":
         os.close(0)
         stdout_fd = 1
@@ -896,13 +902,23 @@ def main():
             report = session.config.option.xmlpath
             result = yield
             try:
-                with open(report, "rb") as stream:
-                    data = stream.read({_REVIEW_REPORT_LIMIT} + 1)
+                fd = open_report(report, read_flags)
+                try:
+                    if not is_regular(stat_report(fd).st_mode):
+                        return result
+                    data = bytearray()
+                    while len(data) <= {_REVIEW_REPORT_LIMIT}:
+                        chunk = read_report(fd, {_REVIEW_REPORT_LIMIT} + 1 - len(data))
+                        if not chunk:
+                            break
+                        data.extend(chunk)
+                finally:
+                    close_report(fd)
             except OSError:
                 return result
             if len(data) <= {_REVIEW_REPORT_LIMIT}:
-                seal.update(f"{{int(session.exitstatus)}}\\n".encode() + data)
-                os.write(stdout_fd, f"\\n{_REVIEW_SEAL_PREFIX}{{seal.hexdigest()}}\\n".encode())
+                update_seal(f"{{int(session.exitstatus)}}\\n".encode() + data)
+                write_seal(stdout_fd, f"\\n{_REVIEW_SEAL_PREFIX}{{seal_digest()}}\\n".encode())
             return result
 
 
@@ -1519,7 +1535,7 @@ def _run_review_tests(
                 limits,
                 # A faulthandler traceback lists its innermost frames before pytest's stack.
                 stderr_chars=max(limits.stderr_chars, 128_000),
-                # A cut stdout cannot establish that the seal is unique.
+                # The retained tail contains the session summary and seal.
                 stdout_chars=max(limits.stdout_chars, 128_000),
                 workspace_files=limits.workspace_files + 5 + len(generated_modules),
                 workspace_bytes=limits.workspace_bytes
@@ -1581,7 +1597,7 @@ def _run_review_tests(
                 outcome.exit_code,
                 timed_out=outcome.timed_out,
                 backend=sandbox.backend,
-                seal=(nonce, [] if outcome.stdout_cut else signatures),
+                seal=(nonce, signatures),
             )
     except SandboxUnavailable as error:
         return ReviewTestRun(

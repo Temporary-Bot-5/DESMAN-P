@@ -33,8 +33,12 @@ permissions. The reviewer has no tools.
    JUnit report cross-checked with pytest's summary. The runner receives a fresh HMAC key
    over stdin, detaches stdin before loading pytest, and seals the exit status and exact JUnit
    bytes after the JUnit session-finish hook writes the report. The host requires exactly one
-   matching seal, which shows the run reached pytest's session end with that report. Seal lines
-   are stripped from the output shown to the reviewer and operator.
+   seal line in retained stdout and verifies it against the report and exit status. The seal
+   shows that the report the host reads was present at pytest's session end in a run that
+   reached it. Rewriting the report, summary and exit status outside pytest is refused. Code
+   under test that patches pytest, the runner or builtins in process can still make tests
+   appear to pass. The owner accepted this residual risk on 2026-12-02. Seal lines are stripped
+   from the output shown to the reviewer and operator.
 3. **Not a tool call.** The run is code's own check, recorded as a `review_tests` note
    (counts, the reviewer's module, a bounded output tail, the attempt), not in the call journal:
    the note and the verdict or failure commit together. An interrupted review runs it again. This
@@ -90,12 +94,10 @@ permissions. The reviewer has no tools.
 - The copy is read from the live workspace without a lock: a sibling subtask running at the
   same time may be changing a file being copied (as it already could during the executor's
   own runs).
-- Code under test shares the process and folder with pytest, so deliberate tampering with the
-  report remains possible if the code inspects the runner's own objects (its stack frames, the
-  pytest plugin's closure, the garbage collector) to reach the key: the seal stops forgery that
-  rewrites the report, the summary and the exit code without that, which was enough before
-  (`tests/test_coordinator_review_tests.py::test_forged_report_from_code_under_test_is_unverified`).
-  This residual risk is accepted (owner, 2026-12-02).
+- The seal verifies that the report the host reads was present at pytest's session end in a run
+  that reached it. The host refuses a rewrite of the report, summary and exit status from
+  outside pytest. Code under test that patches pytest, the runner or builtins in process can
+  still make tests appear to pass. The owner accepted this residual risk on 2026-12-02.
 - Under the WebAssembly sandbox (WASI) faulthandler cannot run (no threads), so a run that hits
   the time limit there always goes back to the reviewer, never to the executor; a standard
   module the sandbox lacks (e.g. `_sqlite3` under WASI) means the tests cannot run (row D).
