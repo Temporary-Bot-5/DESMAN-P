@@ -554,6 +554,9 @@ def test_saved_pages_are_omitted_from_task_outputs_and_handover(tmp_path: Path) 
     workspace = Workspace(tmp_path, "source")
     workspace.write("input/web-example.org.txt", "prefetched source")
     workspace.write("web/example.org.txt", "fetched source")
+    workspace.write("input/Web-x", "prefetched source")
+    workspace.write("WEB/x", "fetched source")
+    workspace.write(".Tool-Results/x", "archived tool result")
     workspace.write("answer.md", "answer")
     assert [file.path for file in task_files.listing(tmp_path, "source")] == ["answer.md"]
     assert [item["path"] for item in task_files.for_retelling(tmp_path, "source")] == ["answer.md"]

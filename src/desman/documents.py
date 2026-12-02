@@ -36,8 +36,9 @@ PART: Final = (
     "Keep the notes compact: no more than about {limit} characters."
 )
 QUOTES_CHECKED: Final = (
-    "Code has already checked every quote against the source (a quote may be part of a "
-    "sentence and may mark omissions with …): do not judge whether quotes are word for word."
+    "Code checked quotations in the marks it recognizes against the source. A quote may be "
+    "part of a sentence and may mark omissions with …. Judge whether other material presented "
+    "as a quotation is word for word, including indented, italicized or unmarked wording."
 )
 PART_CRITERIA: Final = (
     "The notes are on this part and the goal; nothing is stated that the part does not say. "

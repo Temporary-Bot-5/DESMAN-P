@@ -61,10 +61,12 @@ from desman.core.context import (
 from desman.core.effects import (
     EffectRef,
     Effects,
+    ReviewModule,
     earlier_lookups,
     earlier_results,
     has_written_python_files,
     last_review_tests,
+    review_modules,
     workspace_files,
 )
 from desman.core.models import (
@@ -275,6 +277,11 @@ ReviewTests = RunReviewTests | ReviewTestRunner
 
 # Scope the test contract to the current call while keeping the two-argument Reviewer API.
 review_tests_enabled: ContextVar[bool] = ContextVar("review_tests_enabled", default=False)
+
+
+review_test_modules: ContextVar[tuple[ReviewModule, ...]] = ContextVar(
+    "review_test_modules", default=()
+)
 
 
 def _artifact_digest(artifact: dict[str, Any] | None) -> str:
@@ -1288,6 +1295,7 @@ class Coordinator:
         only while the reservation is still ours."""
         review: Review | Failure
         needs_tests = False
+        modules: tuple[ReviewModule, ...] = ()
         skipped = None
         artifact = self.store.latest_artifact(subtask.id)
 
@@ -1295,17 +1303,23 @@ class Coordinator:
             self.store.extend_review(subtask.id, token, math.ceil(timeout) + MODEL_CALL_MARGIN)
 
         try:
-            needs_tests = (
+            if (
                 self.review_tests is not None
                 and self.store.origin(subtask.task_id) is not Origin.NETWORK
                 and not is_error_report(artifact)
-                and needs_review_tests(
+            ):
+                if subtask.kind is Kind.CODE and not subtask.runs_code:
+                    workspace = Workspace(self.workspaces, subtask.task_id)
+                    modules = review_modules(self.store, subtask, workspace, artifact)
+                needs_tests = needs_review_tests(
                     subtask,
-                    written_python_files=subtask.kind is Kind.CODE
-                    and not subtask.runs_code
-                    and has_written_python_files(self.store, subtask, root=self.workspaces),
+                    written_python_files=bool(modules)
+                    or (
+                        subtask.kind is Kind.CODE
+                        and not subtask.runs_code
+                        and has_written_python_files(self.store, subtask, root=self.workspaces)
+                    ),
                 )
-            )
             if needs_tests:
                 skipped = self._review_disk_skip(subtask, artifact)
                 if skipped is None:
@@ -1315,6 +1329,7 @@ class Coordinator:
             else:
                 reviewer = self._crew(subtask).reviewer
                 setting = review_tests_enabled.set(needs_tests and skipped is None)
+                module_setting = review_test_modules.set(modules)
                 try:
                     with (
                         calls.for_(self._for(calls.Role.REVIEWER, subtask)),
@@ -1322,6 +1337,7 @@ class Coordinator:
                     ):
                         returned = reviewer(subtask, artifact)
                 finally:
+                    review_test_modules.reset(module_setting)
                     review_tests_enabled.reset(setting)
                 # Validate at the boundary: e.g. a verdict parsed from an LLM arrives as a string.
                 review = (
@@ -1357,6 +1373,7 @@ class Coordinator:
                 and (skipped is not None or review.verdict is Verdict.ACCEPT)
             ):
                 source = review.tests
+                module_setting = review_test_modules.set(modules)
                 try:
                     review, note = self._check_review_tests(subtask, review, skipped, cover_call)
                 except StaleStateError:
@@ -1371,6 +1388,8 @@ class Coordinator:
                         "could_not_run": reason,
                     }
                     review = Failure(kind=FailureKind.TRANSIENT, reason=reason)
+                finally:
+                    review_test_modules.reset(module_setting)
             if note is not None and note.get("disk_low"):
                 note["artifact_digest"] = _artifact_digest(artifact)
             if isinstance(review, Review):

@@ -73,11 +73,11 @@ def test_replies_quoted_without_the_authors_words_between_them() -> None:
         '{"description": "a lengthy JSON string", "other": 1}',
         '`print( "a lengthy code string" )`',
         '"a quote with\na line break"',
-        '"a quote with {braces}"',
-        '"a quote with a `backtick"',
         'word"no opening boundary"',
         '"no closing boundary"word',
         '" leading whitespace"',
+        "Don't assume it's a phrase from the dogs' owners.",
+        "`print( 'a lengthy code string' )`",
     ],
 )
 def test_ascii_non_quotes_are_ignored(text: str) -> None:
@@ -123,3 +123,25 @@ def test_spaces_around_a_dash_do_not_matter() -> None:
     source = ["протопят печи так, что в комнатах делается 30 -- 40 градусов тепла"]
     assert missing(["в комнатах делается 30–40 градусов тепла"], source) == []
     assert missing(["в комнатах делается 30 — 40 градусов тепла"], source) == []
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        ("‘", "’"),
+        ("‚", "‘"),
+        ("‚", "’"),
+        ("‹", "›"),
+        ("»", "«"),
+        ("'", "'"),
+    ],
+)
+def test_additional_quote_marks(left: str, right: str) -> None:
+    assert quotes(f"He said ({left}this isn't a short quote{right}).") == [
+        "this isn't a short quote"
+    ]
+
+
+@pytest.mark.parametrize("phrase", ["a quote with {braces}", "a quote with `backticks`"])
+def test_ascii_quote_with_code_characters(phrase: str) -> None:
+    assert quotes(f'She said "{phrase}".') == [phrase]

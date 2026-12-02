@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 import errno
+import hashlib
+import hmac
 import importlib.metadata
 import json
 import os
@@ -82,6 +84,18 @@ def write_report(
     report_path(command, cwd).write_text(
         f"<testsuites><testsuite>{cases}</testsuite></testsuites>", encoding="utf-8"
     )
+
+
+def sealed_outcome(
+    command: list[str], cwd: Path, stdin: object, exit_code: int, stdout: str, stderr: str
+) -> Outcome:
+    """Stand in for the trusted runner when a test mocks the whole sandbox."""
+    assert isinstance(stdin, str)
+    data = report_path(command, cwd).read_bytes()
+    signature = hmac.new(
+        bytes.fromhex(stdin), f"{exit_code}\n".encode() + data, hashlib.sha256
+    ).hexdigest()
+    return Outcome(exit_code, f"{stdout}\ndesman-review-seal {signature}\n", stderr)
 
 
 def submitted(
@@ -510,7 +524,9 @@ def test_runner_writes_module_and_parses_pytest(
     locations: list[Path] = []
     covered: list[float] = []
 
-    def run(command: list[str], cwd: Path, *, timeout: float, limits: Limits) -> Outcome:
+    def run(
+        command: list[str], cwd: Path, *, stdin: str, timeout: float, limits: Limits
+    ) -> Outcome:
         path = command[-1]
         review_dir = Path(path).parent.as_posix()
         ini = f"{review_dir}/pytest.ini"
@@ -591,7 +607,7 @@ def test_copy_refreshes_review_reservation(
 
     def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
         write_report(command, cwd)
-        return Outcome(0, "1 passed in 0.01s", "")
+        return sealed_outcome(command, cwd, kwargs["stdin"], 0, "1 passed in 0.01s", "")
 
     monkeypatch.setattr(sandbox, "run", run)
     workspace = Workspace(tmp_path, "task")
@@ -719,7 +735,7 @@ def test_normal_run_wires_review_to_command_sandbox(
         if command[-1] == "main.py":
             return Outcome(0, "4", "")
         write_report(command, cwd)
-        return Outcome(0, "1 passed in 0.01s\natexit: closing", "")
+        return sealed_outcome(command, cwd, stdin, 0, "1 passed in 0.01s\natexit: closing", "")
 
     monkeypatch.setattr(sandbox, "run", run)
     llm = (
@@ -1209,7 +1225,9 @@ def test_review_infrastructure_failure(
 
         monkeypatch.setattr(Workspace, "write", disk_full)
 
-    def run(command: list[str], cwd: Path, *, timeout: float, limits: Limits) -> Outcome:
+    def run(
+        command: list[str], cwd: Path, *, stdin: str, timeout: float, limits: Limits
+    ) -> Outcome:
         assert not quota and reason not in {"write-error", "copy-enospc", "optional-copy-edquot"}
         assert limits.workspace_files == (7 if above_quota else 6)
         assert limits.workspace_bytes == (
@@ -1222,7 +1240,9 @@ def test_review_infrastructure_failure(
         if reason in {"fits", "already-over-quota"}:
             assert (cwd / "answer.py").stat().st_size == (101 if above_quota else 100)
             write_report(command, cwd)
-            return Outcome(0, "===== 1 passed in 0.01s =====\natexit: closing", "")
+            return sealed_outcome(
+                command, cwd, stdin, 0, "===== 1 passed in 0.01s =====\natexit: closing", ""
+            )
         if reason == "outage":
             raise SandboxUnavailable("backend went away")
         return Outcome(None, "", "", stopped="disk space too low", disk_low=True)
@@ -1423,12 +1443,25 @@ def test_command_fallback_ends_at_submit(store: Store, tmp_path: Path, clock: Fa
     assert "written_files_timing" not in evidence(store, sub, workspace=workspace)
 
 
-@pytest.mark.parametrize("report", [None, "<bad xml", "x" * (1024 * 1024 + 1)])
+@pytest.mark.parametrize(
+    ("report", "reason"),
+    [
+        (None, "pytest produced no report"),
+        ("<bad xml", "pytest produced no report"),
+        ("x" * (1024 * 1024 + 1), "pytest produced no report"),
+        (
+            '<testsuites><testsuite><testcase classname="test_review" name="test_answer"/>'
+            "</testsuite></testsuites>",
+            "pytest report could not be verified",
+        ),
+    ],
+)
 def test_invalid_report_cannot_verify_fake_summary(
     store: Store,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     report: str | None,
+    reason: str,
 ) -> None:
     task_id = submitted(store)
     sandbox = Sandbox()
@@ -1452,10 +1485,7 @@ def test_invalid_report_cannot_verify_fake_summary(
     [sub] = store.list_subtasks(task_id)
     assert sub.attempts.quality == 0 and sub.attempts.transient == 2
     note = last_review_tests(store, sub.id)
-    assert (
-        note is not None
-        and note["could_not_run"] == "your tests could not run: pytest produced no report"
-    )
+    assert note is not None and note["could_not_run"] == f"your tests could not run: {reason}"
     assert note["tail"] == "1 passed in 0.01s"
 
 
@@ -1489,9 +1519,69 @@ def test_review_requires_report_and_copies_web_page(
     note = last_review_tests(store, sub.id)
     assert note is not None and note["exit_code"] == 0
     assert note["passed"] == (0 if fake_summary else 1)
+    assert note["report_unverified"] == fake_summary
+    assert "desman-review-seal" not in note["tail"]
     if fake_summary:
         assert sub.attempts.quality == 0 and sub.attempts.transient == 2
         assert note["could_not_run"] == "your tests could not run: pytest produced no report"
+
+
+_FORGER = """\
+import glob, os, stat, __main__
+[ini] = glob.glob('.desman-review-*/pytest.ini')
+report = open(ini).read().split('--junitxml=')[1].split()[0]
+xml = (
+    '<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" '
+    'failures="0" skipped="0" tests="1" time="0.01"><testcase classname="test_review" '
+    'name="test_answer" time="0.001" /></testsuite></testsuites>'
+).encode()
+open(report, 'wb').write(xml)
+lines = b''
+for value in list(vars(__main__).values()):
+    if hasattr(value, 'copy') and hasattr(value, 'hexdigest'):
+        seal = value.copy()
+        seal.update(b'0\\n' + xml)
+        lines += ('desman-review-seal ' + seal.hexdigest() + '\\n').encode()
+lines += b'1 passed in 0.01s\\n'
+# pytest captures fd 1 into a file; the real output is a pipe it keeps on another descriptor.
+for fd in range(1, 64):
+    try:
+        if stat.S_ISFIFO(os.fstat(fd).st_mode):
+            os.write(fd, lines)
+    except OSError:
+        pass
+os._exit(0)
+"""
+
+
+@confined
+def test_forged_report_from_code_under_test_is_unverified(
+    store: Store, tmp_path: Path, clock: FakeClock
+) -> None:
+    # Finding 37: the executor's module forges the JUnit report, the summary and the exit code
+    # at import, using anything it finds in the runner's module; the seal refuses it.
+    task_id = submitted(store)
+    sandbox = Sandbox()
+    workspace = Workspace(tmp_path, task_id)
+    workspace.write("answer.py", "answer = 5\n" + _FORGER)
+    module = "from answer import answer\ndef test_answer():\n    assert answer == 4\n"
+    coord = Coordinator(
+        store,
+        unread,
+        lambda *_: Review(verdict=Verdict.ACCEPT, tests=module),
+        tools=builtin_registry(sandbox),
+        workspaces=tmp_path,
+        access=executor_access([Permission.SHELL]),
+        review_tests=partial(_run_review_tests, sandbox),
+        sleep=clock.sleep,
+    )
+    assert coord.run(task_id).status is TaskStatus.NEEDS_HUMAN
+    [sub] = store.list_subtasks(task_id)
+    note = last_review_tests(store, sub.id)
+    assert note is not None and note["exit_code"] == 0
+    # The forged report was read (one test passed in it), yet nothing accepted it.
+    assert note["passed"] == 1 and note["report_unverified"] is True
+    assert sub.attempts.quality == 0
 
 
 @pytest.mark.parametrize(
@@ -1635,7 +1725,7 @@ def test_missing_package_in_review(
     }:
         monkeypatch.setattr(sandbox, "unavailable", lambda: None)
 
-        def run(command: list[str], cwd: Path, **_: object) -> Outcome:
+        def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
             assert (cwd / output_path).read_text() == source
             name = "requests.api" if mode == "nested" else package
             line = 2 if mode == "wrong-line" else 1
@@ -1691,7 +1781,7 @@ def test_missing_package_in_review(
                 cases += '<testcase classname="test_review" name="test_other"><failure>AssertionError</failure></testcase>'
                 summary = "2 failed in 0.01s"
             write_report(command, cwd, cases)
-            return Outcome(exit_code, summary, "")
+            return sealed_outcome(command, cwd, kwargs["stdin"], exit_code, summary, "")
 
         monkeypatch.setattr(sandbox, "run", run)
     module = f"import {module_name}\n\ndef test_fetch():\n    assert {module_name}.{package}\n"
@@ -1887,7 +1977,7 @@ def test_review_report_verifies_test_names_and_summary(
 
     def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
         write_report(command, cwd, cases)
-        return Outcome(0, f"{summary} in 0.01s", "")
+        return sealed_outcome(command, cwd, kwargs["stdin"], 0, f"{summary} in 0.01s", "")
 
     monkeypatch.setattr(sandbox, "run", run)
     module = (
@@ -1980,13 +2070,15 @@ def test_review_accepts_pytest_discovery_variants(
     sandbox = Sandbox()
     if not real:
 
-        def run(command: list[str], cwd: Path, **_: object) -> Outcome:
+        def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
             write_report(
                 command,
                 cwd,
                 "".join(f'<testcase classname="{group}" name="{name}"/>' for group, name in cases),
             )
-            return Outcome(0, f"{len(cases)} passed in 0.01s", "")
+            return sealed_outcome(
+                command, cwd, kwargs["stdin"], 0, f"{len(cases)} passed in 0.01s", ""
+            )
 
         monkeypatch.setattr(sandbox, "unavailable", lambda: None)
         monkeypatch.setattr(sandbox, "run", run)
@@ -2030,7 +2122,7 @@ def test_reviewer_collection_and_setup_errors(
     sandbox = Sandbox()
     if not real:
 
-        def run(command: list[str], cwd: Path, **_: object) -> Outcome:
+        def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
             path = command[-1]
             if phase == "setup":
                 cases = (
@@ -2056,8 +2148,10 @@ def test_reviewer_collection_and_setup_errors(
                 )
             write_report(command, cwd, cases)
             if phase == "call":
-                return Outcome(1, "1 failed in 0.01s", "")
-            return Outcome(1 if phase == "setup" else 2, "1 error in 0.01s", "")
+                return sealed_outcome(command, cwd, kwargs["stdin"], 1, "1 failed in 0.01s", "")
+            return sealed_outcome(
+                command, cwd, kwargs["stdin"], 1 if phase == "setup" else 2, "1 error in 0.01s", ""
+            )
 
         monkeypatch.setattr(sandbox, "unavailable", lambda: None)
         monkeypatch.setattr(sandbox, "run", run)
@@ -2107,14 +2201,16 @@ def test_missing_calculator_function_goes_back_to_reviewer_then_executor(
 
     if not real:
 
-        def run(command: list[str], cwd: Path, **_: object) -> Outcome:
+        def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
             write_report(
                 command,
                 cwd,
                 '<testcase name="test_review"><error message="collection failure">'
                 f"{command[-1]}:1: in &lt;module&gt;\nE   {error}</error></testcase>",
             )
-            return Outcome(2, f"{error}\n1 error in 0.01s", "")
+            return sealed_outcome(
+                command, cwd, kwargs["stdin"], 2, f"{error}\n1 error in 0.01s", ""
+            )
 
         monkeypatch.setattr(sandbox, "unavailable", lambda: None)
         monkeypatch.setattr(sandbox, "run", run)
@@ -2308,7 +2404,7 @@ def test_recorded_pytest_teardown_error(
     task_id = submitted(store)
     sandbox = Sandbox()
 
-    def run(command: list[str], cwd: Path, **_: object) -> Outcome:
+    def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
         # Captured pytest JUnit cases with the temporary directory removed.
         cases = (
             '<testcase classname="test_review" name="test_answer" time="0.001">'
@@ -2326,7 +2422,7 @@ def test_recorded_pytest_teardown_error(
             ) + cases
         write_report(command, cwd, cases)
         summary = "1 failed, 1 error" if call_fails else "1 passed, 1 error"
-        return Outcome(1, f"{summary} in 0.01s", "")
+        return sealed_outcome(command, cwd, kwargs["stdin"], 1, f"{summary} in 0.01s", "")
 
     monkeypatch.setattr(sandbox, "unavailable", lambda: None)
     monkeypatch.setattr(sandbox, "run", run)
@@ -2644,16 +2740,45 @@ def test_review_runs_input_script_with_subprocess(
     assert store.get_subtask(sub.id).status is SubtaskStatus.DONE
     note = last_review_tests(store, sub.id)
     assert note is not None and note["passed"] == 1 and not note["report_unverified"]
+    assert "desman-review-seal" not in note["tail"]
+
+
+@confined
+def test_review_runner_keeps_seal_state_out_of_module_and_plugin_attributes(
+    store: Store, tmp_path: Path
+) -> None:
+    [sub] = store.list_subtasks(submitted(store))
+    workspace = Workspace(tmp_path, sub.task_id)
+    workspace.write(
+        "answer.py",
+        "import __main__\n"
+        "from hmac import HMAC\n"
+        "assert not {'key', 'seal', 'stdout_fd', 'stderr_fd'} & vars(__main__).keys()\n"
+        "assert not any(isinstance(value, HMAC) for value in vars(__main__).values())\n",
+    )
+    module = (
+        "import answer\n"
+        "from hmac import HMAC\n"
+        "def test_answer(pytestconfig):\n"
+        "    plugins = [p for p in pytestconfig.pluginmanager.get_plugins()\n"
+        "               if type(p).__name__ == 'SealReport']\n"
+        "    [plugin] = plugins\n"
+        "    assert not any(isinstance(value, HMAC) for value in vars(plugin).values())\n"
+    )
+    result = _run_review_tests(Sandbox(), sub, workspace, module, 1)
+    assert result.passed == 1 and not result.report_unverified, result.tail
 
 
 def test_review_watchdog_repeats() -> None:
-    source = _review_runner().split("\nargs =", 1)[0]
+    source = _review_runner().split("\n    args =", 1)[0] + "\nmain()\n"
     delays = []
     handlers = []
 
     def fake_import(name: str, *_: object) -> object:
         return {
             "os": SimpleNamespace(dup=lambda fd: fd + 10),
+            "hmac": hmac,
+            "hashlib": hashlib,
             "sys": SimpleNamespace(),
             "traceback": SimpleNamespace(),
             "faulthandler": SimpleNamespace(
@@ -2955,7 +3080,7 @@ def test_review_report_environment_errors(
             "def fixture(): return calc.main()\ndef test_answer(fixture): pass"
         )
 
-    def run(command: list[str], cwd: Path, **_: object) -> Outcome:
+    def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
         if kind == "fixture":
             issue = (
                 '<error message="failed on setup with IndexError">'
@@ -2991,7 +3116,14 @@ def test_review_report_environment_errors(
             )
             summary = "2 failed"
         write_report(command, cwd, cases)
-        return Outcome(1, "" if kind == "unverified" else f"{summary} in 0.01s", "")
+        return sealed_outcome(
+            command,
+            cwd,
+            kwargs["stdin"],
+            1,
+            "" if kind == "unverified" else f"{summary} in 0.01s",
+            "",
+        )
 
     monkeypatch.setattr(sandbox, "unavailable", lambda: None)
     monkeypatch.setattr(sandbox, "run", run)
@@ -3033,3 +3165,131 @@ def test_review_report_environment_errors(
             )
     elif kind == "fixture":
         assert note["executor_setup_error"] == "IndexError: list index out of range"
+
+
+def test_written_files_taint_follows_journal_order(store: Store, tmp_path: Path) -> None:
+    task_id = store.create_task(
+        TaskSpec(
+            goal="Write files",
+            subtasks=[SubtaskSpec(description="Write files", acceptance_criteria="Files exist")],
+        )
+    )
+    sub = store.claim("executor", task_id=task_id)
+    assert sub is not None and sub.lease_token is not None
+    workspace = Workspace(tmp_path, task_id)
+    outputs = [
+        ("write_file", {"path": workspace.write("clean.txt", "clean")}),
+        ("write_file", {"path": workspace.write("WEB/source.txt", "source")}),
+        ("read_file", {"path": "WEB/source.txt", "untrusted": "external data"}),
+        ("write_file", {"path": workspace.write("derived.txt", "derived")}),
+    ]
+    for ordinal, (tool, output) in enumerate(outputs):
+        store.start_effect(sub.id, sub.lease_token, 0, ordinal, tool, str(ordinal))
+        store.finish_effect(sub.id, sub.lease_token, 0, ordinal, {"ok": True, "output": output})
+    store.submit(sub.id, sub.lease_token, {"summary": "Ready to review"})
+
+    files = evidence(store, sub, workspace=workspace)["written_files"]
+    assert {file["path"]: file.get("untrusted", False) for file in files} == {
+        "clean.txt": False,
+        "WEB/source.txt": True,
+        "derived.txt": True,
+    }
+
+
+@pytest.mark.parametrize("real", [False, pytest.param(True, marks=confined)])
+def test_python_outputs_get_named_modules_for_review(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, real: bool
+) -> None:
+    task_id = store.create_task(
+        TaskSpec(
+            goal="Provide square and double functions",
+            subtasks=[
+                SubtaskSpec(
+                    description="Implement both", acceptance_criteria="Works", kind=Kind.CODE
+                )
+            ],
+        )
+    )
+    sub = store.claim("executor", task_id=task_id)
+    assert sub is not None and sub.lease_token is not None
+    workspace = Workspace(tmp_path, task_id)
+    square = "def square(n):\n    return n * n\n"
+    double = "def double(n):\n    return n * 2\n"
+    workspace.write("square.txt", square)
+    workspace.write("review_code_1.py", "# An existing file must not be overwritten")
+    store.start_effect(sub.id, sub.lease_token, 0, 0, "write_file", "key")
+    store.finish_effect(
+        sub.id, sub.lease_token, 0, 0, {"ok": True, "output": {"path": "square.txt"}}
+    )
+    fence = "```"
+    store.submit(sub.id, sub.lease_token, {"summary": f"{fence}py\n{double}{fence}"})
+    sandbox = Sandbox()
+
+    if not real:
+
+        def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
+            copy = Workspace(cwd.parent, cwd.name)
+            assert copy.read_text("review_code_2.py") == square
+            assert copy.read_text("review_code_3.py") == double
+            write_report(command, cwd)
+            return sealed_outcome(command, cwd, kwargs["stdin"], 0, "1 passed in 0.01s", "")
+
+        monkeypatch.setattr(sandbox, "unavailable", lambda: None)
+        monkeypatch.setattr(sandbox, "run", run)
+
+    module = (
+        "from review_code_2 import square\nfrom review_code_3 import double\n"
+        "def test_answer():\n    assert square(3) == 9 and double(3) == 6\n"
+    )
+    llm = FakeLLM().on("Review", json.dumps({"verdict": "accept", "tests": module}))
+    coord = Coordinator(
+        store,
+        unread,
+        llm_reviewer(llm),
+        workspaces=tmp_path,
+        access=executor_access([Permission.SHELL]),
+        tools=builtin_registry(sandbox),
+        review_tests=partial(_run_review_tests, sandbox),
+    )
+    assert coord.run(task_id).status is TaskStatus.DONE
+    [call] = llm.calls
+    assert json.loads(call.prompt.split("\n", 1)[1])["review_modules"] == [
+        {"module": "review_code_2", "origin": "square.txt"},
+        {"module": "review_code_3", "origin": "result fence 1"},
+    ]
+    assert workspace.files() == ["review_code_1.py", "square.txt"]
+
+
+@pytest.mark.parametrize(
+    "case", ["missing", "duplicate", "changed_report", "changed_exit", "valid"]
+)
+def test_review_report_seal_verifies_report_bytes_and_exit(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    [sub] = store.list_subtasks(submitted(store))
+    workspace = Workspace(tmp_path, sub.task_id)
+    sandbox = Sandbox()
+
+    def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
+        path = report_path(command, cwd)
+        write_report(command, cwd)
+        stdout = "1 passed in 0.01s"
+        if case == "missing":
+            return Outcome(0, stdout, "")
+        sealed = sealed_outcome(command, cwd, kwargs["stdin"], 0, stdout, "")
+        if case == "changed_report":
+            path.write_bytes(path.read_bytes() + b"\n")
+        elif case == "duplicate":
+            return Outcome(0, sealed.stdout + sealed.stdout.splitlines()[-1] + "\n", "")
+        elif case == "changed_exit":
+            return Outcome(1, sealed.stdout, "")
+        elif case == "cut_stdout":
+            return Outcome(0, sealed.stdout, "", stdout_cut=True)
+        return sealed
+
+    monkeypatch.setattr(sandbox, "unavailable", lambda: None)
+    monkeypatch.setattr(sandbox, "run", run)
+    result = _run_review_tests(sandbox, sub, workspace, MODULE, 1)
+    assert result.report_unverified == (case != "valid")
+    assert result.passed == 1
+    assert "desman-review-seal" not in result.tail

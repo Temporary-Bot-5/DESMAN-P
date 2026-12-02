@@ -8,7 +8,12 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Iterator
 
-_QUOTE = re.compile(r'«([^»]*)»|“([^”]*)”|„([^“]*)“|(?<![^\s(\[])"(?=\S)([^"\r\n{}`]+)"')
+_QUOTE = re.compile(
+    r"«([^»]*)»|“([^”]*)”|„([^“]*)“|‘((?:’(?=\w)|[^’])*)’(?!\w)"
+    r"|‚((?:['’](?=\w)|[^‘’'])*)[‘’']|‹([^›]*)›|»([^«]*)«"
+    r'|(?<![^\s(\[])"(?=\S)(?P<double>[^"\r\n]+)"'
+    r"|(?<![^\s(\[])'(?=\S)(?P<single>(?:'(?=\w)|[^'\r\n])+)'(?!\w)"
+)
 _CODE_START = re.compile(r"[`{\[]")
 _JSON = json.JSONDecoder()
 _TRANSLATION = str.maketrans({"ё": "е", "\u0301": None, **dict.fromkeys('«»“”„"‘’‚‹›')})
@@ -28,16 +33,24 @@ def string_values(value: object) -> Iterator[str]:
 
 def quotes(text: str) -> list[str]:
     """Return quoted fragments of at least twelve characters, in text order."""
-    code = iter(_code_spans(text))
-    start, end = next(code, (len(text), len(text)))
+    # Hide delimiters inside code, keeping offsets for prose quotes containing inline code.
+    pieces: list[str] = []
+    end = 0
+    for start, stop in _code_spans(text):
+        pieces.extend((text[end:start], re.sub(r"[^\r\n]", "x", text[start:stop])))
+        end = stop
+    pieces.append(text[end:])
     fragments = []
-    for match in _QUOTE.finditer(text):
-        if match[4] is not None:
-            while end <= match.start():
-                start, end = next(code, (len(text), len(text)))
-            if start < match.end() or (match.end() < len(text) and not _edge(text[match.end()])):
-                continue
-        fragment = next(group for group in match.groups() if group is not None).strip()
+    for match in _QUOTE.finditer("".join(pieces)):
+        if (
+            match.lastgroup in {"double", "single"}
+            and match.end() < len(text)
+            and not _edge(text[match.end()])
+        ):
+            continue
+        assert match.lastindex is not None
+        start, stop = match.span(match.lastindex)
+        fragment = text[start:stop].strip()
         if len(fragment) >= 12:
             fragments.append(fragment)
     return fragments

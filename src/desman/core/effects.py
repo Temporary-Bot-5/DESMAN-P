@@ -34,10 +34,13 @@ Attribution of workspace files to run_command calls by time is best effort.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
+import re
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
@@ -74,6 +77,7 @@ from desman.core.workspace import (
     is_work_file,
     workspace_root_for,
 )
+from desman.quotes import string_values
 
 INTERRUPTED: Final = (
     "this exact call was started by an earlier run of this subtask and interrupted before it "
@@ -169,6 +173,7 @@ def evidence(
         out["written_files_timing"] = (
             "No usable run_command journal times. File evidence uses the attempt start and submit times."
         )
+    tainted = _untrusted_writes(store, subtask, workspace, files, earlier_rows) if files else set()
     if files:
         out["written_files"] = []
         items += [("file", file) for file in files]
@@ -198,7 +203,12 @@ def evidence(
             )
         elif kind == "file":
             out["written_files"].append(
-                {"path": item["path"], "content": content, "truncated": not whole}
+                {
+                    "path": item["path"],
+                    "content": content,
+                    "truncated": not whole,
+                    **({"untrusted": True} if item["path"] in tainted else {}),
+                }
             )
         elif (
             kind == "call" and item["state"] != "done"
@@ -315,6 +325,15 @@ def last_review_tests(store: Store, subtask_id: str) -> dict[str, Any] | None:
     return note
 
 
+def _command_window(row: sqlite3.Row) -> tuple[float, float] | None:
+    try:
+        started = db.parse_iso(row["started_at"]).timestamp()
+        finished = db.parse_iso(row["finished_at"]).timestamp()
+    except (IndexError, TypeError, ValueError, OverflowError, OSError):
+        return None
+    return (started - 2, finished + 2) if started <= finished else None
+
+
 def _command_windows(store: Store, subtask: Subtask) -> tuple[list[tuple[float, float]], bool]:
     executions = store.executions(subtask.id)
     windows: list[tuple[float, float]] = []
@@ -323,15 +342,8 @@ def _command_windows(store: Store, subtask: Subtask) -> tuple[list[tuple[float, 
         commands = [row for row in store.effects(subtask.id, execution) if row["tool"] == RUN_TOOL]
         before = len(windows)
         for row in commands:
-            if row["state"] != "done":
-                continue
-            try:
-                started = db.parse_iso(row["started_at"]).timestamp()
-                finished = db.parse_iso(row["finished_at"]).timestamp()
-            except (IndexError, TypeError, ValueError, OverflowError, OSError):
-                continue
-            if started <= finished:
-                windows.append((started - 2, finished + 2))
+            if row["state"] == "done" and (window := _command_window(row)) is not None:
+                windows.append(window)
         if len(windows) != before or not commands:
             continue
         row = store.conn.execute(
@@ -402,6 +414,106 @@ def has_written_python_files(store: Store, subtask: Subtask, *, root: Path | Non
     )
     windows, _ = _command_windows(store, subtask)
     return next(_workspace_outputs(workspace, windows, python_only=True), None) is not None
+
+
+def _untrusted_result(row: sqlite3.Row) -> bool:
+    output = ToolResult.model_validate_json(row["result_json"]).output
+    return isinstance(output, dict) and bool(output.get("untrusted"))
+
+
+def _untrusted_writes(
+    store: Store,
+    subtask: Subtask,
+    workspace: Workspace | None,
+    files: list[dict[str, str]],
+    earlier_rows: list[sqlite3.Row],
+) -> set[str]:
+    paths = {file["path"] for file in files}
+    tainted = {path for path in paths if untrusted_file(path)}
+    executions = store.executions(subtask.id)
+    workspace = workspace or Workspace(workspace_root_for(store.conn), subtask.task_id)
+    for execution in range(executions):
+        received_untrusted = execution == executions - 1 and any(
+            _untrusted_result(row) for row in earlier_rows
+        )
+        for row in store.effects(subtask.id, execution):
+            if row["state"] != "done":
+                continue
+            if received_untrusted:
+                tainted.update(path for path in _written_paths([row]) if path in paths)
+                if row["tool"] == RUN_TOOL and (window := _command_window(row)) is not None:
+                    for path in paths - tainted:
+                        try:
+                            if window[0] <= workspace.mtime(path) <= window[1]:
+                                tainted.add(path)
+                        except (OSError, PathEscapeError):
+                            continue
+            received_untrusted |= _untrusted_result(row)
+    return tainted
+
+
+@dataclass(frozen=True)
+class ReviewModule:
+    name: str
+    source: str
+    origin: str
+
+
+_CODE_FENCE = re.compile(
+    r"^[ \t]*```[ \t]*([^\n`]*)\n(.*?)^[ \t]*```[ \t]*\r?$", re.MULTILINE | re.DOTALL
+)
+
+
+def review_modules(
+    store: Store, subtask: Subtask, workspace: Workspace, artifact: object
+) -> tuple[ReviewModule, ...]:
+    """Python in non-.py outputs and fences, with stable, unused module names."""
+    paths = dict.fromkeys(
+        path
+        for execution in range(store.executions(subtask.id))
+        for path in _written_paths(store.effects(subtask.id, execution))
+    )
+    windows, _ = _command_windows(store, subtask)
+    paths.update(dict.fromkeys(path for path, _ in _workspace_outputs(workspace, windows)))
+    sources = []
+    for path in paths:
+        if Path(path).suffix.lower() == ".py" or not is_work_file(path):
+            continue
+        try:
+            sources.append((workspace.read_text(path), path))
+        except (OSError, UnicodeError, PathEscapeError):
+            continue
+    fences = (match for value in string_values(artifact) for match in _CODE_FENCE.finditer(value))
+    for index, match in enumerate(fences, 1):
+        if match[1].strip().lower() in {"", "py", "python"}:
+            sources.append((match[2], f"result fence {index}"))
+
+    if not sources:
+        return ()
+    modules = []
+    directories: list[str] = []
+    existing = list(workspace.iter_files(on_directory=directories.append))
+    used_names = {
+        path.partition("/")[0].partition(".")[0].casefold() for path in (*existing, *directories)
+    }
+    index = 0
+    for source, origin in sources:
+        try:
+            tree = ast.parse(source)
+        except (SyntaxError, ValueError, RecursionError):
+            continue
+        if not any(
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            for node in tree.body
+        ):
+            continue
+        while True:
+            index += 1
+            name = f"review_code_{index}"
+            if name not in used_names:
+                break
+        modules.append(ReviewModule(name, source, origin))
+    return tuple(modules)
 
 
 def _written_files(
