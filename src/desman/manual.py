@@ -375,12 +375,13 @@ _TOPICS = (
         "`/operator key remove` previews in the terminal. Add --yes to remove it. "
         "The private key stays local. The tasks scope offers and settles work and sets "
         "node owners. Moderation covers complaints and suspensions. "
-        "`/operator inbox` shows pending decisions and results. `/operator jobs` and "
-        "`/operator clusters` list work. See `/operator job show ID` or "
-        "`/operator cluster show ID`. Decisions are accept, again or drop. "
-        "Cluster code needs --code on cluster add; a cluster needs three named owners. "
-        "Stuck cluster jobs go back to the cluster's operator, or to the inbox "
-        "if they run code or no plan versions remain. "
+        "`/operator inbox` lists decisions and results. `/operator jobs` and "
+        "`/operator clusters` list work. See `/operator job show ID` and "
+        "`/operator cluster show ID`. Settle with accept, again or drop. "
+        "Clusters need three named owners. Without --code, executors get only file tools. "
+        "Notes reject terminal controls and bidi overrides. "
+        "Stuck jobs return to the cluster operator. Jobs that run code or exhaust plan "
+        "versions go to the inbox. "
         "Moderation lists: `/operator complaints`, `/operator suspensions`, `/operator reports`. "
         "`/operator nodes` lists network nodes and owners. `/operator log` shows registry history. "
         "A lift targets one suspension. By node, it requires one active suspension. "
@@ -388,8 +389,8 @@ _TOPICS = (
         "Confirm changes proposed by the interlocutor. "
         "Manage the key in Settings → desman-global. With a key, the Operator "
         "section shows Status, Inbox, Work, Network and, with the scope, Moderation. Confirm changes there. "
-        "Chat reads display tables or text. Registry replies containing other people's words "
-        "are shared as untrusted data after agreement. Metadata alone needs no agreement.",
+        "Chat reads show tables or text. Sharing others' words from registry replies needs "
+        "consent and marks them untrusted. Metadata needs no consent.",
     ),
     Topic(
         "globalsend",

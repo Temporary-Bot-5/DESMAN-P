@@ -32,6 +32,10 @@ tools = []
 [roles.network_executor]
 tools = ["read_file", "write_file", "edit_file", "list_files", "run_command"]
 
+# Cluster tasks without signed permission to run code get only workspace file tools.
+[roles.network_cluster_executor]
+tools = ["read_file", "write_file", "edit_file", "list_files"]
+
 [roles.network_reviewer]
 tools = []
 

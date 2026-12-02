@@ -160,10 +160,19 @@ def _dump(signed: sign.Signed) -> str:
     return json.dumps(signed.model_dump(mode="json"), sort_keys=True)
 
 
-def take(store: Store, registry: str, work: protocol.Work, job: protocol.Job) -> str:
+def take(
+    store: Store,
+    registry: str,
+    work: protocol.Work,
+    job: protocol.Job,
+    *,
+    cluster_code: bool | None = None,
+) -> str:
     """The job lent as a task of this node (its id), with the lease, in one transaction."""
     recheck = work.stage == RECHECK
     record = work.task.record
+    if (record.kind is sign.RecordKind.CLUSTER_JOB) != (cluster_code is not None):
+        raise ValueError("cluster work requires verified code permission")
     goal = " ".join(job.description.split())
     if len(goal) > GOAL_CHARS:
         goal = goal[: GOAL_CHARS - 1] + "…"
@@ -187,7 +196,7 @@ def take(store: Store, registry: str, work: protocol.Work, job: protocol.Job) ->
     def keep(conn: sqlite3.Connection, task_id: str) -> None:
         conn.execute(
             "INSERT INTO network_work (lease, registry, job, stage, task_id, task_json,"
-            " result_json, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            " result_json, expires_at, cluster_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 work.lease,
                 registry,
@@ -197,6 +206,7 @@ def take(store: Store, registry: str, work: protocol.Work, job: protocol.Job) ->
                 _dump(work.task),
                 None if work.result is None else _dump(work.result),
                 db.to_iso(work.expires_at),
+                cluster_code,
             ),
         )
 

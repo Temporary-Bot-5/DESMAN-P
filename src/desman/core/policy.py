@@ -53,6 +53,8 @@ class Role(StrEnum):
     REVIEWER = "reviewer"
     NETWORK_EXECUTOR = "network_executor"
     """The executor of a job from desman-global (ROADMAP G.6b): someone else's task, so less."""
+    NETWORK_CLUSTER_EXECUTOR = "network_cluster_executor"
+    """A cluster job's executor when the cluster task does not allow code (ADR 0021)."""
     NETWORK_PLANNER = "network_planner"
     NETWORK_REVIEWER = "network_reviewer"
 

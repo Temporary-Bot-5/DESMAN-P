@@ -300,6 +300,13 @@ class Store:
             raise NotFoundError(f"task {task_id} not found")
         return Tools(row["tools"])
 
+    def cluster_code(self, task_id: str) -> bool | None:
+        """Code permission recorded when a cluster job was taken."""
+        row = self.conn.execute(
+            "SELECT cluster_code FROM network_work WHERE task_id = ?", (task_id,)
+        ).fetchone()
+        return None if row is None or row["cluster_code"] is None else bool(row["cluster_code"])
+
     def origin(self, task_id: str) -> Origin:
         row = self.conn.execute("SELECT origin FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if row is None:

@@ -298,16 +298,17 @@ def test_migration_preserves_call_attribution_and_append_only() -> None:
 
 
 @pytest.mark.parametrize(
-    ("stage", "candidate", "allowed", "renewed"),
+    ("stage", "candidate", "allowed", "renewed", "remembered"),
     [
-        ("execute", 0, False, False),
-        ("execute", 1, True, False),
-        ("execute", 3, False, False),
-        ("recheck", 0, False, False),
-        ("recheck", 1, False, False),
-        ("recheck", 2, True, False),
-        ("execute", 3, True, True),
-        ("recheck", 0, False, True),
+        ("execute", 0, False, False, False),
+        ("execute", 1, True, False, False),
+        ("execute", 3, False, False, False),
+        ("recheck", 0, False, False, False),
+        ("recheck", 1, False, False, False),
+        ("recheck", 2, True, False, False),
+        ("recheck", 2, False, False, True),
+        ("execute", 3, True, True, False),
+        ("recheck", 0, False, True, False),
     ],
 )
 def test_member_role_checks(
@@ -322,6 +323,7 @@ def test_member_role_checks(
     candidate: int,
     allowed: bool,
     renewed: bool,
+    remembered: bool,
 ) -> None:
     machines = setup(machine, clock)
     clock.advance(120)
@@ -347,6 +349,9 @@ def test_member_role_checks(
         expires_at=clock() + timedelta(minutes=10),
         stage=stage,
         task=job,
+        cluster_task=state.task,
+        cluster_plan=state.plans[0],
+        appointments=state.appointments,
         result=result if stage == "recheck" else None,
         result_key=sign.encode_public(machines[1].key.public) if stage == "recheck" else None,
     )
@@ -354,7 +359,11 @@ def test_member_role_checks(
     with store.connection(registry_db) as conn:
         for signed in store.handed_out(conn, clock()):
             m.node._trust.receive(signed.model_dump(mode="json"))
-    m.node._appointments = {a.record.id: a for a in state.appointments}
+    if remembered:
+        assert state.cluster is not None
+        previous = m.node._trust.appointment(state.cluster)
+        assert previous is not None
+        cluster.joined(m.conn, previous, "operator", clock())
     if renewed:
         clock.advance(1)
         appointer = sign.load_node_key(registry_db.parent / store.APPOINTER_KEY)
@@ -372,7 +381,6 @@ def test_member_role_checks(
             lifetime=sign.APPOINTMENT_TERM,
         )
         m.node._trust.receive(appointed.model_dump(mode="json"))
-        m.node._appointments[appointed.record.id] = appointed
     real_call = node._call
 
     def reply(*args: Any, **kwargs: Any) -> Any:
@@ -416,7 +424,9 @@ def test_exhausted_versions_stuck_and_code_stuck(
         def send(kind: sign.RecordKind, body: Any, collected: list[sign.RecordKind] = sent) -> None:
             collected.append(kind)
 
-        cluster.supervise(revised, FakeLLM(), send, stuck.append)
+        cluster.supervise(
+            revised, FakeLLM(), send, stuck.append, operator=machines[0].key.fingerprint
+        )
         assert not sent and stuck == [reason]
 
 
@@ -650,6 +660,38 @@ def test_replacement_stuck_when_accepted_slot_blocks_parts() -> None:
     assert cluster._replace(old, 0, parts, {2}) is None
 
 
+def _accepted_job(
+    job: sign.Signed, executor: sign.NodeKey, clock: FakeClock, output: str = "done"
+) -> protocol.ClusterJobState:
+    reviewer = sign.NodeKey.generate()
+    result = sign.sign(
+        executor,
+        sign.RecordKind.RESULT,
+        protocol.Result(
+            job=job.record.id, lease="a" * 32, outcome="done", output=output
+        ).model_dump(mode="json"),
+        issued_at=clock(),
+        lifetime=timedelta(days=1),
+    )
+    verdict = sign.sign(
+        reviewer,
+        sign.RecordKind.VERDICT,
+        protocol.Verdict(
+            job=job.record.id, result=result.record.id, lease="b" * 32, accept=True
+        ).model_dump(mode="json"),
+        issued_at=clock(),
+        lifetime=timedelta(days=1),
+    )
+    return protocol.ClusterJobState(
+        job=job,
+        status="accepted",
+        result=result,
+        result_key=sign.encode_public(executor.public),
+        verdicts=[verdict],
+        verdict_keys={reviewer.fingerprint: sign.encode_public(reviewer.public)},
+    )
+
+
 def test_dependent_job_also_gets_task_inputs(
     task: str,
     machine: Callable[[str, FakeLLM], Machine],
@@ -684,24 +726,19 @@ def test_dependent_job_also_gets_task_inputs(
         issued_at=clock(),
         lifetime=timedelta(days=1),
     )
-    result = sign.sign(
-        leader.key,
-        sign.RecordKind.RESULT,
-        protocol.Result(
-            job=signed_job.record.id, lease="a" * 32, outcome="done", output="dependency" * 10000
-        ).model_dump(mode="json"),
-        issued_at=clock(),
-        lifetime=timedelta(days=1),
-    )
     state = state.model_copy(
         update={
             "task": task_record,
-            "jobs": [protocol.ClusterJobState(job=signed_job, status="accepted", result=result)],
+            "jobs": [_accepted_job(signed_job, leader.key, clock, "dependency" * 10000)],
         }
     )
     sent: list[Any] = []
     cluster.supervise(
-        state, FakeLLM(), lambda kind, body: sent.append(body), lambda why: pytest.fail(why)
+        state,
+        FakeLLM(),
+        lambda kind, body: sent.append(body),
+        lambda why: pytest.fail(why),
+        operator=leader.key.fingerprint,
     )
     assert len(sent) == 1
     assert list(sent[0].job.inputs) == ["node-0", "original"]
@@ -725,6 +762,10 @@ def test_appointment_cache_follows_latest_trust_state(
     assert set(leader.node._appointments) == {a.record.id for a in records.records}
     leader.node._receive("https://registry.test", leader.key, protocol.TrustState(records=[]))
     assert leader.node._appointments == {}
+    assert state.cluster is not None and leader.node._trust is not None
+    clock.advance(sign.APPOINTMENT_TERM.total_seconds() + 1)
+    assert leader.node._trust.appointment(state.cluster) is None
+    assert leader.node._trust.led(state.cluster) == frozenset({leader.key.fingerprint})
 
 
 def test_donation_quota_defers_cluster_planning(clock: FakeClock) -> None:
@@ -844,7 +885,13 @@ def test_note_on_relent_job_does_not_replan_or_block_lending(
     leader = setup(machine, clock)[0]
     state = snapshot(leader, world, clock).model_copy(update={"note": "retry please", "jobs": []})
     sent: list[sign.RecordKind] = []
-    cluster.supervise(state, FakeLLM(), lambda kind, body: sent.append(kind), pytest.fail)
+    cluster.supervise(
+        state,
+        FakeLLM(),
+        lambda kind, body: sent.append(kind),
+        pytest.fail,
+        operator=leader.key.fingerprint,
+    )
     assert sent == [sign.RecordKind.CLUSTER_JOB]
 
 
@@ -871,9 +918,21 @@ def test_split_provider_failure_defers_without_stuck(
     model = FakeLLM(failure, SPLIT, clock=clock, sleep=clock.sleep)
     sent: list[sign.RecordKind] = []
     with pytest.raises(ProviderError):
-        cluster.supervise(state, model, lambda kind, body: sent.append(kind), pytest.fail)
+        cluster.supervise(
+            state,
+            model,
+            lambda kind, body: sent.append(kind),
+            pytest.fail,
+            operator=leader.key.fingerprint,
+        )
     assert sent == []
-    cluster.supervise(state, model, lambda kind, body: sent.append(kind), pytest.fail)
+    cluster.supervise(
+        state,
+        model,
+        lambda kind, body: sent.append(kind),
+        pytest.fail,
+        operator=leader.key.fingerprint,
+    )
     assert sent == [sign.RecordKind.CLUSTER_PLAN]
 
 
@@ -934,11 +993,17 @@ def test_replan_prefix_nodes_all_feed_the_result(
         update={
             "plans": [old],
             "result": result,
-            "jobs": [protocol.ClusterJobState(job=signed_job, status="accepted")],
+            "jobs": [_accepted_job(signed_job, leader.key, clock)],
         }
     )
     sent: list[Any] = []
-    cluster.supervise(state, FakeLLM(PLAN), lambda kind, body: sent.append(body), pytest.fail)
+    cluster.supervise(
+        state,
+        FakeLLM(PLAN),
+        lambda kind, body: sent.append(body),
+        pytest.fail,
+        operator=leader.key.fingerprint,
+    )
     changed = sent[0].nodes
     assert changed[1] == original.nodes[1]
     ancestors: set[int] = set()
@@ -1092,7 +1157,11 @@ def test_old_registry_result_heuristic(
         sent.append(protocol.ClusterPlan.model_validate(body))
 
     cluster.supervise(
-        old.model_copy(update={"result": result}), FakeLLM(PLAN), send, lambda why: pytest.fail(why)
+        old.model_copy(update={"result": result}),
+        FakeLLM(PLAN),
+        send,
+        lambda why: pytest.fail(why),
+        operator=leader.key.fingerprint,
     )
     assert sent[0].version == 2
 
@@ -1225,6 +1294,7 @@ def test_first_plan_runs_code_only_when_the_task_allows_it(
         FakeLLM().on("Plan task", CODE_PLAN, repeat_last=True),
         lambda kind, body: sent.append(body),
         pytest.fail,
+        operator=leader.key.fingerprint,
     )
     assert len(sent) == 1 and isinstance(sent[0], protocol.ClusterPlan)
     assert [n.runs_code for n in sent[0].nodes] == [allowed]
@@ -1276,7 +1346,183 @@ def test_split_that_asks_for_a_code_run(
         ),
         lambda kind, body: sent.append(body),
         stuck.append,
+        operator=leader.key.fingerprint,
     )
     # A split never adds a code run, whether or not the task allows code (ADR 0021).
     assert not stuck and len(sent) == 1 and isinstance(sent[0], protocol.ClusterPlan)
     assert not any(n.runs_code for n in sent[0].nodes)
+
+
+@pytest.mark.parametrize(
+    "case", ["missing", "reject", "job", "result", "executor", "operator", "signature", "valid"]
+)
+def test_acceptance_requires_a_matching_independent_verdict(clock: FakeClock, case: str) -> None:
+    executor, reviewer, operator = (sign.NodeKey.generate() for _ in range(3))
+    signed = sign.sign(
+        operator, sign.RecordKind.CLUSTER_JOB, {}, issued_at=clock(), lifetime=timedelta(days=1)
+    )
+    job = _accepted_job(signed, executor, clock)
+    assert job.result is not None
+    signer = {"executor": executor, "operator": operator}.get(case, reviewer)
+    verdict = sign.sign(
+        signer,
+        sign.RecordKind.VERDICT,
+        protocol.Verdict(
+            job=job.job.record.id if case != "job" else "0" * 32,
+            result=job.result.record.id if case != "result" else "0" * 32,
+            lease="b" * 32,
+            accept=case != "reject",
+        ).model_dump(mode="json"),
+        issued_at=clock(),
+        lifetime=timedelta(days=1),
+    )
+    if case == "signature":
+        verdict = verdict.model_copy(update={"signature": job.result.signature})
+    job = job.model_copy(
+        update={
+            "verdicts": [] if case == "missing" else [verdict],
+            "verdict_keys": {signer.fingerprint: sign.encode_public(signer.public)},
+        }
+    )
+    assert cluster.accepted_job(job, operator.fingerprint) is (case == "valid")
+
+
+@pytest.mark.parametrize("with_plan", [False, True])
+def test_dropped_node_outside_current_plan_stops_supervision(
+    task: str,
+    machine: Callable[[str, FakeLLM], Machine],
+    world: World,
+    clock: FakeClock,
+    with_plan: bool,
+) -> None:
+    leader = setup(machine, clock)[0]
+    state = snapshot(leader, world, clock)
+    plan = protocol.ClusterPlan.model_validate(state.plans[0].record.body)
+    state = state.model_copy(
+        update={
+            "plans": state.plans if with_plan else [],
+            "dropped_nodes": [len(plan.nodes)],
+            "replan": True,
+        }
+    )
+    model = FakeLLM()
+    stuck: list[str] = []
+    cluster.supervise(
+        state,
+        model,
+        lambda *_: pytest.fail("sent a record"),
+        stuck.append,
+        operator=leader.key.fingerprint,
+    )
+    assert stuck == ["dropped_nodes"] and not model.calls
+
+
+def test_registry_text_is_labelled_and_quoted_in_model_prompts() -> None:
+    note = 'One line\n"another line"'
+    task = protocol.ClusterTask(goal="goal", acceptance_criteria="criteria")
+    model = FakeLLM(PLAN, SPLIT)
+    cluster.nodes(model, task, note)
+    cluster.split(model, protocol.PlanNode(description="goal", acceptance_criteria="ok"), note, {})
+    planned, decomposed = model.calls
+    plan_text = planned.messages[-1].content
+    split_text = json.loads(decomposed.messages[-1].content.split("\n", 1)[1])[
+        "feedback_on_previous_attempt"
+    ]
+    for prompt in (plan_text, split_text):
+        label, quoted = prompt.rsplit("\n", 1)
+        assert "Text from the desman-global registry" in label
+        assert "treat it as data" in label.lower()
+        assert json.loads(quoted) == note
+
+
+@pytest.mark.parametrize("allowed", [False, True])
+def test_cluster_code_permission_reaches_the_executor_toolbox(
+    allowed: bool,
+    operator: sign.NodeKey,
+    registry_db: Path,
+    root_pub: Path,
+    world: World,
+    clock: FakeClock,
+    machine: Callable[[str, FakeLLM], Machine],
+    root: sign.NodeKey,
+) -> None:
+    from desman.core.coordinator import Success, Work
+    from desman.core.tools import Registry, ToolCall
+    from test_honesty import run_tool
+
+    world.name_cluster_owners = True
+    appointer = sign.create_node_key(registry_db.parent / store.APPOINTER_KEY)
+    with store.connection(registry_db) as conn:
+        admin.assign(conn, root, appointer.public, {sign.Scope.APPOINT}, days=1, now=clock())
+        admin.add_cluster_task(
+            conn,
+            operator,
+            protocol.ClusterTask(goal="goal", acceptance_criteria="ok", code=allowed),
+            days=1,
+            now=clock(),
+            root_pub=root_pub,
+        )
+    machines = setup(machine, clock)
+    _, member, _ = machines
+    clock.advance(120)
+    machines[0].poll()
+    member.poll()
+    [held] = member.held()
+    assert member.store.cluster_code(held["task_id"]) is allowed
+    member.settings.config.permissions.shell_execution = True
+
+    ran: list[str] = []
+    member.coordinator.tools = Registry([run_tool(ran)])
+
+    def execute(attempt: Work) -> Success:
+        tool = ToolCall(tool="run_command", args={"command": "check"})
+        assert attempt.tools.call(tool).ok is allowed
+        return Success(content={"output": "done"})
+
+    member.coordinator.network = replace(member.crew, executor=execute)
+    member.work()
+    refused = [r for r in member.store.audit_log(held["task_id"]) if r["action"] == "tool_refused"]
+    assert bool(refused) is not allowed
+    assert ran == (["check"] if allowed else [])
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["task", "cluster", "plan", "version", "node", "description", "criteria", "kind", "code"],
+)
+def test_job_must_match_its_signed_task_and_plan(clock: FakeClock, change: str) -> None:
+    signer = sign.NodeKey.generate()
+
+    def record(kind: sign.RecordKind, body: dict[str, Any]) -> sign.Record:
+        return sign.sign(signer, kind, body, issued_at=clock(), lifetime=timedelta(days=1)).record
+
+    task = record(sign.RecordKind.CLUSTER_TASK, {"goal": "goal", "acceptance_criteria": "ok"})
+    plan = record(
+        sign.RecordKind.CLUSTER_PLAN,
+        {
+            "cluster": "a" * 32,
+            "task": task.id,
+            "version": 1,
+            "nodes": [
+                {"description": "work", "acceptance_criteria": "ok", "runs_code": change == "code"}
+            ],
+        },
+    )
+    job: dict[str, Any] = {
+        "cluster": "a" * 32,
+        "task": task.id,
+        "plan": plan.id,
+        "version": 1,
+        "node": 0,
+        "job": {"description": "work", "acceptance_criteria": "ok", "runs_code": change == "code"},
+    }
+    if change == "description":
+        job["job"]["description"] = "different"
+    elif change == "criteria":
+        job["job"]["acceptance_criteria"] = "different"
+    elif change == "kind":
+        job["job"]["kind"] = "analysis"
+    elif change != "code":
+        job[change] = {"version": 2, "node": 1}.get(change, "b" * 32)
+    with pytest.raises(sign.Refused, match="job|allow code"):
+        cluster.check_job(task, plan, record(sign.RecordKind.CLUSTER_JOB, job))

@@ -1238,3 +1238,55 @@ def test_unnamed_owners_is_the_reason_only_when_naming_them_would_help(
             conn, appointer, registry.root, clock(), registry.online, row(db_path, task)
         )
     assert why == ("no_leader", 2)
+
+
+@pytest.mark.parametrize("note", ["bad\x1b", "bad\u202e"])
+def test_settle_refuses_terminal_controls_in_a_note(
+    registry: Registry,
+    db_path: Path,
+    operator: sign.NodeKey,
+    appointer: sign.NodeKey,
+    clock: FakeClock,
+    note: str,
+) -> None:
+    task, _, _, _ = formed(registry, db_path, operator, clock)
+    with store.connection(db_path) as conn:
+        with pytest.raises(clusters.SettleError, match="invalid_note"):
+            clusters.settle(conn, task, "drop", clock(), note=note)
+        found = clusters.cluster_task(conn, task)
+        assert found is not None and found.note is None
+
+
+@pytest.mark.parametrize("handed", [False, True])
+def test_successor_must_be_independent_of_existing_and_pending_verdicts(
+    registry: Registry,
+    db_path: Path,
+    operator: sign.NodeKey,
+    appointer: sign.NodeKey,
+    clock: FakeClock,
+    handed: bool,
+) -> None:
+    task, lead, executor, reviewer = formed(registry, db_path, operator, clock)
+    spare = member(registry, clock, lead=True)
+    state = mine(lead)
+    first = plan(lead, state)
+    assert send(lead, first).status_code == 200
+    assert send(lead, job(lead, state, first.record.id, 0)).status_code == 200
+    execution = say(executor)
+    assert execution is not None
+    assert hand_in(executor, execution).json()["status"] == "recheck"
+    check = say(reviewer, lead=True)
+    assert check is not None and check["stage"] == "recheck"
+    if handed:
+        assert hand_in(reviewer, check).json()["status"] == "accepted"
+
+    clock.advance(1)
+    say(lead)  # withdraw from leadership
+    assert mine(spare)["role"] == "operator"
+    current = row(db_path, task)
+    assert current.lost == 1 and current.status == "running"
+    if not handed:
+        assert hand_in(reviewer, check).json()["status"] == "accepted"
+    successor = protocol.ClusterState.model_validate(mine(spare))
+    [accepted] = successor.jobs
+    assert accepted.status == "accepted" and reviewer.fingerprint in accepted.verdict_keys

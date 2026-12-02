@@ -829,6 +829,13 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     CREATE TRIGGER master_checks_no_delete BEFORE DELETE ON master_checks
         BEGIN SELECT RAISE(ABORT, 'master_checks is append-only'); END;
     """,
+    # 53: keep signed cluster code permission across worker restarts (ADR 0021).
+    # Cluster jobs taken by an older worker had no verified permission.
+    """
+    ALTER TABLE network_work ADD COLUMN cluster_code INTEGER CHECK (cluster_code IN (0, 1));
+    UPDATE network_work SET cluster_code = 0
+        WHERE json_extract(task_json, '$.record.kind') = 'cluster_job';
+    """,
 )
 
 SCHEMA_VERSION: Final = len(MIGRATIONS)

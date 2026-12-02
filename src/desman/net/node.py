@@ -1060,7 +1060,7 @@ class Node:
 
             expires = min(appointment.expires_at, state.task.record.expires_at)
             with limit_model_calls(lambda: (expires - self._clock()).total_seconds() - TIMEOUT):
-                cluster.supervise(state, self.cluster_model, send, stuck)
+                cluster.supervise(state, self.cluster_model, send, stuck, operator=key.fingerprint)
         except _ClusterRefused:
             pass
         except ProviderError:
@@ -1243,32 +1243,51 @@ class Node:
                 if self._receive(address, key, trust):
                     return self._stop(address, key, "the trust list revokes this node")
         try:
-            received = self._trust.receive(work.task.model_dump(mode="json"))
+            cluster_code = None
             cluster_id = None
-            if received.kind is sign.RecordKind.CLUSTER_JOB:
-                body = protocol.ClusterJob.model_validate(received.body)
+            if task.kind is sign.RecordKind.CLUSTER_JOB:
+                assert work.cluster_task is not None and work.cluster_plan is not None
+                with self._seen.inspect():
+                    for signed in work.appointments:
+                        if signed.record.kind is not sign.RecordKind.APPOINTMENT:
+                            raise sign.Refused(sign.Reason.MALFORMED, "expected an appointment")
+                        self._trust.receive(signed.model_dump(mode="json"))
+                    if (
+                        work.cluster_task.record.kind is not sign.RecordKind.CLUSTER_TASK
+                        or work.cluster_plan.record.kind is not sign.RecordKind.CLUSTER_PLAN
+                    ):
+                        raise sign.Refused(
+                            sign.Reason.MALFORMED, "expected a cluster task and plan"
+                        )
+                    cluster_task = self._trust.receive(work.cluster_task.model_dump(mode="json"))
+                    plan = self._trust.receive(work.cluster_plan.model_dump(mode="json"))
+                received = self._trust.receive(work.task.model_dump(mode="json"))
+                body = cluster.check_job(cluster_task, plan, received)
                 cluster_id = body.cluster
-                appointment = self._trust.appointment(body.cluster)
-                operators = {
-                    sign.Appointment.model_validate(r.record.body).fingerprint
-                    for r in self._appointments.values()
-                    if r.record.body.get("cluster") == body.cluster
-                }
+                appointment = self._trust.appointment(cluster_id)
                 if work.stage == jobs.EXECUTE:
                     allowed = (
                         appointment is not None
+                        and appointment.task == cluster_task.id
                         and key.fingerprint in appointment.members
                         and key.fingerprint != appointment.fingerprint
                     )
                 else:
-                    allowed = key.fingerprint not in operators
+                    operators = self._trust.led(cluster_id)
+                    allowed = (
+                        operators is not None
+                        and key.fingerprint not in operators
+                        and not cluster.led_here(self.conn, cluster_id)
+                    )
                 if not allowed:
                     raise sign.Refused(sign.Reason.NOT_ALLOWED, "cluster role", id=task.id)
+                cluster_code = protocol.ClusterTask.model_validate(cluster_task.body).code
                 job = body.job
-            elif received.kind is sign.RecordKind.TASK:
-                job = protocol.Job.model_validate(received.body)
             else:
-                raise sign.Refused(sign.Reason.MALFORMED, "not a task", id=task.id)
+                received = self._trust.receive(work.task.model_dump(mode="json"))
+                if received.kind is not sign.RecordKind.TASK:
+                    raise sign.Refused(sign.Reason.MALFORMED, "not a task", id=task.id)
+                job = protocol.Job.model_validate(received.body)
             if work.stage == jobs.RECHECK:
                 _check_result(work, task.id, now)
                 if work.result is not None and work.result.record.signer == key.fingerprint:
@@ -1299,7 +1318,7 @@ class Node:
                 },
             )
             return None
-        task_id = jobs.take(self._store, address, work, job)
+        task_id = jobs.take(self._store, address, work, job, cluster_code=cluster_code)
         netlog.record(
             self.conn,
             "work_taken",

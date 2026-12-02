@@ -2666,5 +2666,6 @@ MESSAGES.update(
         "The key could not be checked: no available model.": "Не удалось проверить ключ: нет доступной модели.",
         'Put text with spaces in double quotes, e.g. "like this".': 'Текст с пробелами заключите в двойные кавычки, например "вот так".',
         "DESMAN is thinking… {seconds} s": "DESMAN думает… {seconds} с",
+        "The note has control or text-direction characters; remove them.": "В примечании есть управляющие символы или символы направления текста; уберите их.",
     }
 )

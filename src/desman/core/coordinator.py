@@ -330,6 +330,7 @@ class Crew:
     providers: Labels | Callable[[Subtask], Labels] | None = None
     planner: LLM | None = None
     step_seconds: int = 0
+    cluster_access: Access | None = None
 
 
 class RunResult(BaseModel):
@@ -623,6 +624,11 @@ class Coordinator:
             return self.network
         return Crew(self.executor, self.reviewer, self.access, self.strategies, self.providers)
 
+    def _access(self, subtask: Subtask, crew: Crew) -> Access | None:
+        if crew.cluster_access is not None and self.store.cluster_code(subtask.task_id) is False:
+            return crew.cluster_access
+        return crew.access
+
     def _for(self, role: calls.Role, subtask: Subtask) -> calls.Purpose:
         return calls.Purpose(role, task_id=subtask.task_id, subtask_id=subtask.id)
 
@@ -705,7 +711,7 @@ class Coordinator:
                     and "document" not in subtask.inputs
                 )
                 strategy = crew.strategies(attempt, split=can_split, **avoid)
-            tools = self._toolbox(subtask, journal, heartbeat, crew.access)
+            tools = self._toolbox(subtask, journal, heartbeat, self._access(subtask, crew))
             if subtask.runs_code and strategy is not Strategy.COMBINE:
                 missing = tools.refusal(RUN_TOOL)
                 if missing is not None:
@@ -1074,7 +1080,7 @@ class Coordinator:
         tool = self.tools.get(RUN_TOOL) if self.tools is not None else None
         if tool is None:
             return ReviewTestRun(ran=False, reason_not_run="run_command unavailable")
-        access = self._crew(subtask).access or executor_access()
+        access = self._access(subtask, self._crew(subtask)) or executor_access()
         if reason := access.refusal(tool):
             return ReviewTestRun(ran=False, reason_not_run=reason)
         if isinstance(self.review_tests, ReviewTestRunner):

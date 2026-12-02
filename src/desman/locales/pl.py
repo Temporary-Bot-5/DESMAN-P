@@ -2433,5 +2433,6 @@ MESSAGES.update(
         "The key could not be checked: no available model.": "Nie udało się sprawdzić klucza: brak dostępnego modelu.",
         'Put text with spaces in double quotes, e.g. "like this".': 'Tekst ze spacjami ujmij w podwójny cudzysłów, np. "tak jak tu".',
         "DESMAN is thinking… {seconds} s": "DESMAN myśli… {seconds} s",
+        "The note has control or text-direction characters; remove them.": "Notatka zawiera znaki sterujące lub znaki kierunku tekstu; usuń je.",
     }
 )

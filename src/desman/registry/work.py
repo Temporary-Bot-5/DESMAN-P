@@ -48,7 +48,7 @@ from pydantic import ValidationError
 from desman.core import db
 from desman.net import operator_records, protocol, sign
 from desman.net.sign import Reason, Refused
-from desman.registry import checks, store
+from desman.registry import checks, clusters, store
 
 LEASE: Final = timedelta(minutes=10)
 """How long a lease runs without being extended."""
@@ -487,7 +487,25 @@ def _lend(
         result_key = row["public_key"]
     store.log(conn, "lent", caller.fingerprint, {"job": found.id, "stage": found.status})
     stage: protocol.Stage = "execute" if found.status == "execute" else "recheck"
+    cluster_task = cluster_plan = None
+    appointments: list[sign.Signed] = []
+    if (body := found.cluster_job) is not None:
+        task = clusters.cluster_task(conn, body.task)
+        assert task is not None
+        row = conn.execute(
+            "SELECT signed_json FROM cluster_records WHERE id = ? AND cluster = ? AND kind = ?",
+            (body.plan, body.cluster, sign.RecordKind.CLUSTER_PLAN.value),
+        ).fetchone()
+        assert row is not None
+        cluster_task = task.signed
+        cluster_plan = sign.Signed.model_validate_json(row["signed_json"])
+        appointments = [
+            a.signed for a in clusters.appointments(conn, body.cluster)[-sign.MAX_APPOINTMENTS :]
+        ]
     return protocol.Work(
+        cluster_task=cluster_task,
+        cluster_plan=cluster_plan,
+        appointments=appointments,
         lease=token,
         expires_at=until,
         stage=stage,

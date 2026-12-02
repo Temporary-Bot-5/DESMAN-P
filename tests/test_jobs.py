@@ -1201,3 +1201,24 @@ def test_switching_cloud_lending_off_stops_an_existing_quota_wrapper(
         quota.complete(request)
     config.network.lend_cloud = True
     assert quota.complete(request).text == DONE
+
+
+def test_migration_only_restricts_preexisting_cluster_work(tmp_path: Path) -> None:
+    path = tmp_path / "before-cluster-code.db"
+    with db.connect(path) as conn:
+        db.migrate(conn, db.MIGRATIONS[:52])
+        moment = "2026-01-01T00:00:00.000Z"
+        for kind in ("task", "cluster_job"):
+            conn.execute(
+                "INSERT INTO tasks (id, goal, priority, created_at, max_attempts, max_transient,"
+                " origin) VALUES (?, 'g', 0, ?, 3, 3, 'network')",
+                (kind, moment),
+            )
+            conn.execute(
+                "INSERT INTO network_work (lease, registry, job, stage, task_id, task_json,"
+                " expires_at) VALUES (?, 'https://registry.test', ?, 'execute', ?, ?, ?)",
+                (kind, kind, kind, json.dumps({"record": {"kind": kind}}), moment),
+            )
+        db.migrate(conn)
+        assert Store(conn).cluster_code("task") is None
+        assert Store(conn).cluster_code("cluster_job") is False

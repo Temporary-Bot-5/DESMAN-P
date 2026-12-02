@@ -684,6 +684,11 @@ class Trust:
             return None
         return found
 
+    def led(self, cluster: str) -> frozenset[str] | None:
+        """Operators named by the appointments retained for this cluster, including past terms."""
+        kept = self._appointments.get(cluster)
+        return frozenset(a.fingerprint for a in kept) if kept else None
+
     def _current(self, cluster: str, moment: datetime) -> Appointed | None:
         """The appointment that counted at `moment`: the newest of the cluster issued no later,
         if its appointer still stands. Two of the same second must agree on the key."""

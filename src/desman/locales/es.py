@@ -2388,5 +2388,6 @@ MESSAGES.update(
         "The key could not be checked: no available model.": "No se pudo verificar la clave: no hay ningún modelo disponible.",
         'Put text with spaces in double quotes, e.g. "like this".': 'Pon el texto con espacios entre comillas dobles, por ejemplo "así se hace".',
         "DESMAN is thinking… {seconds} s": "DESMAN está pensando… {seconds} s",
+        "The note has control or text-direction characters; remove them.": "La nota tiene caracteres de control o de dirección del texto; elimínelos.",
     }
 )

@@ -282,6 +282,8 @@ def cluster_settle(ctx: Actions, asked: p.OperatorClusterSettle) -> tuple[p.Oper
     try:
         row = clusters.settle(ctx.conn, id, asked.decision, ctx.now, note=asked.note or "")
     except clusters.SettleError as e:
+        if e.status == "invalid_note":
+            raise Refusal("malformed", 400) from e
         raise _settle_error(ctx.conn, "cluster", "$.task", id) from e
     return _cluster(ctx, row), id
 
