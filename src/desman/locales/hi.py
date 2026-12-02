@@ -19,6 +19,8 @@ MESSAGES: dict[str, Forms] = {
     "Messages: {messages}. Tasks: {tasks}. Journal entries: {journal}.": "संदेश: {messages}। कार्य: {tasks}। लॉग प्रविष्टियाँ: {journal}।",
     "More than one session matches {id}.": "{id} से एक से अधिक सत्र मेल खाते हैं।",
     "Usage: /report task ID [TEXT]": "उपयोग: /report task ID [TEXT]",
+    "The stored diagnostic report could not be unpacked.": "सहेजी गई निदान रिपोर्ट को खोला नहीं जा सका।",
+    "Nothing to report in this chat yet: send a message first.": "इस चैट में अभी रिपोर्ट करने के लिए कुछ नहीं है। पहले एक संदेश भेजें।",
     "No session matches {id}.": "{id} से मेल खाने वाला कोई सत्र नहीं मिला।",
     "Omitted entries: {counts}.": "छोड़ी गई प्रविष्टियाँ: {counts}।",
     "Output machine-readable JSON.": "मशीन-पठनीय JSON दिखाएँ।",

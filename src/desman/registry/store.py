@@ -933,21 +933,29 @@ class ReportLimit(Exception):
     """Five new reports per node and kind in a rolling day."""
 
 
+def report_receipt(node: str, signed: protocol.SignedReport) -> protocol.ReportReceived:
+    digest = hashlib.sha256(sign.canonical(signed.report.model_dump(mode="json"))).hexdigest()
+    id = hashlib.sha256(f"{node}:{digest}".encode()).hexdigest()
+    return protocol.ReportReceived(id=id, kind=signed.report.kind)
+
+
+def report_limit_reached(conn: sqlite3.Connection, node: str, kind: str, now: datetime) -> bool:
+    count = conn.execute(
+        "SELECT count(*) FROM reports WHERE node = ? AND kind = ? AND created_at > ?",
+        (node, kind, db.to_iso(now - timedelta(days=1))),
+    ).fetchone()[0]
+    return bool(count >= protocol.MAX_REPORTS_PER_DAY)
+
+
 def submit_report(
     conn: sqlite3.Connection, node: str, signed: protocol.SignedReport, now: datetime
 ) -> tuple[protocol.ReportReceived, bool]:
-    digest = hashlib.sha256(sign.canonical(signed.report.model_dump(mode="json"))).hexdigest()
-    id = hashlib.sha256(f"{node}:{digest}".encode()).hexdigest()
-    kind = signed.report.kind
-    received = protocol.ReportReceived(id=id, kind=kind)
+    received = report_receipt(node, signed)
+    id, kind = received.id, received.kind
     with db.transaction(conn):
         if conn.execute("SELECT 1 FROM reports WHERE id = ?", (id,)).fetchone():
             return received, False
-        count = conn.execute(
-            "SELECT count(*) FROM reports WHERE node = ? AND kind = ? AND created_at > ?",
-            (node, kind, db.to_iso(now - timedelta(days=1))),
-        ).fetchone()[0]
-        if count >= protocol.MAX_REPORTS_PER_DAY:
+        if report_limit_reached(conn, node, kind, now):
             raise ReportLimit(node)
         conn.execute(
             "INSERT INTO reports VALUES (?, ?, ?, ?, ?)",

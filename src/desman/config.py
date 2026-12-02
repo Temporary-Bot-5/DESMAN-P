@@ -514,9 +514,11 @@ class ConfigManager:
         """
         from desman.core import diag
 
+        personal = self.config_path.resolve() == default_config_path().resolve()
         previous = None
-        with suppress(ConfigError, OSError):
-            previous = self.load()
+        if personal:
+            with suppress(ConfigError, OSError):
+                previous = self.load()
         text = config.model_dump_json(indent=2)
         target = self.config_path.resolve() if self.config_path.is_symlink() else self.config_path
         tmp = target.with_name(f".{target.name}.{secrets.token_hex(6)}.tmp")
@@ -532,7 +534,7 @@ class ConfigManager:
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
-        if previous != config:
+        if personal and previous != config:
             sections = sorted(
                 key
                 for key in type(config).model_fields

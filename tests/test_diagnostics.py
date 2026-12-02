@@ -255,3 +255,113 @@ def test_chat_command_and_page_actions_keep_session_context(
         ]
     finally:
         opened.close()
+
+
+def test_saving_bench_config_leaves_personal_journal_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from desman.config import ConfigManager, open_config
+
+    manager = open_config()
+    personal = Config()
+    personal.add_key("GROQ_API_KEY", 'personal-"secret')
+    monkeypatch.setenv("HF_TOKEN", "personal-hf-token")
+    manager.save(personal)
+    bench = tmp_path / "bench"
+    bench.mkdir()
+    bench_manager = ConfigManager(bench / "config.json")
+    bench_config = Config()
+    bench_config.add_key("GROQ_API_KEY", "bench-secret")
+    monkeypatch.setenv("HF_TOKEN", "bench-hf-token")
+
+    bench_manager.save(bench_config)
+    with diag.context(session="session"):
+        diag.event("test", message=r"personal-\"secret personal-hf-token bench-secret")
+    [record] = [
+        row
+        for row in diag.read(datetime.now(UTC) - timedelta(minutes=1), {"session"}, set())
+        if row["event"] == "test"
+    ]
+    assert record["message"] == "[key removed] [key removed] bench-secret"
+    personal.diagnostics = False
+    manager.save(personal)
+    before = diag._settings
+    bench_config.language = "es"
+    bench_manager.save(bench_config)
+    assert not diag.enabled()
+    assert diag._settings is before
+
+
+def test_reconfigure_keeps_current_secrets_until_new_ones_are_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HF_TOKEN", "previous-hf-token")
+    diag.configure(True, Config())
+
+    def collect(config: Config | None) -> tuple[str, ...]:
+        diag.event("test", message="previous-hf-token")
+        return ("next-hf-token",)
+
+    monkeypatch.setattr(diag, "secrets", collect)
+    with diag.context(session="session"):
+        diag.configure(True, Config())
+        diag.event("test", message="next-hf-token")
+    records = diag.read(datetime.now(UTC) - timedelta(minutes=1), {"session"}, set())
+    assert [row["message"] for row in records] == ["[key removed]", "[key removed]"]
+
+
+@pytest.mark.parametrize("kind", ["cancelled", "abort", "interrupt", "waiting", "failed"])
+def test_chat_turn_and_cli_log_an_exception_only_once(
+    kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import click
+    from click.testing import CliRunner
+
+    from desman import cli, runs, ui
+    from desman.chat import Chat, run_turn
+    from desman.config import open_config
+    from desman.core.sessions import Sessions
+
+    error = {
+        "cancelled": ui.Cancelled(),
+        "abort": click.Abort(),
+        "interrupt": KeyboardInterrupt(),
+        "waiting": runs.ModuleWaiting("interlocutor"),
+        "failed": ValueError("unexpected failure"),
+    }[kind]
+    open_config().save(Config())
+
+    def message(*args: object, **kwargs: object) -> None:
+        raise error
+
+    def open_interface(*args: object) -> None:
+        with db.open_db(":memory:") as conn:
+            run_turn("session", "hello", context=Chat(Sessions(conn)))
+
+    monkeypatch.setattr(Chat, "_message", message)
+    monkeypatch.setattr(cli, "_open_interface", open_interface)
+    CliRunner().invoke(cli.cli)
+    records = diag.read(datetime.now(UTC) - timedelta(minutes=1), {"session"}, set())
+    if kind == "failed":
+        assert [row["outcome"] for row in records if row["event"] == "chat_turn"] == ["failed"]
+        assert [row["where"] for row in records if row["event"] == "exception"] == ["chat"]
+    else:
+        assert [row["outcome"] for row in records if row["event"] == "chat_turn"] == ["cancelled"]
+        assert all(row["event"] != "exception" for row in records)
+
+
+@pytest.mark.parametrize("error", [ConnectionError, BrokenPipeError, TimeoutError, ValueError])
+def test_http_server_journals_only_unexpected_errors(error: type[Exception]) -> None:
+    from socket import socket
+    from unittest.mock import Mock
+
+    from desman.gui.server import QuietHTTPServer
+
+    diag.configure(True, None)
+    server = QuietHTTPServer.__new__(QuietHTTPServer)
+    try:
+        raise error("handler failure")
+    except Exception:
+        server.handle_error(Mock(spec=socket), None)
+    records = diag.read(datetime.now(UTC) - timedelta(minutes=1), set(), set())
+    assert [row["type"] for row in records] == (["ValueError"] if error is ValueError else [])

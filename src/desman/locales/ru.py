@@ -24,6 +24,8 @@ MESSAGES: dict[str, Forms] = {
     "Messages: {messages}. Tasks: {tasks}. Journal entries: {journal}.": "Сообщений: {messages}. Задач: {tasks}. Записей журнала: {journal}.",
     "More than one session matches {id}.": "Найдено несколько сеансов, соответствующих {id}.",
     "Usage: /report task ID [TEXT]": "Использование: /report task ID [TEXT]",
+    "The stored diagnostic report could not be unpacked.": "Не удалось распаковать сохранённый диагностический отчёт.",
+    "Nothing to report in this chat yet: send a message first.": "В этом чате пока нечего отправлять в отчёте. Сначала отправьте сообщение.",
     "No session matches {id}.": "Сеанс {id} не найден.",
     "Omitted entries: {counts}.": "Пропущенные записи: {counts}.",
     "Output machine-readable JSON.": "Вывести JSON для машинной обработки.",

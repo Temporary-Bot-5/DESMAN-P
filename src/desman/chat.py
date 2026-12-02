@@ -34,6 +34,7 @@ its windows (`/sessions`) take numbers.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import time
 from collections.abc import Callable
@@ -76,7 +77,7 @@ from desman.core.sandbox import Sandbox
 from desman.core.search import client
 from desman.core.sessions import History, Kind, Message, Role, SessionInfo, Sessions
 from desman.core.states import Actor, SubtaskStatus, TaskStatus
-from desman.core.store import AmbiguousIdError, NotFoundError, Store
+from desman.core.store import MIN_ID_PREFIX, AmbiguousIdError, NotFoundError, Store
 from desman.core.web import Web
 from desman.core.workspace import PathEscapeError, workspace_root_for
 from desman.i18n import t, tn
@@ -176,7 +177,7 @@ def run_turn(session_id: str | None, text: str, *, context: Chat, added: bool = 
     with diag.context(session=session_id):
         try:
             context._message(text, added=added)
-        except (ui.Cancelled, click.Abort, KeyboardInterrupt) as exc:
+        except (ui.Cancelled, click.Abort, KeyboardInterrupt, runs.ModuleWaiting):
             with diag.context(session=context.session_id):
                 diag.event(
                     "chat_turn",
@@ -184,7 +185,6 @@ def run_turn(session_id: str | None, text: str, *, context: Chat, added: bool = 
                     outcome="cancelled",
                     duration=time.monotonic() - started,
                 )
-                diag.exception("chat", exc)
             raise
         except BaseException as exc:
             with diag.context(session=context.session_id):
@@ -624,6 +624,12 @@ class Chat:
             except runs.ModuleWaiting as e:
                 if not sent:
                     raise
+                diag.event(
+                    "chat_turn",
+                    kind="reply",
+                    outcome="cancelled",
+                    duration=time.monotonic() - started,
+                )
                 # The read was already displayed and recorded. Do not run it again on retry.
                 ui.note(e.display())
                 ui.note(t("The read is done. Your message is kept."))
@@ -2304,8 +2310,10 @@ class Chat:
             if len(words) >= 2 and words[0] == "task":
                 try:
                     task = self.store.find_task(words[1])
-                except (NotFoundError, AmbiguousIdError):
-                    pass
+                except (NotFoundError, AmbiguousIdError) as exc:
+                    if len(words[1]) >= MIN_ID_PREFIX and re.fullmatch(r"[0-9a-fA-F]+", words[1]):
+                        ui.error(str(exc))
+                        return True
                 else:
                     self._diagnostic_report("task", task["id"], words[2] if len(words) == 3 else "")
                     return True

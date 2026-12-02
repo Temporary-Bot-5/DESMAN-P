@@ -19,6 +19,8 @@ MESSAGES: dict[str, Forms] = {
     "Messages: {messages}. Tasks: {tasks}. Journal entries: {journal}.": "메시지: {messages}개. 작업: {tasks}개. 로그 항목: {journal}개.",
     "More than one session matches {id}.": "{id}에 해당하는 세션이 여러 개 있습니다.",
     "Usage: /report task ID [TEXT]": "사용법: /report task ID [TEXT]",
+    "The stored diagnostic report could not be unpacked.": "저장된 진단 보고서를 압축 해제할 수 없습니다.",
+    "Nothing to report in this chat yet: send a message first.": "이 채팅에는 아직 보고할 내용이 없습니다. 먼저 메시지를 보내세요.",
     "No session matches {id}.": "{id}에 해당하는 세션이 없습니다.",
     "Omitted entries: {counts}.": "생략된 항목: {counts}.",
     "Output machine-readable JSON.": "기계 판독 가능한 JSON을 출력합니다.",

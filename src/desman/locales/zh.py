@@ -19,6 +19,8 @@ MESSAGES: dict[str, Forms] = {
     "Messages: {messages}. Tasks: {tasks}. Journal entries: {journal}.": "消息数：{messages}。任务数：{tasks}。日志条数：{journal}。",
     "More than one session matches {id}.": "有多个会话与 {id} 匹配。",
     "Usage: /report task ID [TEXT]": "用法: /report task ID [TEXT]",
+    "The stored diagnostic report could not be unpacked.": "无法解压已存储的诊断报告。",
+    "Nothing to report in this chat yet: send a message first.": "此聊天还没有可报告的内容。请先发送一条消息。",
     "No session matches {id}.": "找不到匹配 {id} 的会话。",
     "Omitted entries: {counts}.": "省略的条目：{counts}。",
     "Output machine-readable JSON.": "输出机器可读的 JSON。",

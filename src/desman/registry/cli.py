@@ -1335,11 +1335,17 @@ def report_show(ctx: click.Context, id: str, as_json: bool, save: Path | None) -
         if row is None:
             raise click.ClickException(t("No report matches {id}.", id=id))
         body = dict(row)
-        signed = protocol.SignedReport.model_validate_json(body.pop("report_json"))
-        if signed.report.kind == "diagnostic":
-            body["report"] = protocol.unpack(signed.report).model_dump(mode="json")
-        else:
-            body["report"] = signed.model_dump(mode="json")
+        stored = json.loads(body.pop("report_json"))
+        body["report"] = stored
+        if row["kind"] == "diagnostic":
+            try:
+                payload = protocol.DiagnosticReport.model_validate(stored["report"])
+                body["content"] = protocol.unpack(payload).model_dump(mode="json")
+            except (KeyError, TypeError, ValueError) as exc:
+                raise click.ClickException(
+                    t("The stored diagnostic report could not be unpacked.")
+                ) from exc
+            stored["report"].pop("payload")
     finally:
         conn.close()
     exact = json.dumps(body, ensure_ascii=False, indent=2, sort_keys=True)

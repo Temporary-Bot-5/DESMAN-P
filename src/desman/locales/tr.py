@@ -19,6 +19,8 @@ MESSAGES: dict[str, Forms] = {
     "Messages: {messages}. Tasks: {tasks}. Journal entries: {journal}.": "İleti: {messages}. Görev: {tasks}. Günlük kaydı: {journal}.",
     "More than one session matches {id}.": "{id} ile eşleşen birden fazla oturum var.",
     "Usage: /report task ID [TEXT]": "Kullanım: /report task ID [TEXT]",
+    "The stored diagnostic report could not be unpacked.": "Kaydedilen tanılama raporunun sıkıştırması açılamadı.",
+    "Nothing to report in this chat yet: send a message first.": "Bu sohbette henüz bildirilecek bir şey yok. Önce bir mesaj gönderin.",
     "No session matches {id}.": "{id} ile eşleşen oturum yok.",
     "Omitted entries: {counts}.": "Atlanan kayıtlar: {counts}.",
     "Output machine-readable JSON.": "Makine tarafından okunabilir JSON çıktısı ver.",

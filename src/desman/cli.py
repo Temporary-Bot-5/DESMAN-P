@@ -184,7 +184,13 @@ class DesmanGroup(click.Group):
     def invoke(self, ctx: click.Context) -> Any:
         try:
             return super().invoke(ctx)
-        except (click.exceptions.Exit, click.Abort):
+        except (
+            click.exceptions.Exit,
+            click.Abort,
+            ui.Cancelled,
+            KeyboardInterrupt,
+            runs.ModuleWaiting,
+        ):
             raise
         except BaseException as exc:
             diag.exception("cli", exc)
@@ -239,7 +245,7 @@ def cli(ctx: click.Context, resume: bool, temporary: bool, launcher: bool) -> No
     except (click.Abort, click.exceptions.Exit):
         raise
     except Exception as error:
-        if launcher and sys.stdin.isatty():
+        if launcher and sys.stdin.isatty() and not isinstance(error, runs.ModuleWaiting):
             diag.exception("cli", error)
         if not launcher or not sys.stdin.isatty():
             raise

@@ -19,6 +19,8 @@ MESSAGES: dict[str, Forms] = {
     "Messages: {messages}. Tasks: {tasks}. Journal entries: {journal}.": "Messages : {messages}. Tâches : {tasks}. Entrées du journal : {journal}.",
     "More than one session matches {id}.": "Plusieurs sessions correspondent à {id}.",
     "Usage: /report task ID [TEXT]": "Utilisation: /report task ID [TEXT]",
+    "The stored diagnostic report could not be unpacked.": "Impossible de décompresser le rapport de diagnostic enregistré.",
+    "Nothing to report in this chat yet: send a message first.": "Il n’y a encore rien à signaler dans cette conversation. Envoyez d’abord un message.",
     "No session matches {id}.": "Aucune session ne correspond à {id}.",
     "Omitted entries: {counts}.": "Entrées omises : {counts}.",
     "Output machine-readable JSON.": "Produire du JSON lisible par machine.",

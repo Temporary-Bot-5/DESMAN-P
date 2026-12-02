@@ -620,7 +620,7 @@ class QuietHTTPServer(ThreadingHTTPServer):
 
     def handle_error(self, request: socket | tuple[bytes, socket], client_address: object) -> None:
         error = sys.exc_info()[1]
-        if error is not None:
+        if error is not None and not isinstance(error, (ConnectionError, TimeoutError)):
             diag.exception("page_request", error)
 
 

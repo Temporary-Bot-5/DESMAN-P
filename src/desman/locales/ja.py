@@ -19,6 +19,8 @@ MESSAGES: dict[str, Forms] = {
     "Messages: {messages}. Tasks: {tasks}. Journal entries: {journal}.": "メッセージ：{messages} 件。タスク：{tasks} 件。ログ：{journal} 件。",
     "More than one session matches {id}.": "{id} に一致するセッションが複数あります。",
     "Usage: /report task ID [TEXT]": "使い方: /report task ID [TEXT]",
+    "The stored diagnostic report could not be unpacked.": "保存された診断レポートを展開できませんでした。",
+    "Nothing to report in this chat yet: send a message first.": "このチャットにはまだ報告する内容がありません。まずメッセージを送信してください。",
     "No session matches {id}.": "{id} に一致するセッションがありません。",
     "Omitted entries: {counts}.": "省略した項目：{counts}。",
     "Output machine-readable JSON.": "機械で読み取れる JSON を出力します。",

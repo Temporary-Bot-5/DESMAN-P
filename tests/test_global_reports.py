@@ -713,7 +713,11 @@ def test_registry_validates_and_shows_diagnostic_reports(
     shown = CliRunner().invoke(registry_cli, ["report", "show", report_id, "--json"])
     assert shown.exit_code == 0, shown.output
     saved = json.loads(shown.output)
-    assert saved["report"] == protocol.unpack(report).model_dump(mode="json")
+    assert saved["content"] == protocol.unpack(report).model_dump(mode="json")
+    assert saved["report"]["report"] == report.model_dump(mode="json", exclude={"payload"})
+    assert saved["report"]["signer"] == caller.key.fingerprint
+    expected_signature = base64.b64encode(caller.key.sign(protocol.report_content(report))).decode()
+    assert saved["report"]["signature"] == expected_signature
     assert saved["id"] == report_id
     assert saved["node"] == caller.key.fingerprint
     assert saved["created_at"] == db.to_iso(clock())
@@ -726,6 +730,17 @@ def test_registry_validates_and_shows_diagnostic_reports(
         == 0
     )
     assert json.loads(save.read_text(encoding="utf-8")) == json.loads(shown.output)
+
+    with registry_store.connection(registry.path) as stored_conn:
+        bad, _ = registry_store.submit_report(
+            stored_conn,
+            caller.key.fingerprint,
+            signed.model_copy(update={"report": report.model_copy(update={"payload": "invalid!"})}),
+            clock(),
+        )
+    failed = CliRunner().invoke(registry_cli, ["report", "show", bad.id, "--json"])
+    assert failed.exit_code == 1
+    assert "The stored diagnostic report could not be unpacked." in failed.output
 
 
 @pytest.mark.parametrize("confirm", [False, True])
@@ -895,3 +910,114 @@ def test_slash_report_resolves_task_or_keeps_description(
     assert chat._slash("/report task")
     assert reports == [("chat", None, "task is stuck"), ("task", task, "stuck")]
     assert errors == ["Usage: /report task ID [TEXT]"]
+
+
+def test_slash_report_shows_task_lookup_errors(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from desman import ui
+    from desman.chat import Chat
+    from desman.core import store
+
+    ids = iter(["abcd0001", "sub1", "abcd0002", "sub2"])
+    monkeypatch.setattr(store, "_new_id", lambda: next(ids))
+    chat = Chat(sessions.Sessions(conn))
+    spec = TaskSpec(
+        goal="Example", subtasks=[SubtaskSpec(description="Work", acceptance_criteria="Done")]
+    )
+    chat.store.create_task(spec)
+    chat.store.create_task(spec)
+
+    errors: list[str] = []
+    monkeypatch.setattr(ui, "error", errors.append)
+
+    def unexpected_report(*args: object) -> None:
+        pytest.fail("A failed task lookup must not open a report.")
+
+    monkeypatch.setattr(chat, "_diagnostic_report", unexpected_report)
+    assert chat._slash("/report task abcd stuck")
+    assert chat._slash("/report task ffff stuck")
+    assert errors == [
+        "task id 'abcd' is ambiguous: abcd0001, abcd0002",
+        "task 'ffff' not found",
+    ]
+
+
+def test_empty_chat_report_message_from_terminal_and_page(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from desman import ui
+    from desman.chat import Chat
+
+    manager = open_config()
+    manager.save(Config())
+    expected = "Nothing to report in this chat yet: send a message first."
+    errors: list[str] = []
+    monkeypatch.setattr(ui, "error", errors.append)
+    assert Chat(sessions.Sessions(conn))._slash("/report")
+    assert errors == [expected]
+
+    page = commands.Context(Store(conn), manager, lambda *_: None, lambda _: False, on_page=True)
+    entry = commands.find("report chat")
+    assert entry is not None
+    with pytest.raises(ClickException) as exc:
+        entry.handler(page, commands.FullReportArgs(scope="chat"))
+    assert exc.value.format_message() == expected
+
+
+@pytest.mark.parametrize("kind", ["bug", "memory"])
+def test_registry_show_preserves_legacy_stored_json(
+    registry: Registry, clock: FakeClock, kind: str
+) -> None:
+    key = sign.NodeKey.generate()
+    raw = {"report": {"kind": kind}, "signer": key.fingerprint, "signature": "stored"}
+    with registry_store.connection(registry.path) as opened:
+        opened.execute(
+            "INSERT INTO reports VALUES (?, ?, ?, ?, ?)",
+            ("legacy", key.fingerprint, kind, json.dumps(raw), db.to_iso(clock())),
+        )
+    shown = CliRunner().invoke(registry_cli, ["report", "show", "legacy", "--json"])
+    assert shown.exit_code == 0, shown.output
+    assert json.loads(shown.output)["report"] == raw
+
+
+def test_registry_checks_diagnostic_quota_before_unpacking(
+    conn: sqlite3.Connection,
+    joined: Config,
+    registry: Registry,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from desman import diag_report
+
+    caller = Node(registry, clock)
+    assert caller.register().status_code == 200
+    session_id = sessions.Sessions(conn).add(None, sessions.Role.USER, "report it").session_id
+    monkeypatch.setattr(protocol, "MAX_REPORTS_PER_DAY", 1)
+
+    def submission(text: str) -> dict[str, Any]:
+        signed, _ = diag_report.build(conn, joined, "chat", session_id, text)
+        payload = signed.model_copy(
+            update={
+                "signer": caller.key.fingerprint,
+                "signature": base64.b64encode(
+                    caller.key.sign(protocol.report_content(signed.report))
+                ).decode(),
+            }
+        )
+        return protocol.SubmitReport(signed=payload).model_dump(mode="json")
+
+    first = submission("first")
+    second = submission("second")
+    accepted = caller.call("POST", protocol.REPORTS, first)
+    assert accepted.status_code == 200, accepted.text
+
+    def unexpected_unpack(report: protocol.DiagnosticReport) -> protocol.DiagnosticContent:
+        pytest.fail("A submission at the daily limit must not be unpacked.")
+
+    monkeypatch.setattr(protocol, "unpack", unexpected_unpack)
+    retry = caller.call("POST", protocol.REPORTS, first)
+    assert retry.status_code == 200 and retry.json() == accepted.json()
+    excess = caller.call("POST", protocol.REPORTS, second)
+    assert excess.status_code == 403
+    assert excess.json()["error"] == "report_limit"

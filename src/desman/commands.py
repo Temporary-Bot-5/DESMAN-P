@@ -1373,13 +1373,14 @@ def _diagnostics(ctx: Context, args: DiagnosticArgs) -> Outcome | Proposal:
 
 
 def _full_report(ctx: Context, args: FullReportArgs) -> Proposal:
-    config = ctx.config()
     ref = args.ref
-    if args.scope == "chat" and ref is None and ctx.session_id is not None:
+    if args.scope == "chat" and ref is None:
         ref = ctx.session_id()
         if ref is None:
-            global_cli._report_ready(config)
-            raise click.ClickException(t("No session matches {id}.", id=""))
+            raise click.ClickException(
+                t("Nothing to report in this chat yet: send a message first.")
+            )
+    config = ctx.config()
     signed, _ = diag_report.build(ctx.store.conn, config, args.scope, ref, args.text)
     return _global_report_window(ctx, config, signed)
 

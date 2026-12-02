@@ -7,15 +7,16 @@ import os
 import re
 import stat
 import sys
+import time
 import traceback
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from datetime import UTC, date, datetime, timedelta
 from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from desman.core import db
+from desman.core import db, filelock
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -29,9 +30,7 @@ MAX_READ = 10_000
 _FILE = re.compile(r"diagnostics-(\d{4}-\d{2}-\d{2})\.(?:jsonl|cap)")
 _PEM = re.compile(r"-----BEGIN [^-\n]*PRIVATE KEY-----[\s\S]*?-----END [^-\n]*PRIVATE KEY-----")
 _ids: ContextVar[dict[str, str] | None] = ContextVar("diagnostic_ids", default=None)
-_enabled = False
-_config: Config | None = None
-_extra_secrets: tuple[str, ...] = ()
+_settings: tuple[bool, Config | None, tuple[str, ...]] = (False, None, ())
 
 
 def _directory() -> Path:
@@ -76,11 +75,13 @@ def secrets(config: Config | None = None) -> tuple[str, ...]:
 
 
 def configure(enabled: bool, config: Config | None) -> None:
-    global _enabled, _config, _extra_secrets
-    _enabled, _config, _extra_secrets = enabled, config, ()
+    global _settings
+    try:
+        extra = secrets(config) if enabled else ()
+    except Exception:
+        enabled, extra = False, ()
+    _settings = (enabled, config, extra)
     with suppress(Exception):
-        if enabled:
-            _extra_secrets = secrets(config)
         cutoff = datetime.now(UTC).date() - timedelta(days=RETENTION_DAYS)
         for day, path in _files(include_caps=True):
             if day < cutoff:
@@ -89,7 +90,7 @@ def configure(enabled: bool, config: Config | None) -> None:
 
 
 def enabled() -> bool:
-    return _enabled
+    return _settings[0]
 
 
 @contextmanager
@@ -131,16 +132,17 @@ def redact(
 
 
 def event(name: str, /, **fields: Any) -> None:
-    if not _enabled:
+    active, config, extra = _settings
+    if not active:
         return
     with suppress(Exception):
         now = datetime.now(UTC)
         record = {"at": now.isoformat(), "pid": os.getpid(), "event": name}
-        clean = redact({**fields, **(_ids.get() or {})}, _config, _extra_secrets, 4000)
+        clean = redact({**fields, **(_ids.get() or {})}, config, extra, 4000)
         if name == "exception" and isinstance(fields.get("traceback"), str):
-            clean["traceback"] = redact(fields["traceback"], _config, _extra_secrets, 20_000)
+            clean["traceback"] = redact(fields["traceback"], config, extra, 20_000)
         clean.update(record)
-        clean["event"] = redact(name, _config, _extra_secrets, 4000)
+        clean["event"] = redact(name, config, extra, 4000)
         line = _line(clean)
         if len(line) > MAX_LINE:
             return
@@ -153,26 +155,57 @@ def event(name: str, /, **fields: Any) -> None:
             directory.chmod(0o700)
         path = directory / f"diagnostics-{now.date()}.jsonl"
         cap = path.with_suffix(".cap")
-        if cap.exists():
-            return
         flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
-        fd = os.open(path, flags | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        with (
+            _append_lock(directory / "diagnostics.lock", flags | nofollow)
+            if sys.platform == "win32"
+            else nullcontext()
+        ):
+            if cap.exists():
+                return
+            append = 0 if sys.platform == "win32" else os.O_APPEND
+            fd = os.open(path, flags | append | nofollow, 0o600)
+            try:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode):
+                    return
+                if sys.platform != "win32" and info.st_mode & 0o077:
+                    os.fchmod(fd, 0o600)
+                marker = _line({**record, "event": "cap_reached"})
+                if info.st_size + len(line) + len(marker) > DAILY_CAP:
+                    claim = os.open(cap, flags | os.O_EXCL, 0o600)
+                    os.close(claim)
+                    line = marker
+                elif cap.exists():
+                    return
+                if sys.platform == "win32":
+                    os.lseek(fd, 0, os.SEEK_END)
+                os.write(fd, line)
+            finally:
+                os.close(fd)
+
+
+@contextmanager
+def _append_lock(path: Path, flags: int) -> Iterator[None]:
+    fd = os.open(path, flags, 0o600)
+    try:
+        deadline = time.monotonic() + 1
+        while time.monotonic() < deadline:
+            try:
+                filelock.lock(fd, blocking=False)
+            except BlockingIOError:
+                time.sleep(0.01)
+            else:
+                break
+        else:
+            raise TimeoutError("Diagnostic journal lock is busy")
         try:
-            info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode):
-                return
-            if sys.platform != "win32" and info.st_mode & 0o077:
-                os.fchmod(fd, 0o600)
-            marker = _line({**record, "event": "cap_reached"})
-            if info.st_size + len(line) + len(marker) > DAILY_CAP:
-                claim = os.open(cap, flags | os.O_EXCL, 0o600)
-                os.close(claim)
-                line = marker
-            elif cap.exists():
-                return
-            os.write(fd, line)
+            yield
         finally:
-            os.close(fd)
+            filelock.unlock(fd)
+    finally:
+        os.close(fd)
 
 
 def _line(value: dict[str, Any]) -> bytes:
@@ -180,14 +213,19 @@ def _line(value: dict[str, Any]) -> bytes:
 
 
 def exception(where: str, exc: BaseException) -> None:
-    if _enabled:
+    if enabled():
         with suppress(Exception):
+            if getattr(exc, "_desman_diagnostic_recorded", False):
+                return
+            message = str(exc)
+            stack = "".join(traceback.format_exception(exc))
+            exc._desman_diagnostic_recorded = True  # type: ignore[attr-defined]
             event(
                 "exception",
                 where=where,
                 type=type(exc).__name__,
-                message=str(exc),
-                traceback="".join(traceback.format_exception(exc)),
+                message=message,
+                traceback=stack,
             )
 
 
