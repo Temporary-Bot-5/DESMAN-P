@@ -649,7 +649,9 @@ def _review_sources(
             source = data.decode("utf-8", errors="replace")
         else:
             defines_python = _defines_python(source)
-            if defines_python is False:
+            # UTF-8 text that does not parse is prose or broken code (notes that mention
+            # `def parse(`): it does not force tests. Only undecodable text gets the shape check.
+            if not defines_python:
                 continue
             if defines_python:
                 if path in tainted:

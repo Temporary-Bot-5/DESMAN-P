@@ -3778,7 +3778,7 @@ def test_review_excludes_data_suffixes_and_binary_content(store: Store, tmp_path
     assert last_review_tests(store, sub.id) is None
 
 
-@pytest.mark.parametrize("source", [b"def f(x): return x\n# \xff", b"def f(\n"])
+@pytest.mark.parametrize("source", [b"def f(x): return x\n# \xff"])
 def test_small_unparseable_python_shape_requires_tests(
     store: Store, tmp_path: Path, source: bytes
 ) -> None:
@@ -3789,6 +3789,19 @@ def test_small_unparseable_python_shape_requires_tests(
     assert prompt["review_modules_skipped"] == [{"origin": "source.txt", "reason": "not parsed"}]
     note = last_review_tests(store, sub.id)
     assert note is not None and note["ran"]
+
+
+@pytest.mark.parametrize("source", [b"def parse(text) returns a list of tokens.\n", b"def f(\n"])
+def test_small_utf8_text_that_does_not_parse_needs_no_tests(
+    store: Store, tmp_path: Path, source: bytes
+) -> None:
+    # Notes that mention code are not code: only undecodable text gets the shape check.
+    sub, workspace = claim_review_output(store, tmp_path)
+    write_review_output(store, sub, workspace, 0, "API_NOTES.txt", source)
+    prompt, _ = review_output_prompt(store, sub, tmp_path)
+    assert "review_modules" not in prompt
+    assert "review_modules_skipped" not in prompt
+    assert last_review_tests(store, sub.id) is None
 
 
 def test_review_module_file_names_survive_another_execution(store: Store, tmp_path: Path) -> None:
