@@ -488,6 +488,13 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     CREATE TRIGGER reports_no_delete BEFORE DELETE ON reports
         BEGIN SELECT RAISE(ABORT, 'reports are append-only'); END;
     """,
+    # Reports from keys that never registered (T.8b): whether the sender was an active node
+    # when it sent the report; earlier reports all came from active nodes.
+    """
+    ALTER TABLE reports ADD COLUMN registered INTEGER NOT NULL DEFAULT 1
+        CHECK (registered IN (0, 1));
+    CREATE INDEX reports_registered_created ON reports(registered, created_at);
+    """,
 )
 
 
@@ -933,6 +940,17 @@ class ReportLimit(Exception):
     """Five new reports per node and kind in a rolling day."""
 
 
+class ReportPoolFull(Exception):
+    """Keys that are not active nodes have used their shared daily pool."""
+
+
+class ReportNeedsNode(Exception):
+    """Only problem reports (bug, diagnostic) are taken from keys that are not active nodes."""
+
+
+UNREGISTERED_KINDS: Final = frozenset({"bug", "diagnostic"})
+
+
 def is_active(conn: sqlite3.Connection, node: str) -> bool:
     return (
         conn.execute(
@@ -945,8 +963,7 @@ def is_active(conn: sqlite3.Connection, node: str) -> bool:
 def unregistered_limit_reached(conn: sqlite3.Connection, now: datetime) -> bool:
     """Reports of keys that are not active nodes, all together, in a rolling day."""
     count = conn.execute(
-        """SELECT count(*) FROM reports r WHERE r.created_at > ? AND NOT EXISTS
-           (SELECT 1 FROM nodes n WHERE n.fingerprint = r.node AND n.status = 'active')""",
+        "SELECT count(*) FROM reports WHERE registered = 0 AND created_at > ?",
         (db.to_iso(now - timedelta(days=1)),),
     ).fetchone()[0]
     return bool(count >= protocol.MAX_UNREGISTERED_REPORTS_PER_DAY)
@@ -977,11 +994,14 @@ def submit_report(
         if report_limit_reached(conn, node, kind, now):
             raise ReportLimit(node)
         registered = is_active(conn, node)
+        if not registered and kind not in UNREGISTERED_KINDS:
+            raise ReportNeedsNode(node)
         if not registered and unregistered_limit_reached(conn, now):
-            raise ReportLimit(node)
+            raise ReportPoolFull(node)
         conn.execute(
-            "INSERT INTO reports VALUES (?, ?, ?, ?, ?)",
-            (id, node, kind, signed.model_dump_json(), db.to_iso(now)),
+            "INSERT INTO reports (id, node, kind, report_json, created_at, registered) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (id, node, kind, signed.model_dump_json(), db.to_iso(now), int(registered)),
         )
         log(conn, "report_received", node, {"id": id, "kind": kind, "registered": registered})
     return received, True

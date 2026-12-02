@@ -427,7 +427,7 @@ def test_registry_accepts_reports_from_unregistered_keys_within_a_shared_limit(
         assert stranger.call("POST", protocol.REPORTS, body).status_code == 200  # a retry
     body = protocol.SubmitReport(signed=signed_bug(strangers[3].key)).model_dump(mode="json")
     reply = strangers[3].call("POST", protocol.REPORTS, body)
-    assert reply.status_code == 403 and reply.json()["error"] == "report_limit"
+    assert reply.status_code == 403 and reply.json()["error"] == "report_pool_full"
     # Registered nodes keep their own limit; unregistered keys never join the network.
     body = protocol.SubmitReport(signed=signed_bug(registered.key)).model_dump(mode="json")
     assert registered.call("POST", protocol.REPORTS, body).status_code == 200
@@ -435,6 +435,28 @@ def test_registry_accepts_reports_from_unregistered_keys_within_a_shared_limit(
     clock.advance(24 * 60 * 60 + 1)
     body = protocol.SubmitReport(signed=signed_bug(strangers[3].key)).model_dump(mode="json")
     assert strangers[3].call("POST", protocol.REPORTS, body).status_code == 200
+    # Shared memory still needs an active node.
+    memory = protocol.MemoryShare(
+        since="2026-01-01T00:00:00Z", stats={}, failures=None, plan_fallbacks=None
+    )
+    signed = protocol.SignedReport(
+        report=memory,
+        signer=strangers[0].key.fingerprint,
+        signature=base64.b64encode(strangers[0].key.sign(protocol.report_content(memory))).decode(),
+    )
+    reply = strangers[0].call(
+        "POST", protocol.REPORTS, protocol.SubmitReport(signed=signed).model_dump(mode="json")
+    )
+    assert reply.status_code == 403 and reply.json()["error"] == "not_registered"
+    # A node that leaves later keeps its earlier reports out of the shared pool.
+    assert registered.call("POST", protocol.LEAVE).status_code == 200
+    conn = registry_store.open_registry(registry_store.default_dir() / "registry.db")
+    try:
+        rows = {tuple(row) for row in conn.execute("SELECT node, registered FROM reports")}
+    finally:
+        conn.close()
+    assert (registered.key.fingerprint, 1) in rows
+    assert (strangers[0].key.fingerprint, 0) in rows
 
 
 def test_failure_secret_is_refused_by_cli_without_output(
@@ -811,7 +833,8 @@ def test_diagnostic_migration_preserves_existing_reports() -> None:
     try:
         db.migrate(conn, registry_store.MIGRATIONS[:-1])
         conn.execute(
-            "INSERT INTO reports VALUES (?, ?, 'bug', ?, ?)",
+            "INSERT INTO reports (id, node, kind, report_json, created_at) "
+            "VALUES (?, ?, 'bug', ?, ?)",
             ("existing-id", old_key.fingerprint, existing.model_dump_json(), "2026-01-01"),
         )
         assert db.migrate(conn, registry_store.MIGRATIONS) == 1
@@ -1011,7 +1034,7 @@ def test_registry_show_preserves_legacy_stored_json(
     raw = {"report": {"kind": kind}, "signer": key.fingerprint, "signature": "stored"}
     with registry_store.connection(registry.path) as opened:
         opened.execute(
-            "INSERT INTO reports VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO reports (id, node, kind, report_json, created_at) VALUES (?, ?, ?, ?, ?)",
             ("legacy", key.fingerprint, kind, json.dumps(raw), db.to_iso(clock())),
         )
     shown = CliRunner().invoke(registry_cli, ["report", "show", "legacy", "--json"])

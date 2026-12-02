@@ -149,3 +149,11 @@ what leaves and confirms); Claude signs the registry release tag and updates the
   `MAX_UNREGISTERED_REPORTS_PER_DAY` (200) reports a rolling day, besides each key's 5 a day
   per kind; `report_received` in the registry journal says `registered` true or false. The node
   still sends only while desman-global is on, after the person's confirmation.
+  Only `bug` and `diagnostic` are taken from such keys (shared memory still needs an active
+  node, `not_registered`); a full pool answers `report_pool_full`. Each stored report records
+  whether its sender was an active node then (`reports.registered`, migration), so a node that
+  leaves later does not eat the pool. Accepted residual: keys are free, so someone who knows
+  the registry's address can fill the pool (the day's unregistered reports are then refused)
+  or add up to about 50 MB a day to the append-only table; the address is not published yet
+  (`DEFAULT_REGISTRY` is None). Before it is, a per-source limit or a retention rule for
+  unregistered reports should follow.
