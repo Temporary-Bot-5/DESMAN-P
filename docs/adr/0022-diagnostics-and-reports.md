@@ -63,15 +63,17 @@ what leaves and confirms); Claude signs the registry release tag and updates the
 
 ### 2. Full reports: `desman report chat|task`
 
-- `desman report chat [--session ID] [TEXT]` (the latest session when none is given),
-  `desman report task ID [TEXT]`; `--confirm SHA256` sends exactly the previewed payload, as
-  `global report`; `--json`. The CLI accepts only non-temporary chat sessions. In the chat,
-  `/report [TEXT]` and `/report chat [TEXT]` report the current chat,
-  `/report chat --session ID [TEXT]` lets the person explicitly select a kept session, and
-  `/report task ID [TEXT]` reports a task. A model's catalog turn can report only the current
-  chat when it originates in a chat. The chat's offer to report a malfunction (T.6zc) offers a
-  report of the current chat. In the catalog as one entry with `scope` = chat | task (a
-  `change` class: a window built by code).
+- `desman report chat [--session ID] [TEXT]` defaults to the kept chat with the most recent
+  message, regardless of pins. `desman report task ID [TEXT]` selects a task. With either
+  command, `--confirm SHA256` sends exactly the previewed payload, as with `global report`,
+  and `--json` returns JSON. In the chat, `/report [TEXT]` and `/report chat [TEXT]` select
+  the current chat, `/report chat --session ID [TEXT]` lets the person explicitly select
+  a kept session, and `/report task ID [TEXT]` selects a task. A model's catalog turn can
+  select the current chat or one of its tasks. Network jobs are excluded from reports.
+  A temporary chat can be reported only from inside that chat, with its tasks included in
+  the chat report. The chat's offer to report a malfunction (T.6zc) selects the current
+  chat. The catalog has one `change` entry with `scope` = chat | task and a confirmation
+  window built by code.
 - Needs desman-global on and a registry address, like `global report`: otherwise the same error
   and nothing is built.
 - **Contents** (`protocol.DiagnosticContent`, built by code from the database and the journal
@@ -93,11 +95,11 @@ what leaves and confirms); Claude signs the registry release tag and updates the
     sizes (no contents), `model_suggested`/`tool_refused` notes are in the audit already.
   - `operator_log` and `network_log` entries in the window.
   - `journal`: diagnostic lines in the window [start of the session or creation of the task
-    − 10 minutes, now] that carry a wanted session or task ID. ID-less startup, config-change,
-    journal-cap and top-level CLI/page exceptions are included as process-level events.
-    Other ID-less events, such as a planner's provider error before task creation, are
-    included when the same PID logged a wanted ID in that window. The journal is omitted
-    when diagnostics are off.
+    − 10 minutes, now] that carry a wanted session or task ID. If the same PID logged a
+    wanted ID in that window, ID-less lines may include provider errors, startup, config
+    changes, journal-cap markers and type-only CLI/page usage errors. Warnings, displayed
+    errors and exceptions with messages or tracebacks require a wanted ID. The journal
+    is omitted when diagnostics are off.
 - **Redaction and refusal.** Every string through `providers.redact_keys`; home → `~`. Then
   `_refuse_secrets` as today: if a configured key is still found, nothing is sent.
 - **Size.** The content is canonical JSON compressed with zlib (level 9) and base64 in

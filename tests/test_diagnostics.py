@@ -53,6 +53,10 @@ def test_context_redaction_and_filter(monkeypatch: pytest.MonkeyPatch) -> None:
     diag.event("config_changed")
     diag.exception("cli", ValueError("cli"))
     diag.exception("page_request", ValueError("page"))
+    diag.event("exception", where="cli", type="UsageError", command="cli")
+    diag.event("exception", where="page_request", type="UsageError")
+    diag.event("warning_shown", message="other chat")
+    diag.event("error_shown", message="other chat")
     diag.event("cap_reached")
     path = next((folder / "logs").glob("*.jsonl"))
     text = path.read_text(encoding="utf-8")
@@ -65,12 +69,10 @@ def test_context_redaction_and_filter(monkeypatch: pytest.MonkeyPatch) -> None:
         file.write("malformed\n")
     found = diag.read(now, {"s"}, {"t"})
     process_events = ["start", "config_changed", "exception", "exception", "cap_reached"]
-    unscoped_events = ["unscoped_chat", "exception"]
     assert [row["event"] for row in found] == [
         "test",
         "exception",
         "session",
-        *unscoped_events,
         *process_events,
     ]
     assert [row["where"] for row in found[-3:-1]] == ["cli", "page_request"]
@@ -79,10 +81,9 @@ def test_context_redaction_and_filter(monkeypatch: pytest.MonkeyPatch) -> None:
     assert [row["event"] for row in diag.read(now, set(), {"t"})] == [
         "test",
         "exception",
-        *unscoped_events,
         *process_events,
     ]
-    assert [row["event"] for row in diag.read(now, set(), set())] == process_events
+    assert diag.read(now, set(), set()) == []
     assert not diag.read(now + timedelta(seconds=1), {"s"}, {"t"})
     diag.configure(False, config)
     diag.event("disabled")
@@ -194,8 +195,9 @@ def test_cli_start_avoids_subprocesses_and_skips_disabled_work(
     assert result.exit_code == 0, result.output
     [start] = [
         row
-        for row in diag.read(datetime.now(UTC) - timedelta(minutes=1), set(), set())
-        if row["event"] == "start"
+        for path in (db.data_dir() / "logs").glob("*.jsonl")
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if (row := json.loads(line))["event"] == "start"
     ]
     assert "commit" not in start
     spawn.assert_not_called()
@@ -250,6 +252,9 @@ def test_chat_command_and_page_actions_keep_session_context(
             monkeypatch.setattr(
                 chat, "_apply_settings_action", lambda *_: diag.event("config_changed")
             )
+            monkeypatch.setattr(chat, "_tell_waiting", lambda: diag.event("notice"))
+            monkeypatch.setattr(chat, "_tell_blocked", lambda: None)
+            chat._notices()
             chat._slash("/clear")
             chat._action(ui.SessionAction(type="pin", id=session))
             chat._settings_action(
@@ -258,6 +263,7 @@ def test_chat_command_and_page_actions_keep_session_context(
                 )
             )
         assert [(row["event"], row["session"]) for row in diag.read(now, {own}, set())] == [
+            ("notice", own),
             ("slash", own),
             ("page", own),
             ("config_changed", own),
@@ -372,7 +378,11 @@ def test_http_server_journals_only_unexpected_errors(error: type[Exception]) -> 
         raise error("handler failure")
     except Exception:
         server.handle_error(Mock(spec=socket), None)
-    records = diag.read(datetime.now(UTC) - timedelta(minutes=1), set(), set())
+    records = [
+        json.loads(line)
+        for path in (db.data_dir() / "logs").glob("*.jsonl")
+        for line in path.read_text(encoding="utf-8").splitlines()
+    ]
     assert [row["type"] for row in records] == (["ValueError"] if error is ValueError else [])
 
 
@@ -396,3 +406,21 @@ def test_cli_usage_error_omits_arguments_and_traceback(command: str) -> None:
     assert error["type"] == ("UsageError" if command else "NoSuchOption")
     assert error["command"] == ("cli " + command if command else "cli")
     assert "message" not in error and "traceback" not in error
+
+
+def test_long_unicode_exception_is_kept_with_traceback_end(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(diag, "MAX_LINE", 800)
+    diag.configure(True, None)
+    since = datetime.now(UTC)
+    with diag.context(session="session"):
+        diag.event(
+            "exception",
+            message="Ошибка " * 4000,
+            traceback="Строка " * 4000 + "Последняя строка",
+        )
+    [row] = diag.read(since, {"session"}, set())
+    assert row["message"].startswith("Ошибка")
+    assert row["traceback"].endswith("Последняя строка")
+    [path] = (db.data_dir() / "logs").glob("*.jsonl")
+    assert "Ошибка".encode() in path.read_bytes()
+    assert len(path.read_bytes()) <= diag.MAX_LINE

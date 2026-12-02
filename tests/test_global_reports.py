@@ -948,7 +948,10 @@ def test_slash_report_shows_task_lookup_errors(
         assert chat._slash("/report task ffff stuck")
     finally:
         i18n.set_language(previous)
-    assert errors == ["Задача abcd не найдена.", "Задача ffff не найдена."]
+    assert errors == [
+        "Найдено несколько совпадений. Укажите более длинную часть ID.",
+        "Задача ffff не найдена.",
+    ]
 
 
 def test_empty_chat_report_message_from_terminal_and_page(
@@ -1162,4 +1165,107 @@ def test_task_report_includes_unscoped_diagnostics_from_matching_pid(
     assert diag_report.preview(signed.report)[0] == f"Task {task[:8]}: run" + "x" * 57
     journal = protocol.unpack(signed.report).journal
     assert [row["http_status"] for row in journal if row["event"] == "provider_error"] == [429]
-    assert any(row["event"] == "warning_shown" for row in journal)
+    assert all(row["event"] != "warning_shown" for row in journal)
+
+
+def test_report_chat_cli_uses_latest_kept_message_and_strips_ref(joined: Config) -> None:
+    with db.open_db() as opened:
+        history = sessions.Sessions(opened)
+        pinned = history.add(None, sessions.Role.USER, "pinned").session_id
+        history.pin(pinned, True)
+        latest = history.add(None, sessions.Role.USER, "latest kept").session_id
+        deleted = history.add(None, sessions.Role.USER, "deleted").session_id
+        history.delete(deleted)
+        history.add(None, sessions.Role.USER, "temporary", temporary=True)
+    runner = CliRunner()
+
+    def selected(*args: str) -> str:
+        result = runner.invoke(cli, ["report", "chat", "--json", *args])
+        assert result.exit_code == 0, result.output
+        signed = protocol.SubmitReport.model_validate(
+            json.loads(result.output)["submission"]
+        ).signed
+        assert isinstance(signed.report, protocol.DiagnosticReport)
+        session = protocol.unpack(signed.report).session
+        assert session is not None
+        return session.id
+
+    assert selected() == latest
+    assert selected("--session", f"  {pinned}  ") == pinned
+    short = runner.invoke(cli, ["report", "chat", "--session", f"  {latest[:3]}  "])
+    assert short.exit_code == 1 and f"No session matches {latest[:3]}." in short.output
+
+
+def test_task_report_scope_is_enforced(
+    conn: sqlite3.Connection, joined: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from desman import diag_report, ui
+    from desman.chat import Chat
+    from desman.core.models import Origin
+    from desman.interlocutor import Command
+
+    history = sessions.Sessions(conn)
+    current = history.add(None, sessions.Role.USER, "current").session_id
+    other = history.add(None, sessions.Role.USER, "other").session_id
+    temporary = history.add(None, sessions.Role.USER, "temporary", temporary=True).session_id
+    chat = Chat(history, session_id=current)
+    spec = TaskSpec(
+        goal="Example", subtasks=[SubtaskSpec(description="Work", acceptance_criteria="Done")]
+    )
+    own = chat.store.create_task(spec, session_id=current)
+    foreign = chat.store.create_task(spec, session_id=other)
+    private = chat.store.create_task(spec, session_id=temporary)
+    network = chat.store.create_task(spec, session_id=current, origin=Origin.NETWORK)
+    for task in (private, network):
+        with pytest.raises(ClickException, match="No task matches"):
+            diag_report.build(conn, joined, "task", task)
+    with pytest.raises(ClickException, match="No task matches"):
+        diag_report.build(conn, joined, "task", private, temporary_session=temporary)
+    signed, _ = diag_report.build(conn, joined, "chat", current)
+    assert isinstance(signed.report, protocol.DiagnosticReport)
+    assert [task.id for task in protocol.unpack(signed.report).tasks] == [own]
+    errors: list[str] = []
+    previews: list[str] = []
+    monkeypatch.setattr(ui, "error", errors.append)
+    monkeypatch.setattr(
+        chat, "_confirmed", lambda proposal, **_: previews.append(proposal.lines[0])
+    )
+
+    for task in (foreign, private, network, own):
+        chat._command(
+            Command(type="command", name="report", args={"scope": "task", "ref": task}),
+            joined,
+            None,
+            None,
+        )
+    assert len(previews) == 1
+    assert len(errors) == 3 and all("No task matches" in error for error in errors)
+
+
+@pytest.mark.parametrize("typed", [True, False])
+def test_confirmed_report_send_failure_is_journaled(
+    conn: sqlite3.Connection, joined: Config, monkeypatch: pytest.MonkeyPatch, typed: bool
+) -> None:
+    from desman.chat import Chat
+    from desman.interlocutor import Command
+
+    history = sessions.Sessions(conn)
+    session_id = history.add(None, sessions.Role.USER, "problem").session_id
+    chat = Chat(history, session_id=session_id)
+    monkeypatch.setattr(chat, "_confirmed", lambda *args, **kwargs: True)
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise ClickException("Registry unavailable")
+
+    monkeypatch.setattr(global_cli, "send_report", fail)
+    if typed:
+        assert chat._slash("/report chat problem")
+    else:
+        chat._command(
+            Command(type="command", name="report", args={"scope": "chat"}), joined, None, None
+        )
+    [row] = conn.execute("SELECT action, details_json FROM operator_log").fetchall()
+    assert row["action"] == "operator_command"
+    details = json.loads(row["details_json"])
+    assert details["started"] is False
+    assert details["reason"] == "ClickException"

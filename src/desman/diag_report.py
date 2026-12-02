@@ -21,7 +21,7 @@ from desman.config import Config
 from desman.core import db, diag
 from desman.core.sandbox import find_docker, find_wsl
 from desman.core.sessions import Sessions
-from desman.core.store import AmbiguousIdError, NotFoundError, Store
+from desman.core.store import MIN_ID_PREFIX, AmbiguousIdError, NotFoundError, Store
 from desman.global_cli import _refuse_secrets, _report_ready, _sign_report, report_commit
 from desman.i18n import t
 from desman.net import protocol as p
@@ -153,10 +153,11 @@ def build(
         session = None
         if scope == "chat":
             if ref is None:
-                recent = Sessions(conn).recent(limit=1)
-                ref = recent[0].id if recent else None
-            if not ref or not ref.strip():
-                raise click.ClickException(t("No session matches {id}.", id=""))
+                latest = Sessions(conn).latest()
+                ref = latest.id if latest else None
+            ref = (ref or "").strip()
+            if len(ref) < MIN_ID_PREFIX:
+                raise click.ClickException(t("No session matches {id}.", id=ref))
             matches = _rows(
                 conn,
                 "SELECT id, created_at, title, temporary FROM sessions WHERE deleted_at IS NULL AND substr(id, 1, ?) = ?",
@@ -188,13 +189,25 @@ def build(
             )
             session["model_calls"] = _model_calls(conn, session_id, session=True)
             task_rows = conn.execute(
-                "SELECT * FROM tasks WHERE session_id = ? ORDER BY created_at, id", (session_id,)
+                "SELECT * FROM tasks WHERE session_id = ? AND origin != 'network' ORDER BY created_at, id",
+                (session_id,),
             ).fetchall()
         else:
             try:
                 row = Store(conn).find_task(ref or "")
-            except (NotFoundError, AmbiguousIdError) as exc:
+            except AmbiguousIdError as exc:
+                raise click.ClickException(
+                    t("More than one item matches. Give more of the ID.")
+                ) from exc
+            except NotFoundError as exc:
                 raise click.ClickException(t("No task matches {id}.", id=ref or "")) from exc
+            if (
+                row["origin"] == "network"
+                or conn.execute(
+                    "SELECT 1 FROM sessions WHERE id = ? AND temporary = 1", (row["session_id"],)
+                ).fetchone()
+            ):
+                raise click.ClickException(t("No task matches {id}.", id=ref or ""))
             task_id, start = row["id"], row["created_at"]
             task_rows = [row]
         since = db.parse_iso(start) - timedelta(minutes=10)

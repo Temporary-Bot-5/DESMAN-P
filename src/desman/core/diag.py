@@ -140,10 +140,20 @@ def event(name: str, /, **fields: Any) -> None:
         record = {"at": now.isoformat(), "pid": os.getpid(), "event": name}
         clean = redact({**fields, **(_ids.get() or {})}, config, extra, 4000)
         if name == "exception" and isinstance(fields.get("traceback"), str):
-            clean["traceback"] = redact(fields["traceback"], config, extra, 20_000)
+            clean["traceback"] = redact(fields["traceback"], config, extra)[-20_000:]
         clean.update(record)
         clean["event"] = redact(name, config, extra, 4000)
         line = _line(clean)
+        while len(line) > MAX_LINE:
+            stack, message = clean.get("traceback"), clean.get("message")
+            if stack and isinstance(stack, str):
+                clean["traceback"] = stack[len(stack) - len(stack) // 2 :]
+            if message and isinstance(message, str):
+                clean["message"] = message[: len(message) // 2]
+            shortened = _line(clean)
+            if len(shortened) == len(line):
+                break
+            line = shortened
         if len(line) > MAX_LINE:
             return
         directory = _directory()
@@ -209,7 +219,9 @@ def _append_lock(path: Path, flags: int) -> Iterator[None]:
 
 
 def _line(value: dict[str, Any]) -> bytes:
-    return (json.dumps(value, separators=(",", ":"), allow_nan=False) + "\n").encode()
+    return (
+        json.dumps(value, separators=(",", ":"), allow_nan=False, ensure_ascii=False) + "\n"
+    ).encode("utf-8", errors="backslashreplace")
 
 
 def exception(where: str, exc: BaseException) -> None:
@@ -268,13 +280,14 @@ def read(since: datetime, sessions: set[str], tasks: set[str]) -> list[dict[str,
                 found.append(row)
             elif row.get("session") is None and row.get("task") is None:
                 name, pid = row.get("event"), row.get("pid")
-                process_event = name in ("start", "config_changed", "cap_reached")
-                process_exception = name == "exception" and row.get("where") in (
-                    "cli",
-                    "page_request",
+                process_event = name in ("provider_error", "start", "config_changed", "cap_reached")
+                process_exception = (
+                    name == "exception"
+                    and row.get("where") in ("cli", "page_request")
+                    and isinstance(row.get("type"), str)
+                    and row.keys() <= {"at", "pid", "event", "where", "type", "command"}
                 )
-                related = type(pid) is int and pid in pids
-                if process_event or process_exception or related:
+                if type(pid) is int and pid in pids and (process_event or process_exception):
                     found.append(row)
     return sorted(found, key=lambda row: db.parse_iso(row["at"]))
 

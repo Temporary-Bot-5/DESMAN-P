@@ -490,10 +490,13 @@ class Chat:
     def _notices(self) -> None:
         if self.background_tasks:
             self.background_outcomes()
-        with ui.recording(
-            show=self.in_terminal,
-            redact=lambda text: providers.redact_keys(text, self._saved_config())[0],
-        ) as rec:
+        with (
+            ui.recording(
+                show=self.in_terminal,
+                redact=lambda text: providers.redact_keys(text, self._saved_config())[0],
+            ) as rec,
+            diag.context(session=self.session_id),
+        ):
             self._tell_waiting()
             self._tell_blocked()
         if rec.text.strip():
@@ -1027,6 +1030,15 @@ class Chat:
             if task is None or self.session_id is None or task["session_id"] != self.session_id:
                 # A model may attach only a task belonging to this conversation.
                 args = args.model_copy(update={"task": None})
+        if not typed and isinstance(args, commands.FullReportArgs) and args.scope == "task":
+            try:
+                task = self.store.find_task(args.ref or "")
+            except (NotFoundError, AmbiguousIdError):
+                task = None
+            if task is None or self.session_id is None or task["session_id"] != self.session_id:
+                ui.error(t("No task matches {id}.", id=args.ref or ""))
+                return False
+            args = args.model_copy(update={"ref": task["id"]})
         command = commands.shown(entry, args)
         attached: list[task_files.Given] = []
         if isinstance(args, commands.RunArgs) and args.file:
@@ -1185,6 +1197,8 @@ class Chat:
                         )
                         if not task_started:
                             return False
+                    elif isinstance(args, commands.FullReportArgs):
+                        made = self._send_diagnostic_report(made, entry, args, before, typed=typed)
                     else:
                         made = made.apply()
         except click.ClickException as e:
@@ -1884,7 +1898,8 @@ class Chat:
             self._told_blocked = None
         if text == self._told_blocked:
             return
-        self._terminal_output(lambda: ui.warn(text))
+        with diag.context(session=self._terminal_id):
+            self._terminal_output(lambda: ui.warn(text))
         if blocked:
             self._told_blocked = text
 
@@ -1905,7 +1920,7 @@ class Chat:
                     enqueue(row["id"], bool(row["temporary"]))
                     continue
                 self.session_id, self.temporary = row["id"], bool(row["temporary"])
-                with ui.recording(show=row["id"] == current):
+                with diag.context(session=row["id"]), ui.recording(show=row["id"] == current):
                     config = self._config()
                     if config is None:
                         continue
@@ -2319,7 +2334,10 @@ class Chat:
             if len(words) >= 2 and words[0] == "task":
                 try:
                     task = self.store.find_task(words[1])
-                except (NotFoundError, AmbiguousIdError):
+                except AmbiguousIdError:
+                    ui.error(t("More than one item matches. Give more of the ID."))
+                    return True
+                except NotFoundError:
                     if len(words[1]) >= MIN_ID_PREFIX and re.fullmatch(r"[0-9a-fA-F]+", words[1]):
                         ui.error(t("No task matches {id}.", id=words[1]))
                         return True
@@ -2525,6 +2543,24 @@ class Chat:
         if description:
             self._diagnostic_report("chat", None, description)
 
+    def _send_diagnostic_report(
+        self,
+        proposal: commands.Proposal,
+        entry: commands.Entry,
+        args: commands.FullReportArgs,
+        before: Config | None,
+        *,
+        typed: bool,
+    ) -> commands.Outcome:
+        try:
+            return proposal.apply()
+        except click.ClickException as exc:
+            with suppress(Exception):
+                self._journal(
+                    entry, args, False, before, typed=typed, start_failure=type(exc).__name__
+                )
+            raise
+
     def _diagnostic_report(
         self, scope: Literal["chat", "task"], ref: str | None, description: str
     ) -> None:
@@ -2547,7 +2583,7 @@ class Chat:
                 context, args, selected_by_person=scope == "chat" and ref is not None
             )
             if self._confirmed(proposal, in_prompt=True):
-                made = proposal.apply()
+                made = self._send_diagnostic_report(proposal, entry, args, before, typed=True)
             else:
                 made = commands.Outcome(None, done=False)
                 ui.note(t("Nothing changed."))

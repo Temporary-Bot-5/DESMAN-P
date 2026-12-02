@@ -547,6 +547,33 @@ def test_runner_reports_newer_database_before_opening_session_output(page: Harne
     )
 
 
+def test_runner_initialization_has_session_diagnostic_context(
+    page: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    from desman.actions import open_user_db
+    from desman.core import diag
+    from desman.gui import runners
+
+    def open_with_notice(db_path: Path | None = None) -> sqlite3.Connection:
+        diag.event("warning_shown", message="runner initialization")
+        return open_user_db(db_path)
+
+    monkeypatch.setattr(runners, "open_user_db", open_with_notice)
+    since = datetime.now(UTC)
+    diag.configure(True, None)
+    try:
+        session_id = page.send("A")
+        page.done(session_id)
+        assert any(
+            row.get("session") == session_id and row.get("message") == "runner initialization"
+            for row in diag.read(since, {session_id}, set())
+        )
+    finally:
+        diag.configure(False, None)
+
+
 def test_stop_reports_newer_database_on_the_page(page: Harness) -> None:
     gate = page.gate("A")
     session = page.send("A")

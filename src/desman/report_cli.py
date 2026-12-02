@@ -39,7 +39,7 @@ def _options(command: Any) -> Any:
 @_options
 def report_chat(ref: str | None, text: str | None, confirm: str | None, as_json: bool) -> None:
     """Report a chat session."""
-    _run("chat", ref, text or "", confirm, as_json)
+    _run("chat", ref.strip() if ref is not None else None, text or "", confirm, as_json)
 
 
 @report_group.command("task")
