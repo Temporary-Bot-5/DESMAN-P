@@ -1,5 +1,7 @@
 """Quote extraction and matching for document review."""
 
+from time import perf_counter
+
 import pytest
 
 from desman.quotes import missing, nearest, normalize, quotes
@@ -168,3 +170,27 @@ def test_single_quote_context_and_line_boundaries(text: str, expected: str) -> N
 @pytest.mark.parametrize(("left", "right"), [("‘", "’"), ("‚", "‘"), ("'", "'")])
 def test_single_quote_span_is_bounded(left: str, right: str) -> None:
     assert quotes(left + "x" * 10_000 + right) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "He wrote 'Round numbers are easier to remember, he said' here",
+            "Round numbers are easier to remember, he said",
+        ),
+        (
+            "He wrote '20 years ago the city was founded here' x",
+            "20 years ago the city was founded here",
+        ),
+        ("the '90s and the band's 'greatest hits album' sold", "greatest hits album"),
+    ],
+)
+def test_apostrophe_elisions_do_not_hide_quotes(text: str, expected: str) -> None:
+    assert quotes(text) == [expected]
+
+
+def test_unclosed_bracket_quotes_scan_quickly() -> None:
+    start = perf_counter()
+    assert quotes("«" * 200_000) == []
+    assert perf_counter() - start < 2

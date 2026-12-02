@@ -381,7 +381,7 @@ def _workspace_outputs(
         if python_only and Path(path).suffix.lower() != ".py":
             continue
         folder, slash, _ = path.partition("/")
-        if slash and folder.startswith("from-"):
+        if slash and folder.casefold().startswith("from-"):
             continue
         if not is_work_file(path) or untrusted_file(path) or path.lower().startswith("input/"):
             continue
@@ -469,44 +469,61 @@ _REVIEW_MODULE_BYTES: Final = 200_000
 """Maximum total source bytes copied into generated review modules."""
 
 
+@dataclass(frozen=True)
+class SkippedReviewModule:
+    origin: str
+    reason: str
+
+
+_REVIEW_HEAD_BYTES: Final = 8192
+# Oversized non-.py files are identified by common Python statements at the start
+# of a line in the first 8 KiB. False positives still require review tests.
+_PYTHON_LINE = re.compile(rb"^[ \t]*(?:(?:async )?def |class |import |from [^\r\n]+ import )", re.M)
+
+
 def _review_sources(
-    workspace: Workspace, paths: set[str], artifact: object
-) -> Iterator[tuple[str, str, str]]:
+    workspace: Workspace, paths: set[str], artifact: object, skipped: list[SkippedReviewModule]
+) -> Iterator[tuple[str, bytes, str, bool]]:
+    fences = (match for value in string_values(artifact) for match in _CODE_FENCE.finditer(value))
+    for index, match in enumerate(fences, 1):
+        language = match[1].strip().lower()
+        if language in {"", "py", "python"}:
+            yield (
+                f"review_fence_{index}",
+                textwrap.dedent(match[2]).encode("utf-8"),
+                f"result fence {index}",
+                bool(language),
+            )
+
     for path in sorted(paths):
         if Path(path).suffix.lower() == ".py" or not is_work_file(path):
             continue
         try:
             if workspace.size(path) > _REVIEW_MODULE_BYTES:
+                head = workspace.read(path, limit=_REVIEW_HEAD_BYTES)
+                if _PYTHON_LINE.search(head):
+                    skipped.append(SkippedReviewModule(path, "too large"))
                 continue
             data = workspace.read(path, limit=_REVIEW_MODULE_BYTES + 1)
-            if len(data) > _REVIEW_MODULE_BYTES:
-                continue
-            source = data.decode("utf-8")
-        except (OSError, UnicodeError, PathEscapeError):
+        except (OSError, PathEscapeError):
             continue
         stem = re.sub(r"[^a-zA-Z0-9_]+", "_", path)[:100]
-        name = f"review_{stem}"
-        if (
-            len(path) > 100
-            or not re.fullmatch(r"[a-z0-9_]+\.[a-z0-9]+", path)
-            or name.startswith("review_fence_")
-        ):
-            name += "_" + hashlib.sha256(path.encode("utf-8")).hexdigest()[:12]
-        yield name, source, path
-
-    fences = (match for value in string_values(artifact) for match in _CODE_FENCE.finditer(value))
-    for index, match in enumerate(fences, 1):
-        if match[1].strip().lower() in {"", "py", "python"}:
-            yield f"review_fence_{index}", textwrap.dedent(match[2]), f"result fence {index}"
+        suffix = hashlib.sha256(path.encode("utf-8")).hexdigest()[:12]
+        yield f"review_{stem}_{suffix}", data, path, False
 
 
 def review_modules(
-    store: Store, subtask: Subtask, workspace: Workspace, artifact: object
+    store: Store,
+    subtask: Subtask,
+    workspace: Workspace,
+    artifact: object,
+    *,
+    skipped: list[SkippedReviewModule],
 ) -> tuple[ReviewModule, ...]:
-    """Copy bounded Python sources under names derived from file paths or fence positions.
+    """Collect bounded Python modules and report sources omitted by the byte limits.
 
-    Workspace name collisions can change an import name. Fence positions can refer to
-    different code in a later result. Use the current attempt's mapping when reviewing.
+    File names derive from paths. Fence positions can refer to different code in a later
+    result. Use the current attempt's mapping when reviewing.
     """
     paths = {
         path
@@ -515,15 +532,21 @@ def review_modules(
     }
     windows, _ = _command_windows(store, subtask)
     paths.update(path for path, _ in _workspace_outputs(workspace, windows))
-    sources = _review_sources(workspace, paths, artifact)
+    sources = _review_sources(workspace, paths, artifact, skipped)
     modules: list[ReviewModule] = []
     used_names: set[str] = set()
     remaining = _REVIEW_MODULE_BYTES
-    for base, source, origin in sources:
-        size = len(source.encode("utf-8"))
-        if size > remaining:
+    for base, data, origin, python_fence in sources:
+        size = len(data)
+        if size > _REVIEW_MODULE_BYTES:
+            if python_fence or _PYTHON_LINE.search(data[:_REVIEW_HEAD_BYTES]):
+                skipped.append(SkippedReviewModule(origin, "too large"))
+            continue
+        if size > remaining and (python_fence or _PYTHON_LINE.search(data[:_REVIEW_HEAD_BYTES])):
+            skipped.append(SkippedReviewModule(origin, "total size limit"))
             continue
         try:
+            source = data.decode("utf-8")
             tree = ast.parse(source)
         except (SyntaxError, ValueError, RecursionError):
             continue
@@ -531,6 +554,9 @@ def review_modules(
             isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
             for node in tree.body
         ):
+            continue
+        if size > remaining:
+            skipped.append(SkippedReviewModule(origin, "total size limit"))
             continue
         if not modules:
             directories: list[str] = []
@@ -550,8 +576,6 @@ def review_modules(
         used_names.add(name.casefold())
         modules.append(ReviewModule(name, source, origin))
         remaining -= size
-        if not remaining:
-            break
     return tuple(modules)
 
 
@@ -779,7 +803,7 @@ def workspace_files(
     for path in workspace.files():
         if chars <= 0:
             break
-        if not is_work_file(path) or untrusted_file(path) or path.lower().startswith("input/"):
+        if not is_work_file(path) or path.casefold().startswith(TOOL_RESULTS_DIR):
             continue
         try:
             item: dict[str, Any] = {"path": path, "size": workspace.size(path)}

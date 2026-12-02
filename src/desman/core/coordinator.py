@@ -62,6 +62,7 @@ from desman.core.effects import (
     EffectRef,
     Effects,
     ReviewModule,
+    SkippedReviewModule,
     earlier_lookups,
     earlier_results,
     has_written_python_files,
@@ -281,6 +282,11 @@ review_tests_enabled: ContextVar[bool] = ContextVar("review_tests_enabled", defa
 
 review_test_modules: ContextVar[tuple[ReviewModule, ...]] = ContextVar(
     "review_test_modules", default=()
+)
+
+
+review_test_modules_skipped: ContextVar[tuple[SkippedReviewModule, ...]] = ContextVar(
+    "review_test_modules_skipped", default=()
 )
 
 
@@ -1296,6 +1302,7 @@ class Coordinator:
         review: Review | Failure
         needs_tests = False
         modules: tuple[ReviewModule, ...] = ()
+        modules_skipped: list[SkippedReviewModule] = []
         skipped = None
         artifact = self.store.latest_artifact(subtask.id)
 
@@ -1310,10 +1317,12 @@ class Coordinator:
             ):
                 if subtask.kind is Kind.CODE and not subtask.runs_code:
                     workspace = Workspace(self.workspaces, subtask.task_id)
-                    modules = review_modules(self.store, subtask, workspace, artifact)
+                    modules = review_modules(
+                        self.store, subtask, workspace, artifact, skipped=modules_skipped
+                    )
                 needs_tests = needs_review_tests(
                     subtask,
-                    written_python_files=bool(modules)
+                    written_python_files=bool(modules or modules_skipped)
                     or (
                         subtask.kind is Kind.CODE
                         and not subtask.runs_code
@@ -1330,6 +1339,7 @@ class Coordinator:
                 reviewer = self._crew(subtask).reviewer
                 setting = review_tests_enabled.set(needs_tests and skipped is None)
                 module_setting = review_test_modules.set(modules)
+                skipped_setting = review_test_modules_skipped.set(tuple(modules_skipped))
                 try:
                     with (
                         calls.for_(self._for(calls.Role.REVIEWER, subtask)),
@@ -1338,6 +1348,7 @@ class Coordinator:
                         returned = reviewer(subtask, artifact)
                 finally:
                     review_test_modules.reset(module_setting)
+                    review_test_modules_skipped.reset(skipped_setting)
                     review_tests_enabled.reset(setting)
                 # Validate at the boundary: e.g. a verdict parsed from an LLM arrives as a string.
                 review = (

@@ -40,6 +40,7 @@ from desman.core.coordinator import (
     review_tests_enabled,
 )
 from desman.core.effects import (
+    SkippedReviewModule,
     evidence,
     has_written_python_files,
     last_review_tests,
@@ -970,6 +971,7 @@ def test_code_with_command_outputs_is_reviewed(
         for name, content in {
             "script.py": "answer = 4",
             "helper.sh": "echo 4",
+            "FROM-copied/input.py": "copied = True",
             "older.md": "# Notes",
             **{f"a{index}.csv": "1,2" for index in range(12)},
         }.items():
@@ -1022,6 +1024,7 @@ def test_code_with_command_outputs_is_reviewed(
     [request] = llm.calls
     assert "answer = 4" in request.prompt
     assert "late.py" not in request.prompt
+    assert "FROM-copied/input.py" not in request.prompt
     shown = json.loads(request.prompt.partition("\n")[2])["evidence"]["written_files"]
     assert [file["path"] for file in shown[:3]] == ["script.py", "helper.sh", "older.md"]
     assert len(shown) == 12
@@ -3229,8 +3232,10 @@ def test_python_outputs_get_named_modules_for_review(
     square = "def square(n):\n    return n * n\n"
     double = "def double(n):\n    return n * 2\n"
     workspace.write("square.txt", square)
-    workspace.write("review_square_txt.py", "# An existing file must not be overwritten")
-    square_name = "review_square_txt_" + hashlib.sha256(b"square.txt").hexdigest()[:12]
+    suffix = hashlib.sha256(b"square.txt").hexdigest()[:12]
+    existing_name = f"review_square_txt_{suffix}.py"
+    workspace.write(existing_name, "# An existing file must not be overwritten")
+    square_name = f"review_square_txt_{suffix}_{suffix}"
     store.start_effect(sub.id, sub.lease_token, 0, 0, "write_file", "key")
     store.finish_effect(
         sub.id, sub.lease_token, 0, 0, {"ok": True, "output": {"path": "square.txt"}}
@@ -3239,9 +3244,9 @@ def test_python_outputs_get_named_modules_for_review(
     indented = "".join(f"    {line}" for line in double.splitlines(keepends=True))
     artifact = {"summary": f"- Example:\n    {fence}py\n{indented}    {fence}"}
     store.submit(sub.id, sub.lease_token, artifact)
-    assert [item.name for item in review_modules(store, sub, workspace, artifact)] == [
-        square_name,
+    assert [item.name for item in review_modules(store, sub, workspace, artifact, skipped=[])] == [
         "review_fence_1",
+        square_name,
     ]
     sandbox = Sandbox()
 
@@ -3274,11 +3279,11 @@ def test_python_outputs_get_named_modules_for_review(
     assert coord.run(task_id).status is TaskStatus.DONE
     [call] = llm.calls
     assert json.loads(call.prompt.split("\n", 1)[1])["review_modules"] == [
-        {"module": square_name, "origin": "square.txt"},
         {"module": "review_fence_1", "origin": "result fence 1"},
+        {"module": square_name, "origin": "square.txt"},
     ]
     assert "in previous_review_tests against the current review_modules" in call.messages[0].content
-    assert workspace.files() == ["review_square_txt.py", "square.txt"]
+    assert workspace.files() == [existing_name, "square.txt"]
 
 
 @pytest.mark.parametrize(
@@ -3475,9 +3480,7 @@ def test_written_files_remain_tainted_across_executions(store: Store, tmp_path: 
     assert file["path"] == path and file["untrusted"] is True
 
 
-def test_review_module_sizes_are_bounded(
-    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_review_module_sizes_are_bounded(store: Store, tmp_path: Path) -> None:
     task_id = store.create_task(
         TaskSpec(
             goal="Write code",
@@ -3487,25 +3490,72 @@ def test_review_module_sizes_are_bounded(
     sub = store.claim("executor", task_id=task_id)
     assert sub is not None and sub.lease_token is not None
     workspace = Workspace(tmp_path, task_id)
-    small = "def answer():\n    return 4\n# " + "x" * 110_000
-    for ordinal, (path, code) in enumerate(
-        [("a_oversized.txt", small * 2), ("b_notes.txt", small), ("c_notes.txt", small)]
-    ):
-        workspace.write(path, code)
-        store.start_effect(sub.id, sub.lease_token, 0, ordinal, "write_file", path)
-        store.finish_effect(
-            sub.id, sub.lease_token, 0, ordinal, {"ok": True, "output": {"path": path}}
+    fence = "def answer():\n    return 4\n"
+    file = fence + "#" + "x" * (200_000 - len(fence) - 1)
+    workspace.write("exact_limit.txt", file)
+    store.start_effect(sub.id, sub.lease_token, 0, 0, "write_file", "exact_limit.txt")
+    store.finish_effect(
+        sub.id, sub.lease_token, 0, 0, {"ok": True, "output": {"path": "exact_limit.txt"}}
+    )
+    artifact = {"summary": f"```python\n{fence}```"}
+    store.submit(sub.id, sub.lease_token, artifact)
+    skipped: list[SkippedReviewModule] = []
+    [item] = review_modules(store, sub, workspace, artifact, skipped=skipped)
+    assert item.origin == "result fence 1" and item.source == fence
+    assert skipped == [SkippedReviewModule("exact_limit.txt", "total size limit")]
+
+
+def test_oversized_python_output_alone_requires_review_tests(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task_id = store.create_task(
+        TaskSpec(
+            goal="Write code",
+            subtasks=[
+                SubtaskSpec(description="Write", acceptance_criteria="Works", kind=Kind.CODE)
+            ],
         )
+    )
+    sub = store.claim("executor", task_id=task_id)
+    assert sub is not None and sub.lease_token is not None
+    workspace = Workspace(tmp_path, task_id)
+    path = workspace.write("large.txt", "def answer():\n    return 4\n#" + "x" * 200_000)
+    store.start_effect(sub.id, sub.lease_token, 0, 0, "write_file", path)
+    store.finish_effect(sub.id, sub.lease_token, 0, 0, {"ok": True, "output": {"path": path}})
     store.submit(sub.id, sub.lease_token, {"summary": "Ready"})
-    read_file = workspace.read
 
-    def read(path: str, *, limit: int = -1) -> bytes:
-        assert path != "a_oversized.txt"
-        return read_file(path, limit=limit)
+    read = Workspace.read
 
-    monkeypatch.setattr(workspace, "read", read)
-    [item] = review_modules(store, sub, workspace, {})
-    assert item.origin == "b_notes.txt" and item.name == "review_b_notes_txt"
+    def bounded_read(ws: Workspace, name: str, *, limit: int = -1) -> bytes:
+        if name == path:
+            assert 0 < limit <= 8192
+        return read(ws, name, limit=limit)
+
+    monkeypatch.setattr(Workspace, "read", bounded_read)
+    # The oversized file is the only Python source that can trigger the test contract.
+    llm = FakeLLM().on("Review", ACCEPT)
+
+    def runner(
+        sub: Subtask, ws: Workspace, module: str, attempt: int, cover: Callable[[float], None]
+    ) -> ReviewTestRun:
+        return ReviewTestRun(ran=True, exit_code=0, passed=1)
+
+    coord = Coordinator(
+        store,
+        unread,
+        llm_reviewer(llm),
+        workspaces=tmp_path,
+        access=executor_access([Permission.SHELL]),
+        tools=builtin_registry(),
+        review_tests=runner,
+    )
+    assert coord.run(task_id).status is TaskStatus.DONE
+    note = last_review_tests(store, sub.id)
+    assert note is not None and note["ran"]
+    [call] = llm.calls
+    prompt = json.loads(call.prompt.split("\n", 1)[1])
+    assert "review_modules" not in prompt
+    assert prompt["review_modules_skipped"] == [{"origin": path, "reason": "too large"}]
 
 
 def test_review_module_file_names_survive_another_execution(store: Store, tmp_path: Path) -> None:
@@ -3527,13 +3577,16 @@ def test_review_module_file_names_survive_another_execution(store: Store, tmp_pa
         )
         return store.submit(sub.id, sub.lease_token, {"summary": "Ready"})
 
-    first = write_and_submit(0, "notes.txt")
-    [original] = review_modules(store, first, workspace, {})
+    first = write_and_submit(0, "a_b.c")
+    [original] = review_modules(store, first, workspace, {}, skipped=[])
+    assert original.name == "review_a_b_c_" + hashlib.sha256(b"a_b.c").hexdigest()[:12]
     store.record_failure(
         first.id, SubtaskStatus.REVIEW, Actor.REVIEWER, FailureKind.QUALITY, reason="add code"
     )
-    again = write_and_submit(1, "_notes.txt")
-    assert {item.origin: item.name for item in review_modules(store, again, workspace, {})} == {
-        "notes.txt": original.name,
-        "_notes.txt": "review__notes_txt",
+    again = write_and_submit(1, "a.b_c")
+    assert {
+        item.origin: item.name for item in review_modules(store, again, workspace, {}, skipped=[])
+    } == {
+        "a_b.c": original.name,
+        "a.b_c": "review_a_b_c_" + hashlib.sha256(b"a.b_c").hexdigest()[:12],
     }

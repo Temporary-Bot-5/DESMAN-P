@@ -20,8 +20,8 @@ QUOTE_DELIMITERS = (
     ("'", "'"),
 )
 _SINGLE_OPENERS = "‘‚'"
-_SINGLE_LIMIT = 2_000
-_ELISION = r"(?:[0-9]{2}s?\b|(?:em|tis|twas|twere|cause|til|bout|round|n)\b)"
+_QUOTE_LIMIT = 2_000
+_ELISION = r"(?:[0-9]{2}s\b|(?:em|tis|twas|twere|cause|til|bout|round|n)\b)"
 
 
 def _quote_pattern(opening: str, closings: str) -> str:
@@ -35,20 +35,20 @@ def _quote_pattern(opening: str, closings: str) -> str:
         # A plural possessive can occur inside the quote. Prefer a later closer on the
         # same line when no opening mark intervenes.
         plural = (
-            rf"(?<=s)[{apostrophe}](?=[ \t]+\w[^{excluded}\r\n]"
-            rf"{{0,{_SINGLE_LIMIT}}}{end}(?!\w))"
+            rf"(?<=[sS])[{apostrophe}](?=[ \t]+\w[^{excluded}\r\n]"
+            rf"{{0,{_QUOTE_LIMIT}}}{end}(?!\w))"
         )
-        body = rf"(?:{plural}|{internal}|[^{excluded}\r\n]){{1,{_SINGLE_LIMIT}}}"
+        body = rf"(?:{plural}|{internal}|[^{excluded}\r\n]){{1,{_QUOTE_LIMIT}}}"
         boundary = r"(?<![^\s(\[{])" if opening == "'" else r"(?<!\w)"
         group = "?P<single>" if opening == "'" else ""
         lead = r"(?=\S)" if opening == "'" else ""
         return rf"{boundary}{start}(?!{_ELISION}){lead}({group}{body}){end}(?!\w)"
     if opening == '"':
         return rf'(?<![^\s(\[{{]){start}(?=\S)(?P<double>[^"\r\n]+){end}'
-    return rf"{start}([^{re.escape(closings)}]*){end}"
+    return rf"{start}([^{re.escape(opening + closings)}]{{1,{_QUOTE_LIMIT}}}){end}"
 
 
-_QUOTE = re.compile("|".join(_quote_pattern(*pair) for pair in QUOTE_DELIMITERS), re.IGNORECASE)
+_QUOTE = re.compile("|".join(_quote_pattern(*pair) for pair in QUOTE_DELIMITERS))
 _CODE_START = re.compile(r"[`{\[]")
 _JSON = json.JSONDecoder()
 _TRANSLATION = str.maketrans({"ё": "е", "\u0301": None, **dict.fromkeys('«»“”„"‘’‚‹›')})
