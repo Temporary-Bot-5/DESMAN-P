@@ -17,6 +17,8 @@ MESSAGES: dict[str, Forms] = {
     "Diagnostics are on.": "निदान चालू है।",
     "Diagnostics are on. Turn them off with `desman diagnostics off`.": "निदान चालू है। इसे बंद करने के लिए `desman diagnostics off` चलाएँ।",
     "Messages: {messages}. Tasks: {tasks}. Journal entries: {journal}.": "संदेश: {messages}। कार्य: {tasks}। लॉग प्रविष्टियाँ: {journal}।",
+    "More than one session matches {id}.": "{id} से एक से अधिक सत्र मेल खाते हैं।",
+    "Usage: /report task ID [TEXT]": "उपयोग: /report task ID [TEXT]",
     "No session matches {id}.": "{id} से मेल खाने वाला कोई सत्र नहीं मिला।",
     "Omitted entries: {counts}.": "छोड़ी गई प्रविष्टियाँ: {counts}।",
     "Output machine-readable JSON.": "मशीन-पठनीय JSON दिखाएँ।",

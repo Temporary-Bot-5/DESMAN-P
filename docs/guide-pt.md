@@ -162,8 +162,7 @@ Se você descrever um problema com o DESMAN na conversa, ele vai sugerir um rela
 Clique em **Relatar um problema** ou digite `/report [TEXT]` para relatar o chat atual. Para uma
 tarefa, use `/report task ID [TEXT]`. A confirmação mostra o registro de destino, um resumo e o
 caminho do arquivo JSON. Confira o arquivo antes de autorizar o envio da conversa completa, dos
-resultados e do registro de diagnóstico. O diagnóstico vem ativado. Para desativá-lo, use `desman
-diagnostics off`.
+resultados e do registro de diagnóstico. O diagnóstico vem ativado. Para desativá-lo, use `desman diagnostics off`.
 
 Se não conseguir enviar porque a rede não conecta ou o programa não abre, escreva ao proprietário
 pelo meio habitual e anexe uma captura de tela se puder.

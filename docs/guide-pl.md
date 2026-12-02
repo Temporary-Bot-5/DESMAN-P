@@ -161,8 +161,7 @@ Do wysłania zgłoszenia potrzebne jest połączenie z siecią (rozdział 5).
 Kliknij **Zgłoś problem** lub wpisz `/report [TEXT]`, aby zgłosić bieżący czat. Aby zgłosić jedno
 zadanie, użyj `/report task ID [TEXT]`. Okno potwierdzenia podaje rejestr, podsumowanie i ścieżkę do
 pliku JSON. Sprawdź plik przed zezwoleniem na wysłanie pełnej treści czatu, wyników zadań i
-dziennika diagnostycznego. Diagnostyka jest domyślnie włączona. Wyłącza ją polecenie `desman
-diagnostics off`.
+dziennika diagnostycznego. Diagnostyka jest domyślnie włączona. Wyłącza ją polecenie `desman diagnostics off`.
 
 Jeśli sieć lub program nie działa i nie można wysłać zgłoszenia, napisz do właściciela zwykłą
 drogą i w miarę możliwości dołącz zrzut ekranu.

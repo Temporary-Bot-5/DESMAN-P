@@ -2272,6 +2272,10 @@ class Chat:
 
     def _slash(self, line: str) -> bool:
         """Run a chat command; False when it ends the chat."""
+        with diag.context(session=self.session_id):
+            return self._dispatch_slash(line)
+
+    def _dispatch_slash(self, line: str) -> bool:
         name = line.split()[0].lower()
         args = line.split(maxsplit=2)
         master_command = (
@@ -2292,18 +2296,20 @@ class Chat:
                 self._terminal_command(line)
             return True
         if name == "/report":
-            rest = args[1:]
-            if len(rest) == 2:
-                rest = [rest[0], *rest[1].split(maxsplit=1)]
-            if rest and rest[0] == "task":
-                if len(rest) < 2:
-                    ui.error(t("No task matches {id}.", id=""))
+            text = line.split(maxsplit=1)[1] if len(args) > 1 else ""
+            words = text.split(maxsplit=2)
+            if words == ["task"]:
+                ui.error(t("Usage: /report task ID [TEXT]"))
+                return True
+            if len(words) >= 2 and words[0] == "task":
+                try:
+                    task = self.store.find_task(words[1])
+                except (NotFoundError, AmbiguousIdError):
+                    pass
                 else:
-                    self._diagnostic_report("task", rest[1], rest[2] if len(rest) == 3 else "")
-            else:
-                self._diagnostic_report(
-                    "chat", None, line.split(maxsplit=1)[1] if len(args) > 1 else ""
-                )
+                    self._diagnostic_report("task", task["id"], words[2] if len(words) == 3 else "")
+                    return True
+            self._diagnostic_report("chat", None, text)
             return True
         if name == "/clear":
             if self.background_tasks and self.session_id is not None:
@@ -2395,6 +2401,10 @@ class Chat:
                 raise
 
     def _page_action(self, action: ui.Action) -> None:
+        with diag.context(session=self.session_id):
+            self._dispatch_page_action(action)
+
+    def _dispatch_page_action(self, action: ui.Action) -> None:
         if isinstance(action, ui.ModuleHoldAction):
 
             def hold_action() -> None:
@@ -2516,9 +2526,12 @@ class Chat:
             ui.error(providers.redact_keys(message, config)[0])
 
     def _settings_action(self, action: ui.SettingsAction) -> None:
-        with ui.recording(
-            redact=lambda text: providers.redact_keys(text, self._saved_config())[0]
-        ) as notices:
+        with (
+            diag.context(session=self.session_id),
+            ui.recording(
+                redact=lambda text: providers.redact_keys(text, self._saved_config())[0]
+            ) as notices,
+        ):
             self._apply_settings_action(action, notices)
 
     def _apply_settings_action(self, action: ui.SettingsAction, notices: ui.Recording) -> None:

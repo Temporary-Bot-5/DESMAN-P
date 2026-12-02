@@ -64,7 +64,7 @@ from desman.core.web import Web
 from desman.core.workspace import PathEscapeError, workspace_root_for
 from desman.diagnostics_cli import diagnostics
 from desman.docker_cli import docker
-from desman.global_cli import global_group, report_commit
+from desman.global_cli import global_group
 from desman.i18n import t, tn
 from desman.info import print_project_info
 from desman.llm import router
@@ -118,7 +118,7 @@ class DesmanGroup(click.Group):
             config = open_config().load()
         except (ConfigError, OSError):
             config = None
-        diag.configure(config is None or config.diagnostics, config)
+        diag.configure(config is not None and config.diagnostics, config)
         i18n.set_language(config.language if config is not None else "en")
         i18n.translate_commands(self)
         return super().main(*args, **kwargs)
@@ -133,6 +133,9 @@ class DesmanGroup(click.Group):
             raise
 
     def _diagnostic_start(self, args: list[str]) -> None:
+        if not diag.enabled():
+            return
+
         import platform
 
         command: click.Command = self
@@ -172,7 +175,6 @@ class DesmanGroup(click.Group):
         diag.event(
             "start",
             version=__version__,
-            commit=report_commit(),
             python=platform.python_version(),
             system=f"{platform.system()} {platform.release()}",
             command=" ".join(["desman", *(subcommands or ["chat"])]),

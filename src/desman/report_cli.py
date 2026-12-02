@@ -25,7 +25,7 @@ def report_group() -> None:
 
 
 def _options(command: Any) -> Any:
-    command = click.argument("text", cls=FreeText, required=False, default="")(command)
+    command = click.argument("text", cls=FreeText, required=False)(command)
     command = click.option(
         "--confirm", metavar="SHA256", help="Send only if this matches the preview's hash."
     )(command)
@@ -37,17 +37,17 @@ def _options(command: Any) -> Any:
 @report_group.command("chat")
 @click.option("--session", "ref", help="Select a chat session.")
 @_options
-def report_chat(ref: str | None, text: str, confirm: str | None, as_json: bool) -> None:
+def report_chat(ref: str | None, text: str | None, confirm: str | None, as_json: bool) -> None:
     """Report a chat session."""
-    _run("chat", ref, text, confirm, as_json)
+    _run("chat", ref, text or "", confirm, as_json)
 
 
 @report_group.command("task")
 @click.argument("ref", metavar="ID")
 @_options
-def report_task(ref: str, text: str, confirm: str | None, as_json: bool) -> None:
+def report_task(ref: str, text: str | None, confirm: str | None, as_json: bool) -> None:
     """Report a task."""
-    _run("task", ref, text, confirm, as_json)
+    _run("task", ref, text or "", confirm, as_json)
 
 
 def _run(

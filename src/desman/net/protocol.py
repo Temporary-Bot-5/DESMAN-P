@@ -842,7 +842,7 @@ MAX_DIAGNOSTIC_CONTENT: Final = 4 * 1024 * 1024
 class DiagnosticMeta(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     version: str = Field(max_length=64)
-    commit: str | None = Field(max_length=64)
+    commit: str | None = Field(default=None, max_length=64)
     python: str = Field(max_length=64)
     system: str = Field(max_length=200)
     language: str = Field(max_length=32)
@@ -890,7 +890,7 @@ class DiagnosticContent(BaseModel):
     operator_log: list[dict[str, Any]] = Field(max_length=MAX_DIAGNOSTIC_CONTENT)
     network_log: list[dict[str, Any]] = Field(max_length=MAX_DIAGNOSTIC_CONTENT)
     journal: list[dict[str, Any]] = Field(max_length=10_000)
-    truncated: dict[str, Annotated[int, Field(ge=0)]] = Field(default_factory=dict, max_length=4)
+    truncated: dict[str, Annotated[int, Field(ge=0)]] = Field(default_factory=dict, max_length=10)
 
     @model_validator(mode="after")
     def _scope(self) -> DiagnosticContent:
@@ -905,7 +905,7 @@ class DiagnosticReport(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     kind: Literal["diagnostic"] = "diagnostic"
     version: str = Field(max_length=64)
-    commit: str | None = Field(max_length=64)
+    commit: str | None = Field(default=None, max_length=64)
     python: str = Field(max_length=64)
     system: str = Field(max_length=200)
     language: str = Field(max_length=32)

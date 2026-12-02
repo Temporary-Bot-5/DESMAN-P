@@ -160,8 +160,7 @@ Bildirim göndermek için ağa bağlı olmalısınız (5. bölüm).
 Geçerli sohbeti bildirmek için **Sorun bildir** düğmesini kullanın veya `/report [TEXT]` yazın. Tek
 bir görev için `/report task ID [TEXT]` kullanın. Onay penceresi kayıt adresini, özeti ve JSON
 önizleme dosyasının yolunu gösterir. Sohbetin tam metnini, görev sonuçlarını ve tanılama günlüğünü
-göndermeyi onaylamadan önce dosyayı inceleyin. Tanılama varsayılan olarak açıktır. `desman
-diagnostics off` komutuyla kapatabilirsiniz.
+göndermeyi onaylamadan önce dosyayı inceleyin. Tanılama varsayılan olarak açıktır. `desman diagnostics off` komutuyla kapatabilirsiniz.
 
 Ağa bağlanamadığınız veya program açılmadığı için gönderemiyorsanız, sahibine her zamanki yoldan
 yazın. Mümkünse ekran görüntüsü ekleyin.

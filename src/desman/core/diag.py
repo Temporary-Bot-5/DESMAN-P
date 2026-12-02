@@ -79,12 +79,17 @@ def configure(enabled: bool, config: Config | None) -> None:
     global _enabled, _config, _extra_secrets
     _enabled, _config, _extra_secrets = enabled, config, ()
     with suppress(Exception):
-        _extra_secrets = secrets(config)
+        if enabled:
+            _extra_secrets = secrets(config)
         cutoff = datetime.now(UTC).date() - timedelta(days=RETENTION_DAYS)
         for day, path in _files(include_caps=True):
             if day < cutoff:
                 with suppress(OSError):
                     path.unlink()
+
+
+def enabled() -> bool:
+    return _enabled
 
 
 @contextmanager
@@ -110,7 +115,10 @@ def redact(
         value = _PEM.sub(REDACTED, value)
         for secret in extra:
             value = value.replace(secret, REDACTED)
-        value = redact_keys(value, config)[0].replace(str(Path.home()), "~")
+        value = redact_keys(value, config)[0]
+        home = str(Path.home())
+        if home and home != "/":
+            value = re.sub(re.escape(home) + r"(?=[/\\]|$)", "~", value)
         return value[:limit]
     if isinstance(value, dict):
         return {
@@ -206,11 +214,16 @@ def read(since: datetime, sessions: set[str], tasks: set[str]) -> list[dict[str,
                         if not isinstance(row, dict) or not since <= db.parse_iso(row["at"]) <= now:
                             continue
                         session, task = row.get("session"), row.get("task")
-                        if (
-                            (session is not None or task is not None)
-                            and session not in sessions
-                            and task not in tasks
-                        ):
+                        if session is None and task is None:
+                            name = row.get("event")
+                            process_event = name in ("start", "config_changed", "cap_reached")
+                            process_exception = name == "exception" and row.get("where") in (
+                                "cli",
+                                "page_request",
+                            )
+                            if not (process_event or process_exception):
+                                continue
+                        elif session not in sessions and task not in tasks:
                             continue
                         found.append(row)
     return sorted(found, key=lambda row: db.parse_iso(row["at"]))

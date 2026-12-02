@@ -17,6 +17,8 @@ MESSAGES: dict[str, Forms] = {
     "Diagnostics are on.": "诊断已开启。",
     "Diagnostics are on. Turn them off with `desman diagnostics off`.": "诊断已开启。使用 `desman diagnostics off` 关闭。",
     "Messages: {messages}. Tasks: {tasks}. Journal entries: {journal}.": "消息数：{messages}。任务数：{tasks}。日志条数：{journal}。",
+    "More than one session matches {id}.": "有多个会话与 {id} 匹配。",
+    "Usage: /report task ID [TEXT]": "用法: /report task ID [TEXT]",
     "No session matches {id}.": "找不到匹配 {id} 的会话。",
     "Omitted entries: {counts}.": "省略的条目：{counts}。",
     "Output machine-readable JSON.": "输出机器可读的 JSON。",

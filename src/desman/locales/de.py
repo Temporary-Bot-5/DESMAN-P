@@ -17,6 +17,8 @@ MESSAGES: dict[str, Forms] = {
     "Diagnostics are on.": "Die Diagnose ist eingeschaltet.",
     "Diagnostics are on. Turn them off with `desman diagnostics off`.": "Die Diagnose ist eingeschaltet. Mit `desman diagnostics off` schalten Sie sie aus.",
     "Messages: {messages}. Tasks: {tasks}. Journal entries: {journal}.": "Nachrichten: {messages}. Aufgaben: {tasks}. Protokolleinträge: {journal}.",
+    "More than one session matches {id}.": "Mehr als eine Sitzung entspricht {id}.",
+    "Usage: /report task ID [TEXT]": "Aufruf: /report task ID [TEXT]",
     "No session matches {id}.": "Keine Sitzung entspricht {id}.",
     "Omitted entries: {counts}.": "Ausgelassene Einträge: {counts}.",
     "Output machine-readable JSON.": "Maschinenlesbares JSON ausgeben.",

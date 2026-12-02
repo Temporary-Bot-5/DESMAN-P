@@ -17,6 +17,8 @@ MESSAGES: dict[str, Forms] = {
     "Diagnostics are on.": "Tanılama açık.",
     "Diagnostics are on. Turn them off with `desman diagnostics off`.": "Tanılama açık. Kapatmak için `desman diagnostics off` komutunu kullanın.",
     "Messages: {messages}. Tasks: {tasks}. Journal entries: {journal}.": "İleti: {messages}. Görev: {tasks}. Günlük kaydı: {journal}.",
+    "More than one session matches {id}.": "{id} ile eşleşen birden fazla oturum var.",
+    "Usage: /report task ID [TEXT]": "Kullanım: /report task ID [TEXT]",
     "No session matches {id}.": "{id} ile eşleşen oturum yok.",
     "Omitted entries: {counts}.": "Atlanan kayıtlar: {counts}.",
     "Output machine-readable JSON.": "Makine tarafından okunabilir JSON çıktısı ver.",

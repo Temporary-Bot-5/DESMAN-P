@@ -712,7 +712,12 @@ def test_registry_validates_and_shows_diagnostic_reports(
     report_id = accepted.json()["id"]
     shown = CliRunner().invoke(registry_cli, ["report", "show", report_id, "--json"])
     assert shown.exit_code == 0, shown.output
-    assert json.loads(shown.output) == protocol.unpack(report).model_dump(mode="json")
+    saved = json.loads(shown.output)
+    assert saved["report"] == protocol.unpack(report).model_dump(mode="json")
+    assert saved["id"] == report_id
+    assert saved["node"] == caller.key.fingerprint
+    assert saved["created_at"] == db.to_iso(clock())
+    assert saved["kind"] == "diagnostic"
     save = tmp_path / "report.json"
     assert (
         CliRunner()
@@ -772,3 +777,121 @@ def test_diagnostic_migration_preserves_existing_reports() -> None:
             conn.execute("DELETE FROM reports")
     finally:
         conn.close()
+
+
+def test_diagnostic_without_commit_confirms_and_reaches_registry(
+    registry: Registry, clock: FakeClock, joined: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from desman import diag_report
+
+    monkeypatch.setattr(diag_report, "report_commit", lambda: None)
+    caller = Node(registry, clock, key=sign.node_key(sign.default_node_key_path()))
+    assert caller.register().status_code == 200
+    original = node.submit_report
+
+    def submit(
+        address: str, key: sign.NodeKey, signed: protocol.SignedReport, **kwargs: Any
+    ) -> protocol.ReportReceived:
+        kwargs.update(transport=httpx.MockTransport(caller._handle), clock=clock)
+        return original(address, key, signed, **kwargs)
+
+    monkeypatch.setattr(node, "submit_report", submit)
+    opened = db.open_db()
+    try:
+        sessions.Sessions(opened).add(None, sessions.Role.USER, "It froze.")
+    finally:
+        opened.close()
+    runner = CliRunner()
+    args = ["report", "chat", "--json"]
+    shown = runner.invoke(cli, args)
+    assert shown.exit_code == 0, (shown.output, shown.exception)
+    preview = json.loads(shown.output)
+    [pending] = (db.data_dir() / "reports").glob("pending-*.json")
+    wire = json.loads(pending.read_bytes())
+    assert wire == preview["submission"]
+    assert "commit" not in wire["signed"]["report"]
+    parsed = protocol.SubmitReport.model_validate(wire).signed.report
+    assert isinstance(parsed, protocol.DiagnosticReport)
+    meta = protocol.unpack(parsed).meta
+    assert parsed.commit is None and meta.commit is None
+    assert protocol.DiagnosticMeta.model_validate(meta.model_dump(exclude_none=True)) == meta
+    confirmed = runner.invoke(cli, [*args, "--confirm", preview["confirmation"]])
+    assert confirmed.exit_code == 0, (confirmed.output, confirmed.exception)
+    assert caller.last is not None
+    assert json.loads(caller.last.content) == wire
+
+
+def test_large_diagnostic_trims_oldest_audit_details(
+    conn: sqlite3.Connection, joined: Config
+) -> None:
+    import random
+
+    from desman import diag_report
+
+    rng = random.Random(42)
+    history = sessions.Sessions(conn)
+    session_id = history.add(None, sessions.Role.USER, "report it").session_id
+    spec = TaskSpec(
+        goal="Example", subtasks=[SubtaskSpec(description="Work", acceptance_criteria="Done")]
+    )
+    store = Store(conn)
+    ids = []
+    for _ in range(40):
+        task = store.create_task(spec, session_id=session_id)
+        ids.append(task)
+        store.note_task(task, Actor.HUMAN, "example", {"text": rng.randbytes(5_000).hex()})
+
+    signed, _ = diag_report.build(conn, joined, "chat", session_id)
+    assert isinstance(signed.report, protocol.DiagnosticReport)
+    data = protocol.unpack(signed.report)
+    assert {task.id for task in data.tasks} == set(ids)
+    assert data.truncated["audit_details"] > 0
+    oldest = data.tasks[0].audit_log[-1]
+    assert oldest["action"] == "example" and oldest["actor"] == "human" and oldest["ts"]
+    assert "details" not in oldest
+    assert data.tasks[-1].audit_log[-1]["details"]["text"]
+    assert len(protocol.SubmitReport(signed=signed).model_dump_json().encode()) <= protocol.MAX_BODY
+
+
+def test_chat_report_ref_rejects_empty_and_ambiguous(
+    conn: sqlite3.Connection, joined: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from desman import diag_report
+
+    ids = iter(["same-first", "same-second"])
+    monkeypatch.setattr(
+        sessions, "uuid", SimpleNamespace(uuid4=lambda: SimpleNamespace(hex=next(ids)))
+    )
+    history = sessions.Sessions(conn)
+    for _ in range(2):
+        history.add(None, sessions.Role.USER, "report it")
+    with pytest.raises(ClickException, match=r"No session matches"):
+        diag_report.build(conn, joined, "chat", "")
+    with pytest.raises(ClickException, match=r"More than one session matches same\."):
+        diag_report.build(conn, joined, "chat", "same")
+
+
+def test_slash_report_resolves_task_or_keeps_description(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from desman import ui
+    from desman.chat import Chat
+
+    chat = Chat(sessions.Sessions(conn))
+    task = Store(conn).create_task(
+        TaskSpec(
+            goal="Example", subtasks=[SubtaskSpec(description="Work", acceptance_criteria="Done")]
+        )
+    )
+    reports = []
+    errors: list[str] = []
+    monkeypatch.setattr(chat, "_diagnostic_report", lambda *args: reports.append(args))
+    monkeypatch.setattr(ui, "error", errors.append)
+
+    assert chat._slash("/report task is stuck")
+    assert chat._slash(f"/report task {task[:12]} stuck")
+    assert chat._slash("/report task")
+    assert reports == [("chat", None, "task is stuck"), ("task", task, "stuck")]
+    assert errors == ["Usage: /report task ID [TEXT]"]

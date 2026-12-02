@@ -144,14 +144,18 @@ def build(
             if ref is None:
                 recent = Sessions(conn).recent(limit=1)
                 ref = recent[0].id if recent else None
+            if not ref or not ref.strip():
+                raise click.ClickException(t("No session matches {id}.", id=""))
             matches = _rows(
                 conn,
                 "SELECT id, created_at FROM sessions WHERE deleted_at IS NULL AND substr(id, 1, ?) = ?",
-                len(ref or ""),
+                len(ref),
                 ref,
             )
-            if len(matches) != 1:
-                raise click.ClickException(t("No session matches {id}.", id=ref or ""))
+            if not matches:
+                raise click.ClickException(t("No session matches {id}.", id=ref))
+            if len(matches) > 1:
+                raise click.ClickException(t("More than one session matches {id}.", id=ref))
             session = matches[0]
             session_id = session["id"]
             start = session["created_at"]
@@ -323,7 +327,6 @@ def _fit(content: p.DiagnosticContent) -> p.DiagnosticReport:
         content.truncated[name] = ceiling
         return best
 
-    journal = content.journal[:]
     effects = [
         (effect, field, effect[field])
         for task in content.tasks
@@ -336,7 +339,6 @@ def _fit(content: p.DiagnosticContent) -> p.DiagnosticReport:
         call_lists.insert(0, content.session.model_calls)
     calls = [(rows, rows[:]) for rows in call_lists]
     messages = content.session.messages if content.session is not None else []
-    saved_messages = messages[:]
 
     def remove_effects(count: int) -> None:
         for index, (effect, field, value) in enumerate(effects):
@@ -347,18 +349,38 @@ def _fit(content: p.DiagnosticContent) -> p.DiagnosticReport:
             target[:] = saved[count:]
             count = max(0, count - len(saved))
 
+    def trim_field(name: str, rows: list[dict[str, Any]], field: str) -> p.DiagnosticReport | None:
+        saved = [(row, row[field]) for row in rows if row.get(field) is not None]
+
+        def remove(count: int) -> None:
+            for index, (row, value) in enumerate(saved):
+                if index < count:
+                    row.pop(field, None)
+                else:
+                    row[field] = value
+
+        return trim(name, len(saved), remove)
+
+    def trim_rows(name: str, rows: list[Any]) -> p.DiagnosticReport | None:
+        saved = rows[:]
+        return trim(name, len(saved), lambda count: rows.__setitem__(slice(None), saved[count:]))
+
     report = (
         fits()
-        or trim(
-            "journal", len(journal), lambda n: content.journal.__setitem__(slice(None), journal[n:])
-        )
+        or trim_rows("journal", content.journal)
         or trim("effect_texts", len(effects), remove_effects)
         or trim("model_calls", sum(len(saved) for _, saved in calls), remove_calls)
-        or trim(
-            "messages",
-            len(saved_messages),
-            lambda n: messages.__setitem__(slice(None), saved_messages[n:]),
+        or trim_rows("messages", messages)
+        or trim_field(
+            "audit_details", [row for task in content.tasks for row in task.audit_log], "details"
         )
+        or trim_field(
+            "subtask_results", [row for task in content.tasks for row in task.subtasks], "result"
+        )
+        or (content.session and trim_rows("chat_turns", content.session.chat_turns))
+        or trim_rows("operator_log", content.operator_log)
+        or trim_rows("network_log", content.network_log)
+        or (trim_rows("tasks", content.tasks) if content.meta.scope == "chat" else None)
     )
     if report is None:
         raise click.ClickException(t("This report is too large to send."))

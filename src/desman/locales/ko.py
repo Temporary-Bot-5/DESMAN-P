@@ -17,6 +17,8 @@ MESSAGES: dict[str, Forms] = {
     "Diagnostics are on.": "진단이 켜져 있습니다.",
     "Diagnostics are on. Turn them off with `desman diagnostics off`.": "진단이 켜져 있습니다. `desman diagnostics off`로 끌 수 있습니다.",
     "Messages: {messages}. Tasks: {tasks}. Journal entries: {journal}.": "메시지: {messages}개. 작업: {tasks}개. 로그 항목: {journal}개.",
+    "More than one session matches {id}.": "{id}에 해당하는 세션이 여러 개 있습니다.",
+    "Usage: /report task ID [TEXT]": "사용법: /report task ID [TEXT]",
     "No session matches {id}.": "{id}에 해당하는 세션이 없습니다.",
     "Omitted entries: {counts}.": "생략된 항목: {counts}.",
     "Output machine-readable JSON.": "기계 판독 가능한 JSON을 출력합니다.",
