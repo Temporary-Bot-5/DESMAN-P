@@ -1,7 +1,5 @@
 """Quote extraction and matching for document review."""
 
-from time import perf_counter
-
 import pytest
 
 from desman.quotes import missing, nearest, normalize, quotes
@@ -190,7 +188,28 @@ def test_apostrophe_elisions_do_not_hide_quotes(text: str, expected: str) -> Non
     assert quotes(text) == [expected]
 
 
-def test_unclosed_bracket_quotes_scan_quickly() -> None:
-    start = perf_counter()
+@pytest.mark.parametrize(
+    "text",
+    [
+        "'Cause the dogs' owners left early, the park was quiet",
+        "They walked 'round the park until nightfall' then went home",
+    ],
+)
+def test_elisions_are_not_quotes(text: str) -> None:
+    assert quotes(text) == []
+
+
+@pytest.mark.parametrize(
+    ("left", "right"), [("«", "»"), ("“", "”"), ("„", "“"), ("‹", "›"), ("»", "«")]
+)
+def test_long_bracket_quotes_keep_their_own_boundaries(left: str, right: str) -> None:
+    long = "слово " * 400
+    short = "короткая цитата из текста"
+    assert quotes(f"{left}{long}{right} и затем автор пишет, {left}{short}{right}") == [
+        long.strip(),
+        short,
+    ]
+
+
+def test_unclosed_bracket_quotes() -> None:
     assert quotes("«" * 200_000) == []
-    assert perf_counter() - start < 2

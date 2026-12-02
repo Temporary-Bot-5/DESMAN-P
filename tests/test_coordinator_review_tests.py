@@ -17,7 +17,7 @@ from datetime import timedelta
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Protocol
+from typing import Any, Protocol
 
 import pytest
 
@@ -3480,34 +3480,26 @@ def test_written_files_remain_tainted_across_executions(store: Store, tmp_path: 
     assert file["path"] == path and file["untrusted"] is True
 
 
-def test_review_module_sizes_are_bounded(store: Store, tmp_path: Path) -> None:
-    task_id = store.create_task(
-        TaskSpec(
-            goal="Write code",
-            subtasks=[SubtaskSpec(description="Write", acceptance_criteria="Works")],
-        )
-    )
-    sub = store.claim("executor", task_id=task_id)
-    assert sub is not None and sub.lease_token is not None
-    workspace = Workspace(tmp_path, task_id)
-    fence = "def answer():\n    return 4\n"
-    file = fence + "#" + "x" * (200_000 - len(fence) - 1)
-    workspace.write("exact_limit.txt", file)
-    store.start_effect(sub.id, sub.lease_token, 0, 0, "write_file", "exact_limit.txt")
-    store.finish_effect(
-        sub.id, sub.lease_token, 0, 0, {"ok": True, "output": {"path": "exact_limit.txt"}}
-    )
-    artifact = {"summary": f"```python\n{fence}```"}
+@pytest.mark.parametrize("language", ["", "py", "python"])
+def test_review_fences_are_first_and_outside_file_budget(
+    store: Store, tmp_path: Path, language: str
+) -> None:
+    sub, workspace = claim_review_output(store, tmp_path)
+    fence = "print(4)\n"
+    source = "def answer():\n    return 4\n"
+    file = source + "#" + "x" * (200_000 - len(source) - 1)
+    write_review_output(store, sub, workspace, 0, "exact_limit.txt", file)
+    artifact = {"summary": f"```{language}\n{fence}```"}
+    assert sub.lease_token is not None
     store.submit(sub.id, sub.lease_token, artifact)
     skipped: list[SkippedReviewModule] = []
-    [item] = review_modules(store, sub, workspace, artifact, skipped=skipped)
-    assert item.origin == "result fence 1" and item.source == fence
-    assert skipped == [SkippedReviewModule("exact_limit.txt", "total size limit")]
+    first, second = review_modules(store, sub, workspace, artifact, skipped=skipped)
+    assert first.origin == "result fence 1" and first.source == fence
+    assert second.origin == "exact_limit.txt" and second.source == file
+    assert skipped == []
 
 
-def test_oversized_python_output_alone_requires_review_tests(
-    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def claim_review_output(store: Store, root: Path) -> tuple[Subtask, Workspace]:
     task_id = store.create_task(
         TaskSpec(
             goal="Write code",
@@ -3518,21 +3510,21 @@ def test_oversized_python_output_alone_requires_review_tests(
     )
     sub = store.claim("executor", task_id=task_id)
     assert sub is not None and sub.lease_token is not None
-    workspace = Workspace(tmp_path, task_id)
-    path = workspace.write("large.txt", "def answer():\n    return 4\n#" + "x" * 200_000)
-    store.start_effect(sub.id, sub.lease_token, 0, 0, "write_file", path)
-    store.finish_effect(sub.id, sub.lease_token, 0, 0, {"ok": True, "output": {"path": path}})
+    return sub, Workspace(root, task_id)
+
+
+def write_review_output(
+    store: Store, sub: Subtask, workspace: Workspace, ordinal: int, path: str, source: str
+) -> None:
+    assert sub.lease_token is not None
+    workspace.write(path, source)
+    store.start_effect(sub.id, sub.lease_token, 0, ordinal, "write_file", path)
+    store.finish_effect(sub.id, sub.lease_token, 0, ordinal, {"ok": True, "output": {"path": path}})
+
+
+def review_output_prompt(store: Store, sub: Subtask, root: Path) -> tuple[dict[str, Any], str]:
+    assert sub.lease_token is not None
     store.submit(sub.id, sub.lease_token, {"summary": "Ready"})
-
-    read = Workspace.read
-
-    def bounded_read(ws: Workspace, name: str, *, limit: int = -1) -> bytes:
-        if name == path:
-            assert 0 < limit <= 8192
-        return read(ws, name, limit=limit)
-
-    monkeypatch.setattr(Workspace, "read", bounded_read)
-    # The oversized file is the only Python source that can trigger the test contract.
     llm = FakeLLM().on("Review", ACCEPT)
 
     def runner(
@@ -3544,18 +3536,130 @@ def test_oversized_python_output_alone_requires_review_tests(
         store,
         unread,
         llm_reviewer(llm),
-        workspaces=tmp_path,
+        workspaces=root,
         access=executor_access([Permission.SHELL]),
         tools=builtin_registry(),
         review_tests=runner,
     )
-    assert coord.run(task_id).status is TaskStatus.DONE
-    note = last_review_tests(store, sub.id)
-    assert note is not None and note["ran"]
+    assert coord.run(sub.task_id).status is TaskStatus.DONE
     [call] = llm.calls
-    prompt = json.loads(call.prompt.split("\n", 1)[1])
+    prompt: dict[str, Any] = json.loads(call.prompt.split("\n", 1)[1])
+    return prompt, call.messages[0].content
+
+
+@pytest.mark.parametrize("path", ["tables.txt", "bundle.js"])
+def test_oversized_output_review_contract(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    sub, workspace = claim_review_output(store, tmp_path)
+    source = (
+        '"""' + "x" * 10_000 + '"""\ndef lookup(x):\n    return table[x]\n'
+        'table = {"' + "y" * 250_000 + '": 1}\n'
+        if path == "tables.txt"
+        else "class Bundle {\n" + "// " + "x" * 300_000
+    )
+    write_review_output(store, sub, workspace, 0, path, source)
+
+    read = Workspace.read
+
+    def bounded_read(ws: Workspace, name: str, *, limit: int = -1) -> bytes:
+        if name == path:
+            pytest.fail("Oversized sources must not use a full-file read")
+        return read(ws, name, limit=limit)
+
+    monkeypatch.setattr(Workspace, "read", bounded_read)
+    prompt, system = review_output_prompt(store, sub, tmp_path)
+    note = last_review_tests(store, sub.id)
     assert "review_modules" not in prompt
-    assert prompt["review_modules_skipped"] == [{"origin": path, "reason": "too large"}]
+    if path == "tables.txt":
+        assert note is not None and note["ran"]
+        assert prompt["review_modules_skipped"] == [{"origin": path, "reason": "too large"}]
+        assert 'runpy.run_path("<origin path>")' in system
+        assert "Never import a skipped workspace file by name" in system
+    else:
+        assert note is None
+        assert "review_modules_skipped" not in prompt
+
+
+def test_review_lists_only_five_skipped_sources_and_does_not_read_them_in_full(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sub, workspace = claim_review_output(store, tmp_path)
+    source = "async def lookup(x) -> int: # lookup\n    return x\n"
+    write_review_output(store, sub, workspace, 0, "000.txt", source + " " * (200_000 - len(source)))
+    for i in range(3000):
+        write_review_output(store, sub, workspace, i + 1, f"source-{i:04}.txt", source)
+
+    read = Workspace.read
+
+    def bounded_read(ws: Workspace, name: str, *, limit: int = -1) -> bytes:
+        assert not name.startswith("source-")
+        return read(ws, name, limit=limit)
+
+    monkeypatch.setattr(Workspace, "read", bounded_read)
+    prompt, _ = review_output_prompt(store, sub, tmp_path)
+    assert prompt["review_modules_skipped"] == [
+        {"origin": f"source-{i:04}.txt", "reason": "total size limit"} for i in range(5)
+    ]
+    assert prompt["review_modules_skipped_more"] == 2995
+
+
+def test_review_module_candidates_exclude_data_inputs_and_untrusted_outputs(
+    store: Store, tmp_path: Path
+) -> None:
+    sub, workspace = claim_review_output(store, tmp_path)
+    source = "class Answer:\n    pass\n"
+    paths = ["kept.txt", "input/source.txt", "from-earlier/copy.txt", "web/page.txt", "data.JSON"]
+    for i, path in enumerate(paths):
+        write_review_output(store, sub, workspace, i, path, source)
+    assert sub.lease_token is not None
+    store.start_effect(sub.id, sub.lease_token, 0, len(paths), "read_file", "web")
+    store.finish_effect(
+        sub.id, sub.lease_token, 0, len(paths), {"ok": True, "output": {"untrusted": True}}
+    )
+    write_review_output(store, sub, workspace, len(paths) + 1, "derived.txt", source)
+    store.submit(sub.id, sub.lease_token, {})
+    skipped: list[SkippedReviewModule] = []
+    assert [item.origin for item in review_modules(store, sub, workspace, {}, skipped=skipped)] == [
+        "kept.txt"
+    ]
+    assert skipped == []
+
+
+@pytest.mark.parametrize(
+    ("line", "is_python"),
+    [("  class Answer(Base): # class", True), ("import os", False), ("class Answer {", False)],
+)
+def test_oversized_output_matches_only_definition_shapes(
+    store: Store, tmp_path: Path, line: str, is_python: bool
+) -> None:
+    sub, workspace = claim_review_output(store, tmp_path)
+    # The signature starts before the end of one chunk and finishes in the next.
+    padding = " " * (64 * 1024 - 10)
+    path = "source"
+    write_review_output(store, sub, workspace, 0, path, padding + line + "\n#" + "x" * 200_000)
+    assert sub.lease_token is not None
+    store.submit(sub.id, sub.lease_token, {})
+    skipped: list[SkippedReviewModule] = []
+    assert review_modules(store, sub, workspace, {}, skipped=skipped) == ()
+    assert skipped == ([SkippedReviewModule(path, "too large")] if is_python else [])
+
+
+def test_review_scan_cap_marks_remaining_candidates_not_scanned(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sub, workspace = claim_review_output(store, tmp_path)
+    write_review_output(store, sub, workspace, 0, "a.txt", "import foo\n" * 20_000)
+    write_review_output(store, sub, workspace, 1, "b.txt", "class Answer:\n    pass\n")
+    monkeypatch.setattr("desman.core.effects._REVIEW_SCAN_BYTES", 32)
+    assert sub.lease_token is not None
+    store.submit(sub.id, sub.lease_token, {"summary": "Ready"})
+    skipped: list[SkippedReviewModule] = []
+    assert review_modules(store, sub, workspace, {}, skipped=skipped) == ()
+    assert skipped == [
+        SkippedReviewModule("a.txt", "not scanned"),
+        SkippedReviewModule("b.txt", "not scanned"),
+    ]
 
 
 def test_review_module_file_names_survive_another_execution(store: Store, tmp_path: Path) -> None:
@@ -3577,16 +3681,16 @@ def test_review_module_file_names_survive_another_execution(store: Store, tmp_pa
         )
         return store.submit(sub.id, sub.lease_token, {"summary": "Ready"})
 
-    first = write_and_submit(0, "a_b.c")
+    first = write_and_submit(0, "a_b.txt")
     [original] = review_modules(store, first, workspace, {}, skipped=[])
-    assert original.name == "review_a_b_c_" + hashlib.sha256(b"a_b.c").hexdigest()[:12]
+    assert original.name == "review_a_b_txt_" + hashlib.sha256(b"a_b.txt").hexdigest()[:12]
     store.record_failure(
         first.id, SubtaskStatus.REVIEW, Actor.REVIEWER, FailureKind.QUALITY, reason="add code"
     )
-    again = write_and_submit(1, "a.b_c")
+    again = write_and_submit(1, "a.b_txt")
     assert {
         item.origin: item.name for item in review_modules(store, again, workspace, {}, skipped=[])
     } == {
-        "a_b.c": original.name,
-        "a.b_c": "review_a_b_c_" + hashlib.sha256(b"a.b_c").hexdigest()[:12],
+        "a_b.txt": original.name,
+        "a.b_txt": "review_a_b_txt_" + hashlib.sha256(b"a.b_txt").hexdigest()[:12],
     }

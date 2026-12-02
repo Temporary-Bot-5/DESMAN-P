@@ -21,7 +21,7 @@ QUOTE_DELIMITERS = (
 )
 _SINGLE_OPENERS = "‘‚'"
 _QUOTE_LIMIT = 2_000
-_ELISION = r"(?:[0-9]{2}s\b|(?:em|tis|twas|twere|cause|til|bout|round|n)\b)"
+_ELISION = r"(?:[0-9]{2}s\b|(?i:em|tis|twas|twere|cause|til|bout|n)\b|(?-i:round)\b)"
 
 
 def _quote_pattern(opening: str, closings: str) -> str:
@@ -45,7 +45,7 @@ def _quote_pattern(opening: str, closings: str) -> str:
         return rf"{boundary}{start}(?!{_ELISION}){lead}({group}{body}){end}(?!\w)"
     if opening == '"':
         return rf'(?<![^\s(\[{{]){start}(?=\S)(?P<double>[^"\r\n]+){end}'
-    return rf"{start}([^{re.escape(opening + closings)}]{{1,{_QUOTE_LIMIT}}}){end}"
+    return rf"{start}([^{re.escape(opening + closings)}]*){end}"
 
 
 _QUOTE = re.compile("|".join(_quote_pattern(*pair) for pair in QUOTE_DELIMITERS))

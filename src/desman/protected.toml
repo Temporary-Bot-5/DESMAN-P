@@ -17,12 +17,12 @@
 "core/web.py" = "21dc980b5b2122d387a8b72ed28227eedd6db684a2ebb32790c469ff94a30f9c"
 "core/webguard.py" = "ac1ad60cdfb9f9bcd23949c9ec767c34438e4cb4c04840bd6b6afb7e4125474a"
 # The reviewer (and the executor it judges).
-"agents.py" = "c6df129ee46fd5de38486e32112b5bf9d880e695351f0f86b748628913dfe3ad"
+"agents.py" = "9c26f4e444d435129dd386b654fee6a535370c4bcf14c24cf25310cb377f309d"
 # Security rules: the sandbox for generated code, the workspace guard for files.
 "core/sandbox.py" = "151ad217d57c4018796596c1b46ecadc4773b8eda2af547389ab5a7aaa45af20"
 "core/seccomp.py" = "ad8bdca57118b7f2af27ad445525f8182d6ae7918c6e4ed79ec7aa9c0e3ef93a"
 "core/wasi_runner.py" = "59d420da9882693cf93ec2d0c4587983f6d20ac46ddb15ea6ebdf9e34a6d9934"
-"core/workspace.py" = "8b3b77b41f68a3346f16bda52d54c8f90eb3d8fabfd8dc723d249aba498431f9"
+"core/workspace.py" = "569aec226324f83d88e3a54f41ac0dbf3cec2645fa4ec10b08825fd96023757c"
 "core/atomic.py" = "cbfaa6ef20fc9923426f115893ccda1f7eaf8dbe8290a987a5d8d09d438dc48a"
 # Code that builds commands run with administrator/root rights and the text the person confirms.
 "docker_cli.py" = "eceb31a3284e87efbdb7a24e4e6ff2d0755ad59f125d88ee8e7f1d7c81ce55f1"

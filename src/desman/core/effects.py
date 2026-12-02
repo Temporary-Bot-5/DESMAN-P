@@ -380,10 +380,7 @@ def _workspace_outputs(
     for path in workspace.iter_files():
         if python_only and Path(path).suffix.lower() != ".py":
             continue
-        folder, slash, _ = path.partition("/")
-        if slash and folder.casefold().startswith("from-"):
-            continue
-        if not is_work_file(path) or untrusted_file(path) or path.lower().startswith("input/"):
+        if not _is_workspace_output(path):
             continue
         try:
             modified = workspace.mtime(path)
@@ -391,6 +388,16 @@ def _workspace_outputs(
             continue
         if any(started <= modified <= finished for started, finished in windows):
             yield path, modified
+
+
+def _is_workspace_output(path: str) -> bool:
+    folder, slash, _ = path.lower().partition("/")
+    return (
+        is_work_file(path)
+        and not untrusted_file(path)
+        and not (slash and folder == "input")
+        and not (slash and folder.startswith("from-"))
+    )
 
 
 def _output_order(item: tuple[str, float]) -> tuple[int, float, str]:
@@ -466,7 +473,7 @@ _CODE_FENCE = re.compile(
 
 
 _REVIEW_MODULE_BYTES: Final = 200_000
-"""Maximum total source bytes copied into generated review modules."""
+"""Maximum total workspace source bytes read in full for module detection."""
 
 
 @dataclass(frozen=True)
@@ -475,41 +482,109 @@ class SkippedReviewModule:
     reason: str
 
 
-_REVIEW_HEAD_BYTES: Final = 8192
-# Oversized non-.py files are identified by common Python statements at the start
-# of a line in the first 8 KiB. False positives still require review tests.
-_PYTHON_LINE = re.compile(rb"^[ \t]*(?:(?:async )?def |class |import |from [^\r\n]+ import )", re.M)
+_REVIEW_SCAN_BYTES: Final = 20_000_000
+_OTHER_OUTPUT_SUFFIXES = frozenset(
+    [
+        ".js",
+        ".mjs",
+        ".cjs",
+        ".ts",
+        ".tsx",
+        ".jsx",
+        ".java",
+        ".kt",
+        ".kts",
+        ".go",
+        ".rs",
+        ".c",
+        ".h",
+        ".cc",
+        ".cpp",
+        ".hpp",
+        ".cs",
+        ".rb",
+        ".php",
+        ".swift",
+        ".scala",
+        ".sh",
+        ".bash",
+        ".ps1",
+        ".bat",
+        ".sql",
+        ".json",
+        ".yaml",
+        ".yml",
+        ".toml",
+        ".csv",
+        ".tsv",
+        ".xml",
+        ".html",
+        ".htm",
+        ".css",
+        ".md",
+        ".rst",
+        ".ipynb",
+    ]
+)
+_PYTHON_DEFINITION = re.compile(
+    r"^\s*(?:(?:async\s+)?def\s+\w+\s*\(.*\)\s*(?:->[^:]*)?"
+    r"|class\s+\w+(?:\s*\([^)]*\))?\s*):\s*(?:#.*)?$"
+)
 
 
 def _review_sources(
     workspace: Workspace, paths: set[str], artifact: object, skipped: list[SkippedReviewModule]
-) -> Iterator[tuple[str, bytes, str, bool]]:
+) -> Iterator[tuple[str, str, str]]:
     fences = (match for value in string_values(artifact) for match in _CODE_FENCE.finditer(value))
     for index, match in enumerate(fences, 1):
-        language = match[1].strip().lower()
-        if language in {"", "py", "python"}:
-            yield (
-                f"review_fence_{index}",
-                textwrap.dedent(match[2]).encode("utf-8"),
-                f"result fence {index}",
-                bool(language),
-            )
+        if match[1].strip().lower() in {"", "py", "python"}:
+            yield f"review_fence_{index}", textwrap.dedent(match[2]), f"result fence {index}"
 
+    remaining = _REVIEW_MODULE_BYTES
+    scan_remaining = _REVIEW_SCAN_BYTES
     for path in sorted(paths):
-        if Path(path).suffix.lower() == ".py" or not is_work_file(path):
-            continue
         try:
-            if workspace.size(path) > _REVIEW_MODULE_BYTES:
-                head = workspace.read(path, limit=_REVIEW_HEAD_BYTES)
-                if _PYTHON_LINE.search(head):
-                    skipped.append(SkippedReviewModule(path, "too large"))
+            size = workspace.size(path)
+            if not scan_remaining:
+                skipped.append(SkippedReviewModule(path, "not scanned"))
                 continue
-            data = workspace.read(path, limit=_REVIEW_MODULE_BYTES + 1)
-        except (OSError, PathEscapeError):
+            if size > remaining or not remaining:
+                # Charge bytes as they are read, including the chunk where a match is found.
+                with workspace.open_read(path) as file:
+                    line = bytearray()
+                    while scan_remaining:
+                        chunk = file.readline(min(64 * 1024, scan_remaining))
+                        scan_remaining -= len(chunk)
+                        line.extend(chunk)
+                        if chunk.endswith(b"\n") or not chunk or file.tell() >= size:
+                            if _PYTHON_DEFINITION.match(line.decode("utf-8", errors="replace")):
+                                reason = (
+                                    "too large"
+                                    if size > _REVIEW_MODULE_BYTES
+                                    else "total size limit"
+                                )
+                                skipped.append(SkippedReviewModule(path, reason))
+                                break
+                            line.clear()
+                        if not chunk or file.tell() >= size:
+                            break
+                    else:
+                        skipped.append(SkippedReviewModule(path, "not scanned"))
+                continue
+
+            data = workspace.read(path, limit=size)
+            remaining -= len(data)
+            source = data.decode("utf-8")
+            tree = ast.parse(source)
+        except (OSError, PathEscapeError, SyntaxError, ValueError, RecursionError):
             continue
-        stem = re.sub(r"[^a-zA-Z0-9_]+", "_", path)[:100]
-        suffix = hashlib.sha256(path.encode("utf-8")).hexdigest()[:12]
-        yield f"review_{stem}_{suffix}", data, path, False
+        if any(
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            for node in tree.body
+        ):
+            stem = re.sub(r"[^a-zA-Z0-9_]+", "_", path)[:100]
+            suffix = hashlib.sha256(path.encode("utf-8")).hexdigest()[:12]
+            yield f"review_{stem}_{suffix}", source, path
 
 
 def review_modules(
@@ -532,32 +607,18 @@ def review_modules(
     }
     windows, _ = _command_windows(store, subtask)
     paths.update(path for path, _ in _workspace_outputs(workspace, windows))
-    sources = _review_sources(workspace, paths, artifact, skipped)
+    candidates = {
+        path
+        for path in paths
+        if _is_workspace_output(path)
+        and (suffix := Path(path).suffix.lower()) != ".py"
+        and suffix not in _OTHER_OUTPUT_SUFFIXES
+    }
+    tainted = _untrusted_writes(store, subtask, workspace, [{"path": p} for p in candidates], [])
+    sources = _review_sources(workspace, candidates - tainted, artifact, skipped)
     modules: list[ReviewModule] = []
     used_names: set[str] = set()
-    remaining = _REVIEW_MODULE_BYTES
-    for base, data, origin, python_fence in sources:
-        size = len(data)
-        if size > _REVIEW_MODULE_BYTES:
-            if python_fence or _PYTHON_LINE.search(data[:_REVIEW_HEAD_BYTES]):
-                skipped.append(SkippedReviewModule(origin, "too large"))
-            continue
-        if size > remaining and (python_fence or _PYTHON_LINE.search(data[:_REVIEW_HEAD_BYTES])):
-            skipped.append(SkippedReviewModule(origin, "total size limit"))
-            continue
-        try:
-            source = data.decode("utf-8")
-            tree = ast.parse(source)
-        except (SyntaxError, ValueError, RecursionError):
-            continue
-        if not any(
-            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-            for node in tree.body
-        ):
-            continue
-        if size > remaining:
-            skipped.append(SkippedReviewModule(origin, "total size limit"))
-            continue
+    for base, source, origin in sources:
         if not modules:
             directories: list[str] = []
             existing = list(workspace.iter_files(on_directory=directories.append))
@@ -575,7 +636,6 @@ def review_modules(
                 index += 1
         used_names.add(name.casefold())
         modules.append(ReviewModule(name, source, origin))
-        remaining -= size
     return tuple(modules)
 
 
