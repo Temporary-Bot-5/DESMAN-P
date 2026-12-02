@@ -817,7 +817,12 @@ def print_reply(
 ) -> dict[str, str] | None:
     """Print the reply, returning any result text fetched to display the inbox."""
     if as_json:
-        encoded = json.dumps(reply.model_dump(mode="json"), ensure_ascii=False)
+        encoded = json.dumps(
+            reply.display()
+            if isinstance(reply, p.OperatorReportDetail)
+            else reply.model_dump(mode="json"),
+            ensure_ascii=False,
+        )
         if ui.is_terminal_front():
             click.echo(encoded)
         else:
@@ -877,7 +882,11 @@ def print_reply(
                 _field(t("Kind"), reply.kind),
                 _field(t("Created"), ui.when(reply.created_at)),
                 json.dumps(
-                    reply.report.report.model_dump(mode="json"), ensure_ascii=False, indent=2
+                    reply.display()["report"]
+                    if reply.kind == "diagnostic"
+                    else reply.report.report.model_dump(mode="json"),
+                    ensure_ascii=False,
+                    indent=2,
                 ),
             )
         case p.OperatorNodes():

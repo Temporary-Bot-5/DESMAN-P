@@ -157,15 +157,11 @@ Sohbette DESMAN ile ilgili bir sorun anlatırsanız inceleyebileceğiniz bir bil
 
 Bildirim göndermek için ağa bağlı olmalısınız (5. bölüm).
 
-1. Sol alttaki **Sorun bildir** düğmesine basın.
-2. Ne yaptığınızı, ne beklediğinizi ve ne olduğunu yazın. Örneğin: “Mektup yazmasını istedim.
-   Görev üç adımın ikincisinde 20 dakikadır takılı kaldı.”
-3. Açılan pencerede operatöre gidecek **metnin tamamını** görürsünüz. Açıklamanızla birlikte
-   program ve sistem sürümleri yer alır. Okuyup “Evet” düğmesine basın.
-
-Anahtarlar bildirime eklenmez. DESMAN metinde anahtarınızı bulursa hiçbir şey göndermez.
-Sohbetler, profil ve görev dosyaları da gönderilmez. Belirli bir görevin geçmişini eklemek için
-`/global report --task NUMARA "açıklama"` yazın. Pencere tam olarak nelerin ekleneceğini gösterir.
+Geçerli sohbeti bildirmek için **Sorun bildir** düğmesini kullanın veya `/report [TEXT]` yazın. Tek
+bir görev için `/report task ID [TEXT]` kullanın. Onay penceresi kayıt adresini, özeti ve JSON
+önizleme dosyasının yolunu gösterir. Sohbetin tam metnini, görev sonuçlarını ve tanılama günlüğünü
+göndermeyi onaylamadan önce dosyayı inceleyin. Tanılama varsayılan olarak açıktır. `desman
+diagnostics off` komutuyla kapatabilirsiniz.
 
 Ağa bağlanamadığınız veya program açılmadığı için gönderemiyorsanız, sahibine her zamanki yoldan
 yazın. Mümkünse ekran görüntüsü ekleyin.

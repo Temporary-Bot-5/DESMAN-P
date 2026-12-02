@@ -1290,7 +1290,9 @@ def release_show(ctx: click.Context, number: int, as_json: bool) -> None:
 
 
 @cli.command("reports")
-@click.option("--kind", type=click.Choice(["bug", "memory"]), help="Only reports of this kind.")
+@click.option(
+    "--kind", type=click.Choice(["bug", "memory", "diagnostic"]), help="Only reports of this kind."
+)
 @_json_option
 @click.pass_context
 def reports(ctx: click.Context, kind: str | None, as_json: bool) -> None:
@@ -1318,9 +1320,14 @@ def report_group() -> None:
 
 @report_group.command("show")
 @click.argument("id")
+@click.option(
+    "--save",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Save the report JSON to a file.",
+)
 @_json_option
 @click.pass_context
-def report_show(ctx: click.Context, id: str, as_json: bool) -> None:
+def report_show(ctx: click.Context, id: str, as_json: bool, save: Path | None) -> None:
     """Show the exact submitted report."""
     conn = _read_db(ctx)
     try:
@@ -1328,11 +1335,21 @@ def report_show(ctx: click.Context, id: str, as_json: bool) -> None:
         if row is None:
             raise click.ClickException(t("No report matches {id}.", id=id))
         body = dict(row)
-        body["report"] = json.loads(body.pop("report_json"))
+        signed = protocol.SignedReport.model_validate_json(body.pop("report_json"))
+        body["report"] = signed.model_dump(mode="json")
+        if signed.report.kind == "diagnostic":
+            body = protocol.unpack(signed.report).model_dump(mode="json")
     finally:
         conn.close()
     exact = json.dumps(body, ensure_ascii=False, indent=2, sort_keys=True)
-    if as_json:
+    if save is not None:
+        try:
+            fd = os.open(save, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as file:
+                file.write(exact + "\n")
+        except OSError as exc:
+            raise click.ClickException(t("This report cannot be saved.")) from exc
+    elif as_json:
         click.echo(exact)
     else:
         ui.out(Text(exact))

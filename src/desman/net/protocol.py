@@ -8,9 +8,11 @@ provider, its model and the fingerprint of the API key (`openai_compat.key_id`),
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import unicodedata
+import zlib
 from collections import Counter
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
@@ -832,7 +834,115 @@ class MemoryShare(BaseModel):
         return self
 
 
-Report = Annotated[BugReport | MemoryShare, Field(discriminator="kind")]
+DiagnosticScope = Literal["chat", "task"]
+ReportKind = Literal["bug", "memory", "diagnostic"]
+MAX_DIAGNOSTIC_CONTENT: Final = 4 * 1024 * 1024
+
+
+class DiagnosticMeta(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    version: str = Field(max_length=64)
+    commit: str | None = Field(max_length=64)
+    python: str = Field(max_length=64)
+    system: str = Field(max_length=200)
+    language: str = Field(max_length=32)
+    data_schema: int = Field(ge=0)
+    config_schema: int = Field(ge=0)
+    text: str = Field(max_length=4000)
+    at: str = Field(max_length=40)
+    scope: DiagnosticScope
+    id: str = Field(max_length=64)
+
+
+class DiagnosticSession(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    id: str = Field(max_length=128)
+    created_at: str = Field(max_length=40)
+    messages: list[dict[str, Any]] = Field(max_length=MAX_DIAGNOSTIC_CONTENT)
+    chat_turns: list[dict[str, Any]] = Field(max_length=MAX_DIAGNOSTIC_CONTENT)
+    model_calls: list[dict[str, Any]] = Field(
+        default_factory=list, max_length=MAX_DIAGNOSTIC_CONTENT
+    )
+
+
+class DiagnosticTask(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    id: str = Field(max_length=128)
+    goal: str = Field(max_length=MAX_DIAGNOSTIC_CONTENT)
+    priority: int
+    tools: str = Field(max_length=64)
+    created_at: str = Field(max_length=40)
+    status: str = Field(max_length=64)
+    subtasks: list[dict[str, Any]] = Field(max_length=MAX_DIAGNOSTIC_CONTENT)
+    audit_log: list[dict[str, Any]] = Field(max_length=MAX_DIAGNOSTIC_CONTENT)
+    model_calls: list[dict[str, Any]] = Field(max_length=MAX_DIAGNOSTIC_CONTENT)
+    effects: list[dict[str, Any]] = Field(max_length=MAX_DIAGNOSTIC_CONTENT)
+    artifacts: list[dict[str, Any]] = Field(max_length=MAX_DIAGNOSTIC_CONTENT)
+
+
+class DiagnosticContent(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    meta: DiagnosticMeta
+    config: dict[str, Any] = Field(max_length=32)
+    environment: dict[str, bool | None] = Field(max_length=16)
+    session: DiagnosticSession | None
+    tasks: list[DiagnosticTask] = Field(max_length=MAX_DIAGNOSTIC_CONTENT)
+    operator_log: list[dict[str, Any]] = Field(max_length=MAX_DIAGNOSTIC_CONTENT)
+    network_log: list[dict[str, Any]] = Field(max_length=MAX_DIAGNOSTIC_CONTENT)
+    journal: list[dict[str, Any]] = Field(max_length=10_000)
+    truncated: dict[str, Annotated[int, Field(ge=0)]] = Field(default_factory=dict, max_length=4)
+
+    @model_validator(mode="after")
+    def _scope(self) -> DiagnosticContent:
+        if self.meta.scope == "chat" and self.session is None:
+            raise ValueError("chat report requires a session")
+        if self.meta.scope == "task" and (self.session is not None or len(self.tasks) != 1):
+            raise ValueError("task report requires exactly one task")
+        return self
+
+
+class DiagnosticReport(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    kind: Literal["diagnostic"] = "diagnostic"
+    version: str = Field(max_length=64)
+    commit: str | None = Field(max_length=64)
+    python: str = Field(max_length=64)
+    system: str = Field(max_length=200)
+    language: str = Field(max_length=32)
+    scope: DiagnosticScope
+    payload: str = Field(min_length=1, max_length=MAX_BODY)
+    content_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+def pack(content: DiagnosticContent) -> tuple[str, str]:
+    raw = canonical(content.model_dump(mode="json"))
+    if len(raw) > MAX_DIAGNOSTIC_CONTENT:
+        raise ValueError("diagnostic content is too large")
+    return base64.b64encode(zlib.compress(raw, 9)).decode("ascii"), hashlib.sha256(raw).hexdigest()
+
+
+def unpack(report: DiagnosticReport) -> DiagnosticContent:
+    decoder = zlib.decompressobj()
+    try:
+        raw = decoder.decompress(
+            base64.b64decode(report.payload, validate=True), MAX_DIAGNOSTIC_CONTENT + 1
+        )
+    except zlib.error as exc:
+        raise ValueError("invalid diagnostic compression") from exc
+    if len(raw) > MAX_DIAGNOSTIC_CONTENT or not decoder.eof or decoder.unused_data:
+        raise ValueError("invalid diagnostic stream")
+    if hashlib.sha256(raw).hexdigest() != report.content_sha256:
+        raise ValueError("diagnostic checksum mismatch")
+    content = DiagnosticContent.model_validate_json(raw)
+    if any(
+        getattr(report, field) != getattr(content.meta, field)
+        for field in ("version", "commit", "python", "system", "language", "scope")
+    ):
+        raise ValueError("diagnostic metadata mismatch")
+    return content
+
+
+Report = Annotated[BugReport | MemoryShare | DiagnosticReport, Field(discriminator="kind")]
 
 
 class SignedReport(BaseModel):
@@ -850,7 +960,11 @@ class SubmitReport(BaseModel):
 class ReportReceived(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     id: str
-    kind: Literal["bug", "memory"]
+    kind: ReportKind
+
+
+def report_limit(report: Report) -> int:
+    return MAX_BODY if report.kind == "diagnostic" else MAX_REPORT_BYTES
 
 
 def report_content(report: Report) -> bytes:
@@ -1090,7 +1204,6 @@ OperatorPrefix = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 OperatorDecision = Literal["accept", "again", "drop"]
 JobStatus = Literal["execute", "recheck", "accepted", "operator", "dropped", "expired"]
 ClusterStatus = Literal["waiting", "running", "operator", "accepted", "dropped", "expired"]
-ReportKind = Literal["bug", "memory"]
 
 
 class OperatorRequest(BaseModel):
@@ -1277,6 +1390,21 @@ class OperatorReport(OperatorReply):
 
 class OperatorReportDetail(OperatorReport):
     report: SignedReport
+    content: DiagnosticContent | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_content(self, serialize: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        record: dict[str, Any] = serialize(self)
+        if self.content is None:
+            record.pop("content", None)
+        return record
+
+    def display(self) -> dict[str, Any]:
+        record = self.model_dump(mode="json", exclude={"content"})
+        if self.report.report.kind == "diagnostic":
+            content = self.content or unpack(self.report.report)
+            record["report"] = content.model_dump(mode="json")
+        return record
 
 
 class OperatorReports(OperatorReply):

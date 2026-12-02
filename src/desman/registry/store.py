@@ -469,6 +469,25 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     CREATE INDEX search_expiry ON search_requests (asked_at)
         WHERE state = 'waiting' OR payload IS NOT NULL;
     """,
+    # Diagnostic reports (T.8).
+    """
+    ALTER TABLE reports RENAME TO reports_old;
+    CREATE TABLE reports (
+        id TEXT PRIMARY KEY,
+        node TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('bug', 'memory', 'diagnostic')),
+        report_json TEXT NOT NULL CHECK (json_valid(report_json)),
+        created_at TEXT NOT NULL
+    ) STRICT;
+    INSERT INTO reports SELECT * FROM reports_old;
+    DROP TABLE reports_old;
+    CREATE INDEX reports_kind_created ON reports(kind, created_at);
+    CREATE INDEX reports_node_created ON reports(node, created_at);
+    CREATE TRIGGER reports_no_update BEFORE UPDATE ON reports
+        BEGIN SELECT RAISE(ABORT, 'reports are append-only'); END;
+    CREATE TRIGGER reports_no_delete BEFORE DELETE ON reports
+        BEGIN SELECT RAISE(ABORT, 'reports are append-only'); END;
+    """,
 )
 
 

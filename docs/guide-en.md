@@ -165,16 +165,10 @@ If you describe a problem with DESMAN in the chat, it offers a report for you to
 
 A report needs the network connection (section 5).
 
-1. Press **Report a problem** at the bottom left.
-2. Describe what you did, what you expected and what happened. For example: "I asked for a
-   letter, the task has been stuck for 20 minutes at step 2 of 3".
-3. A window opens with the **exact text** that goes to the operator: your description and
-   the versions of the program and the system. Read it and press "Yes".
-
-Keys never get into a report: if DESMAN finds one of your keys in the text, nothing is sent.
-Chats, the profile and task files aren't sent either. To attach the history of a particular
-task, type `/global report --task NUMBER "description"` — the window shows exactly what will
-be added.
+Use **Report a problem** or type `/report [TEXT]` to report the current chat. Use `/report task ID
+[TEXT]` for one task. The confirmation shows the registry, a summary and the path to the exact JSON
+preview. Review the file before confirming that the full chat text, task results and diagnostic
+journal may be sent. The journal is on by default. Turn it off with `desman diagnostics off`.
 
 If you can't send it (the network doesn't connect, the program doesn't open), write to the
 owner as usual and, if you can, attach a screenshot.

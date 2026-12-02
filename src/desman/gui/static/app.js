@@ -1450,6 +1450,8 @@ function drawSettings() {
     text("p", d.personalize.consent, root);
     const on = settingInput(root, words.settings_personalize, d.personalize.on, "checkbox");
     settingAuto(root, () => ({section: "personalize", on: on.checked}));
+    const diagnostics = settingInput(root, words.settings_diagnostics, d.diagnostics, "checkbox");
+    settingAuto(root, () => ({section: "diagnostics", on: diagnostics.checked}), [diagnostics]);
     for (const note of d.personalize.notes) {
       const row = text("div", note.text, root);
       settingSave(row, {section: "forget", note: note.id, text: note.text}, words.forget);
@@ -2182,7 +2184,7 @@ function operatorReports(root, data) {
   operatorTable(root, [words.op_node, words.op_kind, words.op_created, words.op_details],
     data.reports.map(row => [row.node, row.kind, operatorDate(row.created_at),
       cell => operatorDetail(cell, "report", row.id,
-        d => JSON.stringify(d.report.report, null, 2))]));
+        d => JSON.stringify(d.kind === "diagnostic" ? d.report : d.report.report, null, 2))]));
 }
 
 function operatorLog(root, data) {

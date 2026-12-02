@@ -620,7 +620,7 @@ class Registry:
         """Store the report body authenticated by this request's node signature."""
         asked = _body(protocol.SubmitReport, body, caller)
         self._active(conn, caller)
-        if len(body) > protocol.MAX_REPORT_BYTES:
+        if len(body) > protocol.report_limit(asked.signed.report):
             raise Refused(Reason.MALFORMED, "report is too large", signer=caller.fingerprint)
         if asked.signed.signer != caller.fingerprint:
             raise Refused(
@@ -635,6 +635,13 @@ class Registry:
             )
         except (InvalidSignature, binascii.Error) as e:
             raise Refused(Reason.FORGED, "bad report signature", signer=caller.fingerprint) from e
+        if asked.signed.report.kind == "diagnostic":
+            try:
+                protocol.unpack(asked.signed.report)
+            except ValueError as exc:
+                raise Refused(
+                    Reason.MALFORMED, "invalid diagnostic report", signer=caller.fingerprint
+                ) from exc
         try:
             found, _ = store.submit_report(conn, caller.fingerprint, asked.signed, now)
         except store.ReportLimit:

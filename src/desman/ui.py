@@ -1035,7 +1035,10 @@ def ok(text: str) -> None:
 
 
 def warn(text: str, *, stderr: bool = False) -> None:
+    from desman.core import diag
+
     text = chat_hint(text)
+    diag.event("warning_shown", message=text)
     for rec in _recordings.get():
         rec.warnings.append(rec.redact(text))
     _record(notice_text("warn", text))
@@ -1044,7 +1047,10 @@ def warn(text: str, *, stderr: bool = False) -> None:
 
 
 def error(text: str) -> None:
+    from desman.core import diag
+
     text = chat_hint(text)
+    diag.event("error_shown", message=text)
     _record(notice_text("error", text))
     with _ui_writes():
         _front.error(text)

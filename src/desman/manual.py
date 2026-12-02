@@ -395,17 +395,15 @@ _TOPICS = (
     Topic(
         "globalsend",
         "Sending bug reports and shared memory to the registry",
-        "If you describe a DESMAN malfunction, the chat offers a report for you to review. `/global report TEXT` previews your description and system/version; "
-        "--task ID before TEXT adds bounded task status, descriptions and failure causes, never workspace files. "
-        "`/global share` previews aggregate stats; --failures includes failures and plan "
-        "fallbacks quoting your tasks and reviewers. --no-stats omits stats; choose at least one. "
-        "--days N (1–365, default 30) starts at UTC midnight N days ago. "
-        "Both require global join and a registry. Nothing is sent until --confirm HASH matches "
-        "the rebuilt exact body and destination; changed snapshots require another preview. "
-        "The chat shows the exact JSON in its confirmation window. Configured API keys block "
-        "sending. No profile, chat history, configuration or workspace files are included. "
-        "Sharing is one-shot, with no config change. The registry operator reads reports; "
-        "the limit is five new reports per node per kind per day.",
+        "For a malfunction, /report previews the current chat, or use /report task ID "
+        "for one task. The preview gives the registry, sizes, omissions and a local JSON file. "
+        "Confirm to send the full chat text, task results and local diagnostic journal. "
+        "The journal is on by default. /diagnostics off stops recording and /diagnostics clear "
+        "erases the journal. Both require confirmation in the chat. "
+        "The short /global report takes a description and optional --task ID. "
+        "/global share previews aggregate statistics and optionally failures. "
+        "Sending any report needs desman-global and a registry. CLI uploads require the preview "
+        "hash with --confirm. The registry limits each kind to five reports a day per node.",
     ),
     Topic(
         "messenger",

@@ -40,6 +40,8 @@ from desman import (
     actions,
     applying,
     config_cli,
+    diag_report,
+    diagnostics_cli,
     global_cli,
     i18n,
     improve,
@@ -1335,6 +1337,53 @@ def _global_share(ctx: Context, args: GlobalShareArgs) -> Proposal:
     return _global_report_window(ctx, config, signed)
 
 
+class DiagnosticArgs(Args):
+    action: Literal["status", "on", "off", "clear"] = "status"
+
+
+class FullReportArgs(Args):
+    scope: protocol.DiagnosticScope
+    ref: str | None = None
+    text: str = Field(default="", max_length=4000)
+
+
+def _diagnostic_kind(args: DiagnosticArgs) -> Kind:
+    return Kind.READ if args.action == "status" else Kind.CHANGE
+
+
+def _diagnostics(ctx: Context, args: DiagnosticArgs) -> Outcome | Proposal:
+    def apply() -> Outcome:
+        on = diagnostics_cli.perform(ctx.manager, ctx.store.conn, args.action)
+        diagnostics_cli.show(on)
+        return Outcome({"on": on})
+
+    if args.action == "status":
+        return apply()
+    return Proposal(
+        [
+            {
+                "on": t("Turn diagnostics on?"),
+                "off": t("Turn diagnostics off?"),
+                "clear": t("Clear the diagnostic journal?"),
+            }[args.action]
+        ],
+        apply,
+        confirm=True,
+    )
+
+
+def _full_report(ctx: Context, args: FullReportArgs) -> Proposal:
+    config = ctx.config()
+    ref = args.ref
+    if args.scope == "chat" and ref is None and ctx.session_id is not None:
+        ref = ctx.session_id()
+        if ref is None:
+            global_cli._report_ready(config)
+            raise click.ClickException(t("No session matches {id}.", id=""))
+    signed, _ = diag_report.build(ctx.store.conn, config, args.scope, ref, args.text)
+    return _global_report_window(ctx, config, signed)
+
+
 def _global_report_window(ctx: Context, config: Config, signed: protocol.SignedReport) -> Proposal:
     address = net.registry(config)
     assert address is not None
@@ -1345,6 +1394,12 @@ def _global_report_window(ctx: Context, config: Config, signed: protocol.SignedR
         ui.ok(t("Report sent to the registry as {id}.", id=sent.id))
         return Outcome(sent.model_dump())
 
+    if signed.report.kind == "diagnostic":
+        return Proposal(
+            [t("Registry: {address}", address=address), *diag_report.preview(signed.report)],
+            apply,
+            [global_cli.report_warning(signed.report)],
+        )
     return Proposal(
         [
             t("Send this bug report to {address}?", address=address)
@@ -2436,6 +2491,8 @@ def _operator_has_text(reply: BaseModel) -> bool:
             )
         case protocol.OperatorReportDetail():
             report = reply.report.report
+            if isinstance(report, protocol.DiagnosticReport):
+                return True
             if isinstance(report, protocol.BugReport):
                 return (
                     _has_text(
@@ -2473,7 +2530,11 @@ def _operator_read(
         client = operator_cli.connect(ctx.manager)
         reply = operator_cli.call(client, lambda c: action(c, args), scope)
         results = operator_cli.print_reply(client, reply)
-        data = reply.model_dump(mode="json")
+        data = (
+            reply.display()
+            if isinstance(reply, protocol.OperatorReportDetail)
+            else reply.model_dump(mode="json")
+        )
         if results:
             data["results"] = results
         if not results and not _operator_has_text(reply):
@@ -3257,10 +3318,26 @@ CATALOG: tuple[Entry, ...] = (
         aliases=("global",),
     ),
     Entry(
+        "diagnostics",
+        "Show, switch or clear the local diagnostics journal.",
+        DiagnosticArgs,
+        _diagnostic_kind,
+        _diagnostics,
+    ),
+    Entry(
+        "report chat",
+        "Offer a full diagnostic report for a DESMAN malfunction. Use scope chat for this "
+        "chat, or task with its ref. The person previews and confirms the report.",
+        FullReportArgs,
+        Kind.CHANGE,
+        _full_report,
+        aliases=("report task",),
+        typed_confirm=True,
+        private=("text",),
+    ),
+    Entry(
         "global report",
-        "Offer a report when the person describes a DESMAN malfunction. Use their description "
-        "and the visible command or task, never secrets or others' data. Set task for a relevant "
-        "task of this chat. The person reviews and confirms.",
+        "Preview a short bug report when explicitly requested. The person reviews and confirms.",
         GlobalReportArgs,
         Kind.CHANGE,
         _global_report,
@@ -3475,6 +3552,7 @@ _CLI_NAMES: dict[str, tuple[tuple[str, str], ...]] = {
     "global update": (("show", "action"), ("apply_release", "release"), ("revert", "release")),
 }
 _CHAT_ONLY: dict[str, tuple[tuple[str, str], ...]] = {
+    "report chat": (("scope", "Choose chat or task."),),
     "run": (("title", "Chat tasks may have a separate short title."),),
     "config": (("section", "The chat can open one wizard section."),),
 }
@@ -3492,7 +3570,8 @@ _BY_NAME = {_folded(n): e for e in CATALOG for n in (e.name, *e.aliases)}
 
 
 def find(name: str) -> Entry | None:
-    return _BY_NAME.get(_folded(name))
+    folded = _folded(name)
+    return _BY_NAME.get("report chat" if folded == "report" else folded)
 
 
 def cli_command(root: click.Group, name: str) -> click.Command | None:
@@ -3876,6 +3955,8 @@ def parse_line(
             raw["keys"] = {
                 k: v for k, v in tuning_cli.parse_keys(ctx.params["keys"]).items()
             } or None
+        if entry.name == "report chat":
+            raw["scope"] = path[-1]
         if entry.name == "personalize" and raw.get("on") is not None:
             raw["on"] = raw["on"] == "on"
         return entry, parse(entry, raw, config)

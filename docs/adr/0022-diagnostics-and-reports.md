@@ -120,3 +120,9 @@ what leaves and confirms); Claude signs the registry release tag and updates the
 - A registry older than this ADR refuses the new kind (`malformed`): the live registry is
   updated with the release (root-signed tag, ADR 0020).
 - The journal is best effort: a write may be lost (full disk, rights) without anyone noticing.
+- ADR 0005 said the page server keeps no logs. Its errors and tracebacks now go to this local,
+  redacted journal while diagnostics are on; still nothing is printed and nothing is sent
+  without a report the person confirms.
+- Sandbox events are not recorded: the `run_command` wrapper and the sandbox are protected
+  files, and their outcomes already reach the task's audit and effects.
+- Chat reports include the chat's own model calls (interlocutor, compaction, retelling).

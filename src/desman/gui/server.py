@@ -6,6 +6,7 @@ import hmac
 import json
 import secrets
 import sqlite3
+import sys
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -22,7 +23,7 @@ from pydantic import ValidationError
 
 from desman import messenger_cli, task_files, ui
 from desman.config import ConfigError, open_config
-from desman.core import db
+from desman.core import db, diag
 from desman.gui.front import WebFront
 from desman.gui.panels import snapshot
 from desman.i18n import language, t
@@ -129,6 +130,7 @@ def strings() -> dict[str, str]:
         "remove_desman": t("Remove DESMAN"),
         "purge_desman": t("Also delete my data, keys and chat history"),
         "default_interface": t("Default interface"),
+        "settings_diagnostics": t("Diagnostics"),
         "settings_personalize": t("Personalisation"),
         "settings_behaviour": t("Conversation"),
         "download": t("Download"),
@@ -482,7 +484,8 @@ class Server:
             if url.path in {"/sessions", "/tasks", "/modules", "/settings"}:
                 try:
                     return self._json(snapshot(self.database, url.path[1:], self.front))
-                except (sqlite3.Error, ConfigError, OSError):
+                except (sqlite3.Error, ConfigError, OSError) as exc:
+                    diag.exception("page_request", exc)
                     return Response(503)
             if url.path == "/registries":
                 from desman import global_cli
@@ -492,7 +495,8 @@ class Server:
                     if config.network.enabled:
                         return self._json({"registries": [], "error": None})
                     return self._json(global_cli.registry_report(config))
-                except (ConfigError, OSError):
+                except (ConfigError, OSError) as exc:
+                    diag.exception("page_request", exc)
                     return Response(503)
             if url.path == "/operator":
                 from desman.gui.operator import snapshot as operator_snapshot
@@ -501,7 +505,8 @@ class Server:
                     return self._json(operator_snapshot(query))
                 except ValueError:
                     return Response(400)
-                except (ConfigError, OSError):
+                except (ConfigError, OSError) as exc:
+                    diag.exception("page_request", exc)
                     return Response(503)
             if url.path == "/usage":
                 from desman.config_cli import parse_window, usage_since, usage_view
@@ -517,7 +522,8 @@ class Server:
                     return self._json(redact_snapshot(result, redact_keys))
                 except (click.BadParameter, ValueError, OverflowError):
                     return Response(400)
-                except (sqlite3.Error, ConfigError, OSError):
+                except (sqlite3.Error, ConfigError, OSError) as exc:
+                    diag.exception("page_request", exc)
                     return Response(503)
             if url.path == "/source-models":
                 from desman.gui.front import redact_keys
@@ -533,7 +539,8 @@ class Server:
                     return self._json(redact_snapshot(result, redact_keys))
                 except (ValueError, LookupError):
                     return Response(400)
-                except (ConfigError, OSError):
+                except (ConfigError, OSError) as exc:
+                    diag.exception("page_request", exc)
                     return Response(503)
             if url.path == "/local-models":
                 from desman.gui.front import redact_keys
@@ -554,7 +561,8 @@ class Server:
                             redact_keys,
                         )
                     )
-                except (ConfigError, OSError):
+                except (ConfigError, OSError) as exc:
+                    diag.exception("page_request", exc)
                     return Response(503)
             if url.path == "/strings.json":
                 return self._json(strings())
@@ -611,8 +619,9 @@ class QuietHTTPServer(ThreadingHTTPServer):
     """Keep transport failures out of the chat's captured stdout and stderr."""
 
     def handle_error(self, request: socket | tuple[bytes, socket], client_address: object) -> None:
-        # ADR 0005: no server logs, including tracebacks and request details.
-        pass
+        error = sys.exc_info()[1]
+        if error is not None:
+            diag.exception("page_request", error)
 
 
 def http_server(app: Server) -> ThreadingHTTPServer:

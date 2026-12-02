@@ -114,6 +114,8 @@ def run(manager: ConfigManager) -> None:
     _docker(session)
     config.permissions = _permissions(config.permissions)
     config.personalize = ask_personalize(config.personalize)
+    if config.diagnostics:
+        ui.note(t("Diagnostics are on. Turn them off with `desman diagnostics off`."))
     if ui.confirm(t("Set up how the interlocutor talks to you?"), default=False):
         config.behaviour = ask_behaviour(config.behaviour, config)
     network = ask_network(config)

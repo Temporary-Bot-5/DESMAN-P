@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -43,7 +44,7 @@ def test_report_action(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
 
     def send(*args: Any, **kwargs: Any) -> protocol.ReportReceived:
         sent.append(args[2])
-        return protocol.ReportReceived(id="receipt", kind="bug")
+        return protocol.ReportReceived(id="receipt", kind="diagnostic")
 
     monkeypatch.setattr(Chat, "_confirmed", confirmed)
     monkeypatch.setattr(global_cli, "send_report", send)
@@ -52,10 +53,12 @@ def test_report_action(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
     assert len(sessions.messages(session)) == 1
     output = "\n".join(m.text for m in sessions.messages(sessions.terminal()))
     assert "private-key-marker" not in output
-    if mode in ("send", "decline"):
+    if mode in ("send", "decline", "secret"):
         assert len(previews) == 1
-        payload = json.loads(previews[0].split("\n", 1)[1])
-        assert payload["signed"]["report"]["text"] == description
+        path = Path(previews[0].split("Preview file: ", 1)[1])
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        assert payload["meta"]["text"] == ("[key removed]" if mode == "secret" else description)
+        assert payload["session"]["messages"][0]["text"] == "open chat"
     else:
         assert not previews
     assert len(sent) == int(mode == "send")
@@ -81,7 +84,9 @@ def test_report_uses_page_text_and_confirmation(monkeypatch: pytest.MonkeyPatch)
     open_config().save(config)
     sign.node_key(sign.default_node_key_path())
     conn = db.open_db(":memory:")
-    chat = Chat(Sessions(conn))
+    history = Sessions(conn)
+    session = history.add(None, Role.USER, "Open chat").session_id
+    chat = Chat(history, session_id=session)
     front = WebFront()
     prompts: list[dict[str, Any]] = []
     sent: list[Any] = []
@@ -112,7 +117,8 @@ def test_report_uses_page_text_and_confirmation(monkeypatch: pytest.MonkeyPatch)
     thread.join(3)
     assert not thread.is_alive()
     assert [p["kind"] for p in prompts] == ["text", "confirm"]
-    assert "Page problem" in str(prompts[1])
+    assert "Preview file" in str(prompts[1])
+    assert "Page problem" not in str(prompts[1])
     assert "registry.test" in str(prompts[1])
     assert not sent
     assert "Nothing changed" in chat.sessions.messages(chat.sessions.terminal())[-1].text

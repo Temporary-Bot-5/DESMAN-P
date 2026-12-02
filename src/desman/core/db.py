@@ -39,11 +39,14 @@ class SchemaVersionError(RuntimeError):
     """The database was created by a newer DESMAN than this one."""
 
 
+def data_dir() -> Path:
+    """$DESMAN_DATA_DIR or ~/.local/share/desman."""
+    override = os.environ.get(DATA_DIR_ENV)
+    return Path(override) if override else Path.home() / ".local" / "share" / "desman"
+
+
 def default_db_path() -> Path:
-    """$DESMAN_DATA_DIR/desman.db or ~/.local/share/desman/desman.db."""
-    data_dir = os.environ.get(DATA_DIR_ENV)
-    base = Path(data_dir) if data_dir else Path.home() / ".local" / "share" / "desman"
-    return base / "desman.db"
+    return data_dir() / "desman.db"
 
 
 def to_iso(moment: datetime) -> str:

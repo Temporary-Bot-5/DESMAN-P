@@ -49,7 +49,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from desman.core import calls, db, webguard
+from desman.core import calls, db, diag, webguard
 from desman.core.context import (
     DEFAULT_BUDGET_TOKENS,
     Context,
@@ -562,6 +562,16 @@ class Coordinator:
         before_tick: Callable[[], None] | None = None,
     ) -> bool:
         """One pass over the task (or every task, for None); returns whether anything moved."""
+        with diag.context(task=task_id):
+            try:
+                return self._tick(task_id, events, before_tick)
+            except Exception as exc:
+                diag.exception("coordinator", exc)
+                raise
+
+    def _tick(
+        self, task_id: str | None, events: list[str], before_tick: Callable[[], None] | None
+    ) -> bool:
         if self.gate is not None:
             self.gate()
         if before_tick is not None:
@@ -590,7 +600,8 @@ class Coordinator:
             if token is None:
                 continue  # another worker is on it, or it was decided meanwhile
             try:
-                progressed |= self._review(subtask, token, events)
+                with diag.context(task=subtask.task_id):
+                    progressed |= self._review(subtask, token, events)
             finally:
                 self.store.release_review(subtask.id, token)  # a no-op after a verdict
             self._changed()
@@ -619,7 +630,8 @@ class Coordinator:
         while claimed is not None:
             self._changed()
             self.executed += 1
-            self._execute(claimed, task_id, events, can_preempt=can_preempt)
+            with diag.context(task=claimed.task_id):
+                self._execute(claimed, task_id, events, can_preempt=can_preempt)
             self._changed()
             if blocked is not None:
                 raise blocked
@@ -829,6 +841,7 @@ class Coordinator:
             # The attempt asked for a forbidden path: try again, differently.
             outcome = Failure(kind=FailureKind.QUALITY, reason=f"path refused: {e}")
         except Exception as e:  # an executor bug or crash: the attempt was interrupted
+            diag.exception("executor", e)
             outcome = Failure(
                 kind=FailureKind.TRANSIENT, reason=f"executor raised {type(e).__name__}: {e}"
             )
@@ -1359,6 +1372,7 @@ class Coordinator:
             if review.kind is FailureKind.QUALITY:
                 review = review.model_copy(update={"kind": FailureKind.TRANSIENT})
         except (Exception, ValidationError) as e:
+            diag.exception("reviewer", e)
             review = Failure(
                 kind=FailureKind.TRANSIENT, reason=f"reviewer raised {type(e).__name__}: {e}"
             )
