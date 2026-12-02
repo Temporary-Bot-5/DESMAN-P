@@ -45,6 +45,7 @@ from pydantic import ValidationError
 
 from desman.core import db
 from desman.net import operator_records, protocol, sign
+from desman.net.seal import message_text
 from desman.net.sign import Reason, Refused
 from desman.registry import store, work
 
@@ -302,6 +303,19 @@ def _unnamed(
     ]
 
 
+def _leader_exclusions(conn: sqlite3.Connection, task: str) -> set[str]:
+    """A successor must be able to rely on the cluster's existing and pending rechecks."""
+    rows = conn.execute(
+        "SELECT v.node FROM jobs j JOIN results v ON v.job = j.id AND v.round = j.round"
+        " WHERE j.cluster = ? AND j.status = 'accepted' AND v.kind = 'verdict'"
+        " AND v.outcome = 'accept'"
+        " UNION SELECT l.node FROM jobs j JOIN leases l ON l.job = j.id"
+        " WHERE j.cluster = ? AND l.stage = 'recheck' AND l.ended IS NULL",
+        (task, task),
+    )
+    return work.cluster_operators(conn, task) | {r["node"] for r in rows}
+
+
 def _may_lead(believed: sign.Trust, found: store.Node, excluded: set[str]) -> bool:
     # The root and operators lead no cluster (a node would refuse the appointment).
     return (
@@ -349,7 +363,7 @@ def why_waiting(
         return "appointer_not_assigned", len(pool)
     if believed.fresh() is not None:
         return "trust_list", len(pool)
-    excluded = work.cluster_operators(conn, task.id)
+    excluded = _leader_exclusions(conn, task.id)
     leader = next((node for node in pool if _may_lead(believed, node, excluded)), None)
     if not _ready(believed, pool, excluded):
         # naming their owners is what is missing if, named, they would make the cluster
@@ -423,7 +437,11 @@ def settle(
     back `again` (its result → a new plan version; a job that gave up → lent again from the
     start or replanned if no reviewer is left; operators lost → counted from zero),
     or `drop` it (its jobs with it)."""
-    note = note.strip()[:2000]
+    note = note.replace("\r\n", "\n").strip()[:2000]
+    try:
+        message_text(note)
+    except ValueError as e:
+        raise SettleError("invalid_note") from e
     moment = db.to_iso(now)
     with store.write_transaction(conn):
         found = cluster_task(conn, id)
@@ -590,10 +608,10 @@ def tick(
         for found in waiting:  # the oldest first
             if len(pool) < NEEDED:
                 break
-            excluded = work.cluster_operators(conn, found.id)
+            excluded = _leader_exclusions(conn, found.id)
             leader = next((node for node in pool if _may_lead(believed, node, excluded)), None)
             if leader is None:
-                continue  # its former operators may still lead a newer one
+                continue  # a node excluded here may still lead a newer cluster
             members = _members(leader, pool, sign.MAX_MEMBERS)
             if not members:
                 continue
@@ -805,6 +823,23 @@ def _renew(
         return  # nodes would refuse it too: the operator is replaced when its term ends
 
 
+def _wire_text(text: str | None) -> str | None:
+    """Bound snapshot text, including notes kept before settlement validated them."""
+    if text is None:
+        return None
+    text = text[:2000]
+    try:
+        return message_text(text)
+    except ValueError:
+        clean = []
+        for char in text:
+            try:
+                clean.append(message_text(char))
+            except ValueError:
+                clean.append("�")
+        return "".join(clean)
+
+
 def _operator_state(conn: sqlite3.Connection, found: ClusterTaskRow) -> protocol.ClusterState:
     every = appointments(conn, found.cluster)
     jobs = []
@@ -829,14 +864,27 @@ def _operator_state(conn: sqlite3.Connection, found: ClusterTaskRow) -> protocol
             if row is not None:
                 result = sign.Signed.model_validate_json(row["signed_json"])
                 result_key = row["public_key"]
+        # Only verdicts for the displayed result can prove its acceptance.
+        verdicts = [
+            h.signed
+            for h in handed
+            if h.kind == "verdict" and h.signed.record.body.get("result") == job.result
+        ]
+        verdict_keys: dict[str, str] = {}
+        for verdict in reversed(verdicts):
+            if len(verdict_keys) >= protocol.MAX_VERDICT_KEYS:
+                break
+            if (node := store.node(conn, verdict.record.signer)) is not None:
+                verdict_keys[node.fingerprint] = node.public_key
         jobs.append(
             protocol.ClusterJobState(
                 job=job.signed,
                 status=job.status,
-                reason=job.reason,
+                reason=_wire_text(job.reason),
                 result=result,
                 result_key=result_key,
-                verdicts=[h.signed for h in handed if h.kind == "verdict"],
+                verdicts=[v for v in verdicts if v.record.signer in verdict_keys],
+                verdict_keys=verdict_keys,
             )
         )
     results = records(conn, found.cluster, sign.RecordKind.CLUSTER_RESULT)
@@ -849,7 +897,7 @@ def _operator_state(conn: sqlite3.Connection, found: ClusterTaskRow) -> protocol
         plans=records(conn, found.cluster, sign.RecordKind.CLUSTER_PLAN),
         jobs=jobs,
         result=results[-1] if results else None,
-        note=found.note,
+        note=_wire_text(found.note),
         replan=found.replan,
         dropped_nodes=sorted(set(dropped_nodes)) if found.replan else [],
     )

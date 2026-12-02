@@ -2385,5 +2385,6 @@ MESSAGES.update(
         "The key could not be checked: no available model.": "Der Schlüssel konnte nicht geprüft werden: kein Modell verfügbar.",
         'Put text with spaces in double quotes, e.g. "like this".': 'Setzen Sie Text mit Leerzeichen in doppelte Anführungszeichen, z. B. "wie hier".',
         "DESMAN is thinking… {seconds} s": "DESMAN denkt nach… {seconds} s",
+        "The note has control or text-direction characters; remove them.": "Die Notiz enthält Steuer- oder Textrichtungszeichen; entfernen Sie sie.",
     }
 )

@@ -2429,5 +2429,6 @@ MESSAGES.update(
         "The key could not be checked: no available model.": "Не вдалося перевірити ключ: немає доступної моделі.",
         'Put text with spaces in double quotes, e.g. "like this".': 'Текст із пробілами беріть у подвійні лапки, наприклад "ось так".',
         "DESMAN is thinking… {seconds} s": "DESMAN думає… {seconds} с",
+        "The note has control or text-direction characters; remove them.": "У примітці є керівні символи або символи напрямку тексту; приберіть їх.",
     }
 )

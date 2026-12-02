@@ -9,11 +9,11 @@
 # Relative to the package (src/desman).
 [package]
 # The tool policy and the code that enforces it.
-"policy.toml" = "7813a26348d64d2e4b1101cf5c8d78933baccfd066e4b7ef963b680523c49474"
-"core/policy.py" = "4c44417650f7925bbdabb7937b8775c7e9b337bc851be0c2047d29475800dd54"
+"policy.toml" = "66fec891ef3ca3e439210d175336b936a09989489e347e7ad9d02b3043902126"
+"core/policy.py" = "5a848ffb1aa647c19f1e46d067be807e42fe4093076c79e59c0502b8d09c93ca"
 "core/tools.py" = "b9387a17b9790bee51bfd5f335ad375dd3efacc99c8140d9b7ed6c0daae92f05"
-"core/coordinator.py" = "36818e136718da809ce16ae5c5a3e69ed2b5b2ba97a0ad3e67a051c7cc9fc8dc"
-"runs.py" = "5770079eeb2db94fb4723cdacf43cba1722232ece98f4b4b3a699e149a6f70bf"
+"core/coordinator.py" = "78d3922b7b42db1bd6e73348a3636feb0f0b4a7db7bca31184dedac47b66e885"
+"runs.py" = "40eca953da23d417c3bed57144f303ad43aff74019207c3dbd4eec394197c62d"
 "core/web.py" = "21dc980b5b2122d387a8b72ed28227eedd6db684a2ebb32790c469ff94a30f9c"
 "core/webguard.py" = "ac1ad60cdfb9f9bcd23949c9ec767c34438e4cb4c04840bd6b6afb7e4125474a"
 # The reviewer (and the executor it judges).
@@ -38,7 +38,7 @@
 # desman-global (ADR 0004): the root of trust and the code that checks signatures by it,
 # records and requests alike, and the registry catalog checked by it.
 "net/root.pub" = "1212bec4b18e53e1025fd017bfe26f2a2416e5180cd262724e3a175594372a2d"
-"net/sign.py" = "28b64ab3871a7ee1c665f611cbe7fd78e857c3557ac90815fa8d8cf1b0d061b8"
+"net/sign.py" = "390dc3b75d28e32a8e99c29a9ac165e79f7a0ab2a6dad64434b0da2219a76f09"
 "net/request.py" = "c2e14185a19dcdcbe19fc2abf121ac9c85e2ca410f69e600d2e102dbfa7a88b6"
 "net/catalog.py" = "fd044807953a3e93d5dc31fc3799b6931d6ba8de440c400c26662bec151e78b4"
 # The scripted model every test of agents runs on.

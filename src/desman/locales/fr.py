@@ -2392,5 +2392,6 @@ MESSAGES.update(
         "The key could not be checked: no available model.": "Impossible de vérifier la clé : aucun modèle disponible.",
         'Put text with spaces in double quotes, e.g. "like this".': 'Mettez le texte contenant des espaces entre guillemets doubles, par exemple "comme ceci".',
         "DESMAN is thinking… {seconds} s": "DESMAN réfléchit… {seconds} s",
+        "The note has control or text-direction characters; remove them.": "La note contient des caractères de contrôle ou de direction du texte ; supprimez-les.",
     }
 )

@@ -2207,5 +2207,6 @@ MESSAGES.update(
         "The key could not be checked: no available model.": "无法验证密钥：没有可用的模型。",
         'Put text with spaces in double quotes, e.g. "like this".': '请将含空格的文本放在双引号内，例如 "像 这样"。',
         "DESMAN is thinking… {seconds} s": "DESMAN 正在思考… {seconds} 秒",
+        "The note has control or text-direction characters; remove them.": "备注中含有控制字符或文本方向字符，请删除它们。",
     }
 )

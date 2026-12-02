@@ -2373,5 +2373,6 @@ MESSAGES.update(
         "The key could not be checked: no available model.": "कुंजी की जाँच नहीं हो सकी: कोई मॉडल उपलब्ध नहीं है।",
         'Put text with spaces in double quotes, e.g. "like this".': 'रिक्त स्थान वाले पाठ को दोहरे उद्धरण चिह्नों में रखें, जैसे "इस तरह"।',
         "DESMAN is thinking… {seconds} s": "DESMAN सोच रहा है… {seconds} से",
+        "The note has control or text-direction characters; remove them.": "नोट में नियंत्रण या पाठ-दिशा वर्ण हैं; उन्हें हटाएँ।",
     }
 )

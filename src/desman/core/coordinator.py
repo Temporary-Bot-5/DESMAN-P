@@ -77,7 +77,8 @@ from desman.core.models import (
     SubtaskSpec,
     Tools,
 )
-from desman.core.policy import Access, executor_access
+from desman.core.policy import Access, Policy, PolicyError, default_policy, executor_access
+from desman.core.policy import Role as PolicyRole
 from desman.core.retry import FailureKind, Strategies, Strategy, strategy_for
 from desman.core.sandbox import SANDBOX_RETRY_SECONDS, SandboxUnavailable, disk_still_low
 from desman.core.states import Actor, SubtaskStatus, TaskStatus
@@ -330,6 +331,7 @@ class Crew:
     providers: Labels | Callable[[Subtask], Labels] | None = None
     planner: LLM | None = None
     step_seconds: int = 0
+    cluster_access: Access | None = None
 
 
 class RunResult(BaseModel):
@@ -623,6 +625,22 @@ class Coordinator:
             return self.network
         return Crew(self.executor, self.reviewer, self.access, self.strategies, self.providers)
 
+    def _access(self, subtask: Subtask, crew: Crew) -> Access | None:
+        if self.store.cluster_code(subtask.task_id) is False:
+            # Never fall back to the crew's own access: that one may run code (ADR 0021).
+            if crew.cluster_access is not None:
+                return crew.cluster_access
+            if crew.access is None:
+                try:
+                    policy = default_policy()
+                except PolicyError:
+                    policy = Policy()  # no policy read: no tools at all
+                return Access(policy, PolicyRole.NETWORK_CLUSTER_EXECUTOR)
+            return Access(
+                crew.access.policy, PolicyRole.NETWORK_CLUSTER_EXECUTOR, crew.access.switches
+            )
+        return crew.access
+
     def _for(self, role: calls.Role, subtask: Subtask) -> calls.Purpose:
         return calls.Purpose(role, task_id=subtask.task_id, subtask_id=subtask.id)
 
@@ -705,7 +723,7 @@ class Coordinator:
                     and "document" not in subtask.inputs
                 )
                 strategy = crew.strategies(attempt, split=can_split, **avoid)
-            tools = self._toolbox(subtask, journal, heartbeat, crew.access)
+            tools = self._toolbox(subtask, journal, heartbeat, self._access(subtask, crew))
             if subtask.runs_code and strategy is not Strategy.COMBINE:
                 missing = tools.refusal(RUN_TOOL)
                 if missing is not None:
@@ -1074,7 +1092,7 @@ class Coordinator:
         tool = self.tools.get(RUN_TOOL) if self.tools is not None else None
         if tool is None:
             return ReviewTestRun(ran=False, reason_not_run="run_command unavailable")
-        access = self._crew(subtask).access or executor_access()
+        access = self._access(subtask, self._crew(subtask)) or executor_access()
         if reason := access.refusal(tool):
             return ReviewTestRun(ran=False, reason_not_run=reason)
         if isinstance(self.review_tests, ReviewTestRunner):

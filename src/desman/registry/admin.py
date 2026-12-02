@@ -562,6 +562,10 @@ def settle_cluster(
     try:
         return clusters.settle(conn, task_id, decision, now, note=note)
     except clusters.SettleError as e:
+        if e.status == "invalid_note":
+            raise AdminError(
+                t("The note has control or text-direction characters; remove them.")
+            ) from e
         raise AdminError(
             t(
                 "Cluster task {id} is {status}: it cannot be settled with {decision}.",

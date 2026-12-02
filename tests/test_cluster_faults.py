@@ -22,11 +22,22 @@ __all__ = ["runs", "machine", "operator", "registry_db", "root", "root_pub", "wo
 
 
 def offer(
-    m: Machine, signed: sign.Signed, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+    m: Machine,
+    signed: sign.Signed,
+    state: protocol.ClusterState,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A hostile registry offers a signed record; the real node must refuse it."""
+    is_cluster = signed.record.kind is sign.RecordKind.CLUSTER_JOB
     offered = protocol.Work(
-        lease="a" * 32, expires_at=clock() + timedelta(minutes=10), stage="execute", task=signed
+        lease="a" * 32,
+        expires_at=clock() + timedelta(minutes=10),
+        stage="execute",
+        task=signed,
+        cluster_task=state.task if is_cluster else None,
+        cluster_plan=state.plans[0] if is_cluster else None,
+        appointments=state.appointments if is_cluster else [],
     )
     with monkeypatch.context() as patch:
         real_call = node._call
@@ -98,7 +109,7 @@ def test_forged_appointment(
             clusters.hand_in(
                 conn, caller, protocol.ClusterHandIn(record=signed), root.public, clock()
             )
-    offer(machines[1], signed, clock, monkeypatch)
+    offer(machines[1], signed, state, clock, monkeypatch)
 
 
 def test_appointment_over_thirty_minutes(
@@ -184,7 +195,7 @@ def test_operator_outside_its_authority(
             clusters.hand_in(
                 conn, caller, protocol.ClusterHandIn(record=signed), root.public, clock()
             )
-    offer(machines[1], signed, clock, monkeypatch)
+    offer(machines[1], signed, state, clock, monkeypatch)
 
 
 def test_revoked_appointer_stops_cluster(
@@ -255,7 +266,7 @@ def test_revoked_appointer_stops_cluster(
             )
             assert why == "appointer_not_assigned"
     # Trust refresh has invalidated the revoked appointer's appointments on each device.
-    offer(machines[1], state.jobs[0].job, clock, monkeypatch)
+    offer(machines[1], state.jobs[0].job, state, clock, monkeypatch)
     from click.testing import CliRunner
 
     from desman.registry import cli as registry_cli

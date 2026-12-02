@@ -2282,5 +2282,6 @@ MESSAGES.update(
         "The key could not be checked: no available model.": "Anahtar doğrulanamadı: kullanılabilir model yok.",
         'Put text with spaces in double quotes, e.g. "like this".': 'Boşluk içeren metni çift tırnak içine alın, örneğin "bunun gibi".',
         "DESMAN is thinking… {seconds} s": "DESMAN düşünüyor… {seconds} sn",
+        "The note has control or text-direction characters; remove them.": "Notta kontrol veya metin yönü karakterleri var; bunları kaldırın.",
     }
 )

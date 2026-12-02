@@ -90,3 +90,52 @@ def test_a_later_plan_may_move_a_code_run_but_never_add_or_rewrite_one() -> None
     assert not protocol.code_runs_kept(before, [n("A"), n("B, then more", 0, code=True)])
     assert not protocol.code_runs_kept(before, [n("A", code=True), n("B", 0, code=True)])
     assert not protocol.code_runs_kept(before, [n("B", code=True), n("B", 0, code=True)])
+
+
+@pytest.mark.parametrize("index", [-1, protocol.MAX_PLAN_NODES])
+def test_dropped_node_indexes_fit_the_protocol_limit(index: int) -> None:
+    with pytest.raises(ValidationError, match="dropped_nodes"):
+        protocol.ClusterState(dropped_nodes=[index])
+
+
+@pytest.mark.parametrize("value", ["x" * 2001, "bad\x1b", "bad\u202e"])
+def test_snapshot_note_and_reason_are_bounded(value: str) -> None:
+    with pytest.raises(ValidationError, match="note"):
+        protocol.ClusterState(note=value)
+    with pytest.raises(ValidationError, match="reason"):
+        protocol.ClusterJobState.model_validate({"reason": value})
+
+
+def test_work_requires_cluster_evidence_only_for_cluster_jobs() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from desman.net import sign
+
+    now = datetime.now(UTC)
+    key = sign.NodeKey.generate()
+
+    def signed(kind: sign.RecordKind) -> sign.Signed:
+        return sign.sign(key, kind, {}, issued_at=now, lifetime=timedelta(days=1))
+
+    common = {"lease": "a" * 32, "expires_at": now, "stage": "execute"}
+    ordinary = protocol.Work.model_validate({**common, "task": signed(sign.RecordKind.TASK)})
+    assert set(ordinary.model_dump()) == {
+        "lease",
+        "expires_at",
+        "stage",
+        "task",
+        "result",
+        "result_key",
+    }
+    task = signed(sign.RecordKind.CLUSTER_TASK)
+    plan = signed(sign.RecordKind.CLUSTER_PLAN)
+    cluster_job = signed(sign.RecordKind.CLUSTER_JOB)
+    for partial in ({}, {"cluster_task": task}, {"cluster_plan": plan}):
+        with pytest.raises(ValidationError, match="requires its signed task and plan"):
+            protocol.Work.model_validate({**common, "task": cluster_job, **partial})
+    with pytest.raises(ValidationError, match="only a cluster job"):
+        protocol.Work.model_validate({**ordinary.model_dump(), "cluster_task": task})
+    work = protocol.Work.model_validate(
+        {**common, "task": cluster_job, "cluster_task": task, "cluster_plan": plan}
+    )
+    assert protocol.Work.model_validate_json(work.model_dump_json()) == work

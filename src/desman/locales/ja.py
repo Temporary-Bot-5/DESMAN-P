@@ -2238,5 +2238,6 @@ MESSAGES.update(
         "The key could not be checked: no available model.": "利用できるモデルがないため、キーを確認できませんでした。",
         'Put text with spaces in double quotes, e.g. "like this".': '空白を含むテキストは二重引用符で囲んでください。例 "この ように"。',
         "DESMAN is thinking… {seconds} s": "DESMAN が考えています… {seconds} 秒",
+        "The note has control or text-direction characters; remove them.": "メモに制御文字またはテキスト方向文字が含まれています。削除してください。",
     }
 )

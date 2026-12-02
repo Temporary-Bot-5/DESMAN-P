@@ -1708,6 +1708,7 @@ def network_crew(
         code_rounds=MAX_TOOL_ROUNDS,  # lent models share their owners' quotas
         tz=UTC,  # another node rechecks: one date for both, wherever they are
     )
+    policy = access.policy if access is not None else _checked_policy()
     return Crew(
         jobs.executor(store.conn, executor, clock=store.clock),
         jobs.reviewer(
@@ -1718,7 +1719,13 @@ def network_crew(
             llm_reviewer(reviewer, clock=store.clock, tz=UTC),
             clock=store.clock,
         ),
-        access if access is not None else network_executor_access(_checked_policy(), config, load),
+        access if access is not None else network_executor_access(policy, config, load),
+        cluster_access=Access(
+            policy,
+            Role.NETWORK_CLUSTER_EXECUTOR,
+            read_policy=default_policy,
+            read_switches=_live_switches(config, load),
+        ),
         strategies=functools.partial(strategy_for, other_model=crew_models.other is not None),
         providers=crew_models.labels,
         planner=crew_models.for_(calls.Role.NETWORK_PLANNER),

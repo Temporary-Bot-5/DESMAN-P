@@ -2250,5 +2250,6 @@ MESSAGES.update(
         "The key could not be checked: no available model.": "사용 가능한 모델이 없어 키를 확인하지 못했습니다.",
         'Put text with spaces in double quotes, e.g. "like this".': '공백이 있는 텍스트는 큰따옴표로 감싸세요. 예 "이렇게 입력".',
         "DESMAN is thinking… {seconds} s": "DESMAN이 생각 중… {seconds}초",
+        "The note has control or text-direction characters; remove them.": "메모에 제어 문자나 텍스트 방향 문자가 있습니다. 제거하세요.",
     }
 )

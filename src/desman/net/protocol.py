@@ -348,6 +348,27 @@ class Work(BaseModel):
     result_key: PublicKeyText | None = None
     """For `recheck`: that node's public key, so the reviewer checks the signature itself."""
 
+    cluster_task: Signed | None = None
+    cluster_plan: Signed | None = None
+    appointments: list[Signed] = Field(default_factory=list, max_length=sign.MAX_APPOINTMENTS)
+
+    @model_serializer(mode="wrap")
+    def _wire(self, serialize: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = serialize(self)
+        if self.task.record.kind is not sign.RecordKind.CLUSTER_JOB:
+            for field in ("cluster_task", "cluster_plan", "appointments"):
+                data.pop(field, None)
+        return data
+
+    @model_validator(mode="after")
+    def _cluster_evidence(self) -> Work:
+        if self.task.record.kind is sign.RecordKind.CLUSTER_JOB:
+            if self.cluster_task is None or self.cluster_plan is None:
+                raise ValueError("a cluster job requires its signed task and plan")
+        elif self.cluster_task is not None or self.cluster_plan is not None or self.appointments:
+            raise ValueError("only a cluster job carries cluster evidence")
+        return self
+
     @model_validator(mode="after")
     def _recheck_has_result(self) -> Work:
         if (self.stage == "recheck") != (self.result is not None and self.result_key is not None):
@@ -686,6 +707,9 @@ class ClusterReceived(BaseModel):
     """Where the cluster task is now."""
 
 
+MAX_VERDICT_KEYS: Final = 8
+
+
 class ClusterJobState(BaseModel):
     """A job of the cluster as the registry holds it: what was lent, what came back."""
 
@@ -694,12 +718,15 @@ class ClusterJobState(BaseModel):
     job: Signed
     """The `cluster_job` record."""
     status: ClusterJobStatus
-    reason: str | None = None
+    reason: Annotated[str, Field(max_length=2000), AfterValidator(message_text)] | None = None
     """Why it came back to the operator (`failed`, `leases_lost`, `disputed`)."""
     result: Signed | None = None
     """The result being rechecked, accepted or disputed."""
     result_key: PublicKeyText | None = None
     verdicts: list[Signed] = Field(default_factory=list)
+    verdict_keys: dict[Fingerprint, PublicKeyText] = Field(
+        default_factory=dict, max_length=MAX_VERDICT_KEYS
+    )
 
 
 class ClusterState(BaseModel):
@@ -720,9 +747,11 @@ class ClusterState(BaseModel):
     plans: list[Signed] = Field(default_factory=list)
     jobs: list[ClusterJobState] = Field(default_factory=list)
     result: Signed | None = None
-    note: str | None = None
+    note: Annotated[str, Field(max_length=2000), AfterValidator(message_text)] | None = None
     """What the global operator said when sending the cluster task back."""
-    dropped_nodes: list[int] = Field(default_factory=list, max_length=MAX_PLAN_NODES)
+    dropped_nodes: list[Annotated[int, Field(ge=0, lt=MAX_PLAN_NODES)]] = Field(
+        default_factory=list, max_length=MAX_PLAN_NODES
+    )
     replan: bool = False
     """The registry allows and expects a new plan version."""
 
