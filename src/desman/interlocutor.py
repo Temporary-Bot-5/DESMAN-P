@@ -639,6 +639,7 @@ class Interlocutor:
         payload = json.loads(request.messages[1].content.split(":\n", 1)[1])
         budget = HISTORY_TOKENS - (estimate_tokens(history.summary.text) if history.summary else 0)
         self.opened = []
+        started = time.monotonic()
         first = complete_json(self.llm, request, FirstTurn, heading=CHAT).root
         if isinstance(first, (Reply, Clarify)) and names_desman_commands(
             first.text if isinstance(first, Reply) else first.question
@@ -659,8 +660,10 @@ class Interlocutor:
                 }
             )
             with contextlib.suppress(StructuredOutputError, base.ProviderError):
+                correction_started = time.monotonic()
                 corrected = complete_json(self.llm, correction, FirstTurn, heading=CHAT).root
                 if isinstance(corrected, Lookup):
+                    started = correction_started
                     first = corrected.model_copy(
                         update={
                             "profile": first.profile or corrected.profile,
@@ -676,7 +679,6 @@ class Interlocutor:
         answer: AnyTurn | None = None
         for round_ in (1, 2):  # a section opened in the first round may be followed by one more
             assert lookup is not None
-            started = time.monotonic()
             used = sum(estimate_tokens(json.dumps(v, ensure_ascii=False)) for v in found.values())
             texts = opened(
                 [p for p in lookup.nodes if p not in found], KNOWLEDGE_TOKENS - used, self.tree
@@ -700,6 +702,7 @@ class Interlocutor:
             if not again:
                 answer = complete_json(self.llm, request, Turn, heading=CHAT).root
                 break
+            started = time.monotonic()
             reply = complete_json(self.llm, request, FirstTurn, heading=CHAT).root
             if not isinstance(reply, Lookup):
                 answer = reply

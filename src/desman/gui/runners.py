@@ -333,7 +333,7 @@ class Runners:
             return runner.front if runner else None
 
     def _run(self, runner: Runner) -> None:
-        with diag.context(session=runner.session_id):
+        with diag.context(session=runner.session_id, temporary=runner.temporary):
             self._run_session(runner)
 
     def _run_session(self, runner: Runner) -> None:

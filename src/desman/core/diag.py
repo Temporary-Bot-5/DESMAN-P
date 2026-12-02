@@ -30,6 +30,7 @@ MAX_READ = 10_000
 _FILE = re.compile(r"diagnostics-(\d{4}-\d{2}-\d{2})\.(?:jsonl|cap)")
 _PEM = re.compile(r"-----BEGIN [^-\n]*PRIVATE KEY-----[\s\S]*?-----END [^-\n]*PRIVATE KEY-----")
 _ids: ContextVar[dict[str, str] | None] = ContextVar("diagnostic_ids", default=None)
+_temporary: ContextVar[bool] = ContextVar("diagnostic_temporary", default=False)
 _settings: tuple[bool, Config | None, tuple[str, ...]] = (False, None, ())
 
 
@@ -94,16 +95,24 @@ def enabled() -> bool:
 
 
 @contextmanager
-def context(*, session: str | None = None, task: str | None = None) -> Iterator[None]:
+def context(
+    *, session: str | None = None, task: str | None = None, temporary: bool = False
+) -> Iterator[None]:
     ids = dict(_ids.get() or {})
     if session is not None:
         ids["session"] = session
     if task is not None:
         ids["task"] = task
     token = _ids.set(ids)
+    privacy = _temporary.set(temporary or _temporary.get())
     try:
         yield
+    except BaseException as exc:
+        if _temporary.get():
+            exception("temporary chat", exc)
+        raise
     finally:
+        _temporary.reset(privacy)
         _ids.reset(token)
 
 
@@ -133,7 +142,7 @@ def redact(
 
 def event(name: str, /, **fields: Any) -> None:
     active, config, extra = _settings
-    if not active:
+    if not active or _temporary.get():
         return
     with suppress(Exception):
         now = datetime.now(UTC)
@@ -225,9 +234,13 @@ def _line(value: dict[str, Any]) -> bytes:
 
 
 def exception(where: str, exc: BaseException) -> None:
-    if enabled():
+    if enabled() or _temporary.get():
         with suppress(Exception):
             if getattr(exc, "_desman_diagnostic_recorded", False):
+                return
+            if _temporary.get():
+                # Once the context unwinds, outer handlers must still keep this private.
+                exc._desman_diagnostic_recorded = True  # type: ignore[attr-defined]
                 return
             message = str(exc)
             stack = "".join(traceback.format_exception(exc))

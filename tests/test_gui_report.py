@@ -126,13 +126,13 @@ def test_report_uses_page_text_and_confirmation(
     terminal = chat.sessions.messages(chat.sessions.terminal())
     assert not sent
     assert not list((db.data_dir() / "reports").glob("report-*.json"))
+    assert "Page problem" not in question
     if temporary:
-        assert "No preview file is kept." in question
-        assert "Page problem" in question
+        assert "Preview file" not in question
+        assert "Messages: 1." in question
         assert not terminal
     else:
         assert "Preview file" in question
-        assert "Page problem" not in question
         assert "Nothing changed" in terminal[-1].text
     conn.close()
 

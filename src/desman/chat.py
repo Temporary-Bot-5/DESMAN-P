@@ -173,15 +173,16 @@ def run_turn(session_id: str | None, text: str, *, context: Chat, added: bool = 
     private context, so changing the open session cannot redirect a turn in flight.
     """
     context.session_id = session_id
+    context._turn_kind = "unknown"
     started = time.monotonic()
-    with diag.context(session=session_id):
+    with diag.context(session=session_id, temporary=context.temporary):
         try:
             context._message(text, added=added)
         except (ui.Cancelled, click.Abort, KeyboardInterrupt, runs.ModuleWaiting):
             with diag.context(session=context.session_id):
                 diag.event(
                     "chat_turn",
-                    kind="reply",
+                    kind=context._turn_kind,
                     outcome="cancelled",
                     duration=time.monotonic() - started,
                 )
@@ -189,7 +190,10 @@ def run_turn(session_id: str | None, text: str, *, context: Chat, added: bool = 
         except BaseException as exc:
             with diag.context(session=context.session_id):
                 diag.event(
-                    "chat_turn", kind="reply", outcome="failed", duration=time.monotonic() - started
+                    "chat_turn",
+                    kind=context._turn_kind,
+                    outcome="failed",
+                    duration=time.monotonic() - started,
                 )
                 diag.exception("chat", exc)
             raise
@@ -216,6 +220,7 @@ class Chat:
         self._outcome_audit: int | None = None
         self.background_tasks = background_tasks
         self.sessions = sessions
+        self._turn_kind = "unknown"
         self._turn_messages: list[Message] | None = None
         self.sleep = sleep
         self.temporary = temporary
@@ -466,6 +471,7 @@ class Chat:
         explicit = command.startswith(("!", "/"))
         if explicit:
             command = command[1:]
+        report_session_id = None if self.in_terminal else self.session_id
         if explicit and ui.is_terminal_front() and not self.in_terminal:
 
             def run_in_place() -> None:
@@ -475,17 +481,21 @@ class Chat:
                 self.session_id, self.temporary = self._terminal_id, False
                 self._master_pending = False
                 try:
-                    self._typed(command, in_place=True)
+                    self._typed(command, in_place=True, report_session_id=report_session_id)
                 finally:
                     self.session_id, self.temporary = session_id, temporary
                     self.models, self._models_for = models, models_for
                     self._master_pending = master_pending
 
             # Restore the chat before recording the output so existing notices stay unread.
-            self._terminal_output(run_in_place, line, in_place=True)
+            with diag.context(session=report_session_id, temporary=self.temporary):
+                self._terminal_output(run_in_place, line, in_place=True)
             return
-        self._terminal_open()
-        self._terminal_output(lambda: self._typed(command), line)
+        with diag.context(session=report_session_id, temporary=self.temporary):
+            self._terminal_open()
+            self._terminal_output(
+                lambda: self._typed(command, report_session_id=report_session_id), line
+            )
 
     def _notices(self) -> None:
         if self.background_tasks:
@@ -495,7 +505,7 @@ class Chat:
                 show=self.in_terminal,
                 redact=lambda text: providers.redact_keys(text, self._saved_config())[0],
             ) as rec,
-            diag.context(session=self.session_id),
+            diag.context(session=self.session_id, temporary=self.temporary),
         ):
             self._tell_waiting()
             self._tell_blocked()
@@ -583,7 +593,7 @@ class Chat:
             history = self.sessions.history(self.session_id, last=HISTORY_MESSAGES)
             self._turn_messages = []
             try:
-                with diag.context(session=self.session_id):
+                with diag.context(session=self.session_id, temporary=self.temporary):
                     self._answer(history, interlocutor, config, models, personal, notes, activity)
             finally:
                 self._turn_messages = None
@@ -604,6 +614,7 @@ class Chat:
         reply_only = False
         first = True
         while not self.exit_requested:
+            self._turn_kind = "unknown"
             started = time.monotonic()
             try:
                 try:
@@ -621,6 +632,7 @@ class Chat:
                             if reply_only
                             else interlocutor.turn(history)
                         )
+                        self._turn_kind = turn.type
                 finally:  # what this answer read, also when it failed
                     activity.close()
                     self._opened[self.session_id] = interlocutor.opened
@@ -629,7 +641,7 @@ class Chat:
                     raise
                 diag.event(
                     "chat_turn",
-                    kind="reply",
+                    kind=self._turn_kind,
                     outcome="cancelled",
                     duration=time.monotonic() - started,
                 )
@@ -640,7 +652,10 @@ class Chat:
             except ProviderError as e:
                 diag.exception("chat", e)
                 diag.event(
-                    "chat_turn", kind="reply", outcome="failed", duration=time.monotonic() - started
+                    "chat_turn",
+                    kind=self._turn_kind,
+                    outcome="failed",
+                    duration=time.monotonic() - started,
                 )
                 ui.provider_limit(waiting.limited_until)
                 if sent:
@@ -650,7 +665,10 @@ class Chat:
             except StructuredOutputError as e:
                 diag.exception("chat", e)
                 diag.event(
-                    "chat_turn", kind="reply", outcome="failed", duration=time.monotonic() - started
+                    "chat_turn",
+                    kind=self._turn_kind,
+                    outcome="failed",
+                    duration=time.monotonic() - started,
                 )
                 ui.error(
                     t(
@@ -667,6 +685,7 @@ class Chat:
                 if not stop_commands:
                     sent.append(call)
             follow_up = False
+            outcome = "ok"
             if personal:  # off: the model was told nothing of it, and nothing is kept
                 profile_started = time.monotonic()
                 self._note(turn.profile, config, notes or [])
@@ -703,13 +722,13 @@ class Chat:
             else:
                 if turn.text is not None:
                     self._say(turn.text, settle=False)
-                follow_up = self._command(turn, config, models, interlocutor)
+                follow_up, outcome = self._command(turn, config, models, interlocutor)
             if (
                 not self.exit_requested and personal and turn.node is not None
             ):  # off: never told how, never taken
                 self._propose_node(turn.node, config, models, interlocutor, NodeAuthor.INTERLOCUTOR)
             diag.event(
-                "chat_turn", kind=turn.type, outcome="ok", duration=time.monotonic() - started
+                "chat_turn", kind=turn.type, outcome=outcome, duration=time.monotonic() - started
             )
             if not follow_up:
                 return
@@ -997,11 +1016,12 @@ class Chat:
         typed: bool = False,
         typed_entry: commands.Entry | None = None,
         node_author: NodeAuthor | None = None,
-    ) -> bool:
+        report_session_id: str | None = None,
+    ) -> tuple[bool, str]:
         """The command the interlocutor asked for, through the catalog; never as it was
         written. Changes need a code-built window when requested by the model. Typed commands
         keep confirmations and previews required by the CLI. Return whether a read result was
-        shared with the interlocutor."""
+        shared with the interlocutor and the diagnostic outcome."""
         entry = typed_entry if typed else commands.find(turn.name)
         if entry is None:
             name = providers.redact_keys(turn.name, config)[0]
@@ -1011,7 +1031,7 @@ class Chat:
                 {"error": "unknown command", "commands": [e.name for e in commands.CATALOG]},
                 config,
             )
-            return False
+            return False, "failed"
         try:
             args = commands.parse(entry, turn.args, config)
         except commands.BadArgs as e:
@@ -1021,7 +1041,7 @@ class Chat:
                 {"error": str(e)},
                 config,
             )
-            return False
+            return False, "failed"
         if not typed and isinstance(args, commands.GlobalReportArgs) and args.task is not None:
             try:
                 task = self.store.find_task(args.task)
@@ -1037,19 +1057,19 @@ class Chat:
                 task = None
             if task is None or self.session_id is None or task["session_id"] != self.session_id:
                 ui.error(t("No task matches {id}.", id=args.ref or ""))
-                return False
+                return False, "failed"
             args = args.model_copy(update={"ref": task["id"]})
         command = commands.shown(entry, args)
         attached: list[task_files.Given] = []
         if isinstance(args, commands.RunArgs) and args.file:
             if not typed:
                 ui.error(t("Only you can attach local files. Use /file PATH."))
-                return False
+                return False, "failed"
             try:
                 attached = task_files.given_paths([Path(path) for path in args.file])
             except task_files.GivenFileError as e:
                 ui.error(task_files.attachment_error(e))
-                return False
+                return False, "failed"
         kind = entry.kind_of(args)
         before = self._saved_config()
         if (
@@ -1058,7 +1078,7 @@ class Chat:
             and models is None
         ):
             ui.error(t("DESMAN needs configuring before this command can use models."))
-            return False
+            return False, "failed"
 
         task_started = False
         run_attempted = False
@@ -1130,6 +1150,8 @@ class Chat:
             on_page=self.background_tasks,
             continue_task=continue_task,
             temporary=self.temporary,
+            typed=typed,
+            report_session_id=report_session_id,
             node_author=node_author or (NodeAuthor.PERSON if typed else NodeAuthor.INTERLOCUTOR),
         )
         shared = True
@@ -1196,7 +1218,7 @@ class Chat:
                             start_failure=start_failure,
                         )
                         if not task_started:
-                            return False
+                            return False, "failed"
                     elif isinstance(args, commands.FullReportArgs):
                         made = self._send_diagnostic_report(made, entry, args, before, typed=typed)
                     else:
@@ -1208,11 +1230,11 @@ class Chat:
                 {"error": e.format_message()},
                 config,
             )
-            return False
+            return False, "failed"
         except (ui.Cancelled, click.Abort):
             ui.out("")
             if run_attempted:
-                return False
+                return False, "cancelled"
             made = commands.Outcome({"declined": True}, done=False)
         if made.open_page:
             self.open_page = self.exit_requested = True
@@ -1244,10 +1266,13 @@ class Chat:
             and made.done
             and made.data is not None
             and self.session_id is not None
-            and not self.in_terminal
+            and not self.in_terminal,
+            "ok" if made.done else "cancelled",
         )
 
-    def _typed(self, line: str, *, in_place: bool = False) -> None:
+    def _typed(
+        self, line: str, *, in_place: bool = False, report_session_id: str | None = None
+    ) -> None:
         """A person's explicit command line never becomes a model turn or a user message."""
         if line.strip() == "clear":
             self.sessions.clear_terminal()
@@ -1322,6 +1347,7 @@ class Chat:
             interlocutor,
             typed=True,
             typed_entry=entry,
+            report_session_id=report_session_id,
         )
 
     def _confirmed(self, proposal: commands.Proposal, *, in_prompt: bool = False) -> bool:
@@ -1387,7 +1413,7 @@ class Chat:
         if not done and start_failure is not None:
             details.update(started=False, reason=start_failure)
         action = "operator_command" if done or start_failure is not None else "operator_declined"
-        with diag.context(session=self.session_id):
+        with diag.context(session=self.session_id, temporary=self.temporary):
             diag.event(
                 "command",
                 name=entry.name,
@@ -2302,7 +2328,7 @@ class Chat:
 
     def _slash(self, line: str) -> bool:
         """Run a chat command; False when it ends the chat."""
-        with diag.context(session=self.session_id):
+        with diag.context(session=self.session_id, temporary=self.temporary):
             return self._dispatch_slash(line)
 
     def _dispatch_slash(self, line: str) -> bool:
@@ -2447,7 +2473,7 @@ class Chat:
                 raise
 
     def _page_action(self, action: ui.Action) -> None:
-        with diag.context(session=self.session_id):
+        with diag.context(session=self.session_id, temporary=self.temporary):
             self._dispatch_page_action(action)
 
     def _dispatch_page_action(self, action: ui.Action) -> None:
@@ -2571,6 +2597,10 @@ class Chat:
         assert entry is not None
         before = self._saved_config()
         try:
+            if scope == "chat" and ref is None and self.session_id is None:
+                raise click.ClickException(
+                    t("Nothing to report in this chat yet: send a message first.")
+                )
             args = commands.FullReportArgs(scope=scope, ref=ref, text=description[:4000])
             context = commands.Context(
                 self.store,
@@ -2578,10 +2608,10 @@ class Chat:
                 start_task=lambda *_: None,
                 resume_task=lambda _: False,
                 session_id=lambda: self.session_id,
+                in_terminal=self.in_terminal,
+                typed=True,
             )
-            proposal = commands._full_report(
-                context, args, selected_by_person=scope == "chat" and ref is not None
-            )
+            proposal = commands._full_report(context, args)
             if self._confirmed(proposal, in_prompt=True):
                 made = self._send_diagnostic_report(proposal, entry, args, before, typed=True)
             else:
@@ -2596,7 +2626,7 @@ class Chat:
 
     def _settings_action(self, action: ui.SettingsAction) -> None:
         with (
-            diag.context(session=self.session_id),
+            diag.context(session=self.session_id, temporary=self.temporary),
             ui.recording(
                 redact=lambda text: providers.redact_keys(text, self._saved_config())[0]
             ) as notices,

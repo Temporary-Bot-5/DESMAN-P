@@ -12,7 +12,6 @@ def plural(n: int) -> int:
 MESSAGES: dict[str, Forms] = {
     "Only the current chat can be reported here.": "ここで報告できるのは現在のチャットだけです。",
     "Select a non-temporary chat session.": "一時チャット以外のセッションを選択してください。",
-    "Full content is shown only in this summary. No preview file is kept.": "全内容はこの概要にのみ表示されます。プレビューファイルは保存されません。",
     "Chat {id}: {title}": "チャット {id}：{title}",
     "Task {id}: {goal}": "タスク {id}：{goal}",
     "Usage: /report chat [--session ID] [TEXT]": "使用法: /report chat [--session ID] [TEXT]",

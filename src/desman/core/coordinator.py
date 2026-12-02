@@ -601,7 +601,11 @@ class Coordinator:
                 continue  # another worker is on it, or it was decided meanwhile
             try:
                 with diag.context(task=subtask.task_id):
-                    progressed |= self._review(subtask, token, events)
+                    try:
+                        progressed |= self._review(subtask, token, events)
+                    except Exception as exc:
+                        diag.exception("coordinator", exc)
+                        raise
             finally:
                 self.store.release_review(subtask.id, token)  # a no-op after a verdict
             self._changed()
@@ -631,7 +635,11 @@ class Coordinator:
             self._changed()
             self.executed += 1
             with diag.context(task=claimed.task_id):
-                self._execute(claimed, task_id, events, can_preempt=can_preempt)
+                try:
+                    self._execute(claimed, task_id, events, can_preempt=can_preempt)
+                except Exception as exc:
+                    diag.exception("coordinator", exc)
+                    raise
             self._changed()
             if blocked is not None:
                 raise blocked

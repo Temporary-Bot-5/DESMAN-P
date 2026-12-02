@@ -128,6 +128,23 @@ def _config(config: Config) -> dict[str, Any]:
     return summary
 
 
+def resolve_session(conn: sqlite3.Connection, ref: str | None) -> dict[str, Any]:
+    ref = (ref or "").strip()
+    if len(ref) < MIN_ID_PREFIX:
+        raise click.ClickException(t("No session matches {id}.", id=ref))
+    matches = _rows(
+        conn,
+        "SELECT id, created_at, title, temporary FROM sessions WHERE deleted_at IS NULL AND substr(id, 1, ?) = ?",
+        len(ref),
+        ref,
+    )
+    if not matches:
+        raise click.ClickException(t("No session matches {id}.", id=ref))
+    if len(matches) > 1:
+        raise click.ClickException(t("More than one session matches {id}.", id=ref))
+    return matches[0]
+
+
 def build(
     conn: sqlite3.Connection,
     config: Config,
@@ -143,34 +160,16 @@ def build(
     now = datetime.now(UTC)
     session_id = task_id = None
     with db.read_snapshot(conn):
-        temporary = (
-            temporary_session is not None
-            and conn.execute(
-                "SELECT 1 FROM sessions WHERE id = ? AND temporary = 1", (temporary_session,)
-            ).fetchone()
-            is not None
-        )
+        temporary = False
         session = None
         if scope == "chat":
             if ref is None:
                 latest = Sessions(conn).latest()
                 ref = latest.id if latest else None
-            ref = (ref or "").strip()
-            if len(ref) < MIN_ID_PREFIX:
-                raise click.ClickException(t("No session matches {id}.", id=ref))
-            matches = _rows(
-                conn,
-                "SELECT id, created_at, title, temporary FROM sessions WHERE deleted_at IS NULL AND substr(id, 1, ?) = ?",
-                len(ref),
-                ref,
-            )
-            if not matches:
-                raise click.ClickException(t("No session matches {id}.", id=ref))
-            if len(matches) > 1:
-                raise click.ClickException(t("More than one session matches {id}.", id=ref))
-            session = matches[0]
+            session = resolve_session(conn, ref)
             session_id = session["id"]
-            if session.pop("temporary") and session_id != temporary_session:
+            temporary = bool(session.pop("temporary"))
+            if temporary and session_id != temporary_session:
                 raise click.ClickException(t("Select a non-temporary chat session."))
             start = session["created_at"]
             session["messages"] = _rows(
@@ -499,11 +498,4 @@ def preview(report: p.DiagnosticReport, *, keep_file: bool = True) -> list[str]:
     ]
     if keep_file:
         lines.append(t("Preview file: {path}", path=details["path"]))
-    else:
-        lines.extend(
-            [
-                t("Full content is shown only in this summary. No preview file is kept."),
-                json.dumps(content.model_dump(mode="json"), ensure_ascii=False, indent=2),
-            ]
-        )
     return lines

@@ -931,7 +931,7 @@ def test_a_turn_that_ends_without_a_reply_is_settled(
     from desman.chat import Chat
 
     # A command such as `resume` or `worker` returns no result and writes no reply.
-    monkeypatch.setattr(Chat, "_command", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(Chat, "_command", lambda *_args, **_kwargs: (False, "ok"))
     page.outcomes["go on"] = {"type": "command", "name": "help", "args": {}}
     session = page.send("go on")
     page.done(session)

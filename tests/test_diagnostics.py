@@ -7,12 +7,15 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Never
 
 import pytest
 
 from desman.config import Config
 from desman.core import db, diag
+from desman.core.store import Store
 from desman.net import sign
+from helpers import make_config
 
 
 @pytest.fixture(autouse=True)
@@ -357,6 +360,7 @@ def test_chat_turn_and_cli_log_an_exception_only_once(
     monkeypatch.setattr(cli, "_open_interface", open_interface)
     CliRunner().invoke(cli.cli)
     records = diag.read(datetime.now(UTC) - timedelta(minutes=1), {"session"}, set())
+    assert [row["kind"] for row in records if row["event"] == "chat_turn"] == ["unknown"]
     if kind == "failed":
         assert [row["outcome"] for row in records if row["event"] == "chat_turn"] == ["failed"]
         assert [row["where"] for row in records if row["event"] == "exception"] == ["chat"]
@@ -424,3 +428,103 @@ def test_long_unicode_exception_is_kept_with_traceback_end(monkeypatch: pytest.M
     [path] = (db.data_dir() / "logs").glob("*.jsonl")
     assert "Ошибка".encode() in path.read_bytes()
     assert len(path.read_bytes()) <= diag.MAX_LINE
+
+
+@pytest.mark.parametrize("phase", ["_execute", "_review", "gate"])
+def test_worker_journals_tick_exception_once(
+    store: Store, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    from desman.core.coordinator import Coordinator, Review, Success, Verdict
+    from desman.core.models import SubtaskSpec, TaskSpec
+
+    diag.configure(True, None)
+    task = store.create_task(
+        TaskSpec(goal="Goal", subtasks=[SubtaskSpec(description="Work", acceptance_criteria="OK")])
+    )
+    if phase == "_review":
+        claimed = store.claim("worker", task_id=task)
+        assert claimed is not None and claimed.lease_token is not None
+        store.submit(claimed.id, claimed.lease_token, {})
+    coordinator = Coordinator(
+        store, lambda _: Success(content={}), lambda *_: Review(verdict=Verdict.ACCEPT)
+    )
+
+    def crash(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("worker crashed")
+
+    monkeypatch.setattr(coordinator, phase, crash)
+    with pytest.raises(RuntimeError, match="worker crashed"):
+        coordinator.tick(None, [])
+    [path] = (db.data_dir() / "logs").glob("*.jsonl")
+    exceptions = [
+        row
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if (row := json.loads(line))["event"] == "exception"
+    ]
+    [record] = exceptions
+    assert record["where"] == "coordinator"
+    assert record.get("task") == (None if phase == "gate" else task)
+
+
+@pytest.mark.parametrize("failure", ["click", "unexpected", "cancelled"])
+@pytest.mark.parametrize("temporary", [False, True])
+def test_command_turn_diagnostic_outcome_and_temporary_privacy(
+    monkeypatch: pytest.MonkeyPatch, failure: str, temporary: bool
+) -> None:
+    from dataclasses import replace
+
+    import click
+
+    from desman import commands, runs
+    from desman.chat import Chat, run_turn
+    from desman.config import open_config
+    from desman.core.sessions import Role, Sessions
+    from desman.llm.fake import FakeLLM
+
+    config = make_config(language="en", configured=True)
+    open_config().save(config)
+    (path,) = (db.data_dir() / "logs").glob("*.jsonl")
+    before = path.read_bytes()
+    fake = FakeLLM('{"type":"command","name":"list","args":{}}')
+    monkeypatch.setattr(runs, "models", lambda *_, **__: runs.Models(fake, None))
+    error = {
+        "click": click.ClickException("command failed"),
+        "unexpected": RuntimeError("command failed"),
+        "cancelled": KeyboardInterrupt(),
+    }[failure]
+    entry = commands.find("list")
+    assert entry is not None
+
+    def broken(ctx: commands.Context, args: commands.Args) -> Never:
+        diag.event("inside_command")
+        raise error
+
+    find = commands.find
+    monkeypatch.setattr(
+        commands,
+        "find",
+        lambda name: replace(entry, handler=broken) if name == "list" else find(name),
+    )
+    with db.open_db(":memory:") as conn:
+        sessions = Sessions(conn)
+        session = sessions.add(None, Role.USER, "hello", temporary=temporary).session_id
+        chat = Chat(sessions, temporary=temporary)
+        if failure == "click":
+            run_turn(session, "hello", context=chat, added=True)
+        else:
+            with pytest.raises(type(error)):
+                run_turn(session, "hello", context=chat, added=True)
+            if failure == "unexpected":
+                diag.exception("cli", error)
+
+        if temporary:
+            sessions.erase(session)
+        records = diag.read(datetime.now(UTC) - timedelta(minutes=1), {session}, set())
+
+    if temporary:
+        assert records == []
+        assert path.read_bytes() == before
+    else:
+        [turn] = [row for row in records if row["event"] == "chat_turn"]
+        assert turn["kind"] == "command"
+        assert turn["outcome"] == ("cancelled" if failure == "cancelled" else "failed")

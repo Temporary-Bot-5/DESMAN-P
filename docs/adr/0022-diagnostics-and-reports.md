@@ -30,7 +30,7 @@ what leaves and confirms); Claude signs the registry release tag and updates the
 - Local files only: `<data dir>/logs/diagnostics-YYYY-MM-DD.jsonl` (UTC date), directory 0700,
   files 0600. One JSON object per line: `at` (UTC ISO), `pid`, `event`, and the event's fields;
   `session` and `task` when the code knows them (a context set by the chat and the
-  coordinator).
+  coordinator). The journal skips events within a temporary chat's context.
 - Written by code at fixed points (below), never by a model, never sent anywhere by itself.
 - **Never breaks DESMAN.** Any failure to write is swallowed silently. Appending is one `write` of one line opened with
   `O_APPEND`, so several processes (workers, the page) share the file without a lock. No
@@ -53,8 +53,8 @@ what leaves and confirms); Claude signs the registry release tag and updates the
     coordinator's step guard, a worker loop or the page server's request handler: type,
     message, traceback. CLI usage errors record only the exception type and command path
     so argument and option values cannot enter the journal through Click’s error text.
-  - `chat_turn`: session, turn kind (reply | clarify | task | command | lookup | profile),
-    duration, outcome (ok | failed | cancelled); no text (the text is in `messages`).
+  - `chat_turn`: session, turn kind (reply | clarify | task | command | lookup | profile,
+    or unknown if the turn failed before its kind was known), duration, outcome (ok | failed | cancelled); no text (the text is in `messages`).
   - `provider_error`: provider, model, failure kind, HTTP status, duration (no body, no key).
   - `sandbox_unavailable`, `sandbox_outcome` (exit status, stopped/timeout/quota), without the
     program's output.
@@ -113,8 +113,8 @@ what leaves and confirms); Claude signs the registry release tag and updates the
   counts, sizes, omissions, and a warning that chat text and task results leave the computer.
   The local file (`<data dir>/reports/report-<hash12>.json`, 0600) holds the uncompressed
   content that will be sent. Declining or cancelling a window or a failed send deletes that
-  window's preview file. A temporary chat displays the full content in the confirmation
-  summary without writing a preview file or copying the prompt into General Terminal.
+  window's preview file. A report of a temporary chat stays in memory. Its confirmation
+  shows the same summary and does not include the full content.
   CLI previews also save a pending signed payload for
   `--confirm`. The confirmation hash binds the signed body and destination. Preview and
   pending files retained on disk are pruned after seven days when building a report.

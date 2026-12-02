@@ -1,9 +1,11 @@
 """A guessed command explanation gets one chance to read the knowledge tree."""
 
 import json
+from collections.abc import Callable
 
 import pytest
 
+from desman.core import diag
 from desman.core.sessions import History
 from desman.interlocutor import Interlocutor, Reply, names_desman_commands
 from desman.llm.fake import FakeLLM, Rejected
@@ -110,3 +112,41 @@ def test_normal_lookup_answer_is_never_rechecked() -> None:
     assert isinstance(result, Reply)
     assert result.text == "Try `desman resume --wait`."
     assert len(llm.calls) == 2
+
+
+@pytest.mark.parametrize("correction", [False, True])
+def test_lookup_durations_include_each_model_call(
+    monkeypatch: pytest.MonkeyPatch, correction: bool
+) -> None:
+    from types import SimpleNamespace
+
+    from desman import interlocutor
+    from desman.llm.base import Request
+
+    now = 0.0
+    durations: list[float] = []
+
+    def event(name: str, *, kind: str, outcome: str, duration: float) -> None:
+        assert (name, kind, outcome) == ("chat_turn", "lookup", "ok")
+        durations.append(duration)
+
+    def lookup(node: str, elapsed: float) -> Callable[[Request], str]:
+        def respond(_: Request) -> str:
+            nonlocal now
+            now += elapsed
+            return json.dumps({"type": "lookup", "nodes": [node]})
+
+        return respond
+
+    monkeypatch.setattr(interlocutor, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(diag, "event", event)
+    steps: list[str | Callable[[Request], str]] = [
+        lookup("DESMAN/Manual/", 3.0),
+        lookup("DESMAN/Manual/retries", 5.0),
+        reply("Wait for the provider."),
+    ]
+    if correction:
+        steps.insert(0, reply("Try `keys check`."))
+    llm = FakeLLM(*steps)
+    assert isinstance(Interlocutor(llm, "en").turn(History(summary=None, messages=[])), Reply)
+    assert durations == [3.0, 5.0]

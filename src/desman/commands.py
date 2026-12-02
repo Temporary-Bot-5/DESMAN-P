@@ -154,6 +154,8 @@ class Context:
     the chat's, with its models. None where nothing can be planned."""
     on_page: bool = False
     run_urls: tuple[str, ...] = ()
+    typed: bool = False
+    report_session_id: str | None = None
 
     def config(self) -> Config:
         try:
@@ -1375,20 +1377,26 @@ def _diagnostics(ctx: Context, args: DiagnosticArgs) -> Outcome | Proposal:
     )
 
 
-def _full_report(
-    ctx: Context, args: FullReportArgs, *, selected_by_person: bool = False
-) -> Proposal:
-    current = ctx.session_id()
+def _full_report(ctx: Context, args: FullReportArgs) -> Proposal:
+    current = ctx.report_session_id or (None if ctx.in_terminal else ctx.session_id())
     ref = args.ref
+    temporary_session = None
     if args.scope == "chat":
-        if current is not None and not selected_by_person:
-            if ref is not None and ref != current:
+        if ctx.typed:
+            if ref is None:
+                ref = current
+                temporary_session = current
+        else:
+            if current is None:
+                raise click.ClickException(
+                    t("Nothing to report in this chat yet: send a message first.")
+                )
+            if (
+                ref is not None
+                and diag_report.resolve_session(ctx.store.conn, ref)["id"] != current
+            ):
                 raise click.ClickException(t("Only the current chat can be reported here."))
-            ref = current
-        if ref is None:
-            raise click.ClickException(
-                t("Nothing to report in this chat yet: send a message first.")
-            )
+            ref = temporary_session = current
     config = ctx.config()
     signed, path = diag_report.build(
         ctx.store.conn,
@@ -1396,7 +1404,7 @@ def _full_report(
         args.scope,
         ref,
         args.text,
-        temporary_session=current,
+        temporary_session=temporary_session,
     )
     return _global_report_window(ctx, config, signed, path=path)
 
@@ -3987,6 +3995,7 @@ def parse_line(
             } or None
         if entry.name == "report chat":
             raw["scope"] = path[-1]
+            raw["text"] = raw.get("text") or ""
         if entry.name == "personalize" and raw.get("on") is not None:
             raw["on"] = raw["on"] == "on"
         return entry, parse(entry, raw, config)

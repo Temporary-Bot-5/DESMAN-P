@@ -1080,10 +1080,9 @@ def test_temporary_chat_report_stays_in_memory_and_cli_refuses_it(
         folder = db.data_dir() / "reports"
 
         def decide(question: str, *, default: bool) -> bool:
-            assert (
-                "Full content is shown only in this summary. No preview file is kept." in question
-            )
-            assert "full preview text" in question
+            assert "Messages: 2." in question
+            assert "full preview text" not in question
+            assert "Preview file:" not in question
             assert not folder.exists()
             return True
 
@@ -1121,6 +1120,11 @@ def test_catalog_chat_scope_and_explicit_slash_session(
     with pytest.raises(ClickException, match="Only the current chat"):
         entry.handler(ctx, commands.FullReportArgs(scope="chat", ref=other))
     assert not (db.data_dir() / "reports").exists()
+    proposal = entry.handler(ctx, commands.FullReportArgs(scope="chat", ref=current[:8]))
+    assert isinstance(proposal, commands.Proposal)
+    assert proposal.lines[0] == f"Chat {current[:8]}: current chat"
+    assert proposal.discard is not None
+    proposal.discard()
 
     def decide(question: str, *, default: bool) -> bool:
         assert question.splitlines()[0] == f"Chat {other[:8]}: named" + "x" * 55
@@ -1269,3 +1273,67 @@ def test_confirmed_report_send_failure_is_journaled(
     details = json.loads(row["details_json"])
     assert details["started"] is False
     assert details["reason"] == "ClickException"
+
+
+@pytest.mark.parametrize("selection", ["current", "explicit", "latest"])
+def test_typed_chat_report_from_terminal(
+    conn: sqlite3.Connection,
+    joined: Config,
+    sent: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    selection: str,
+) -> None:
+    from desman import ui
+    from desman.chat import Chat
+
+    history = sessions.Sessions(conn)
+    current = history.add(None, sessions.Role.USER, "current chat").session_id
+    latest = history.add(None, sessions.Role.USER, "latest chat").session_id
+    chat = Chat(history, session_id=history.terminal() if selection == "latest" else current)
+    monkeypatch.setattr(ui, "is_terminal_front", lambda: True)
+    monkeypatch.setattr(ui, "confirm", lambda *_, **__: True)
+    command = "!report chat"
+    if selection == "explicit":
+        command += f" --session {latest[:8]}"
+    chat._terminal_command(command)
+    [submission] = sent
+    report = protocol.SubmitReport.model_validate(submission).signed.report
+    assert isinstance(report, protocol.DiagnosticReport)
+    session = protocol.unpack(report).session
+    assert session is not None
+    assert session.id == (current if selection == "current" else latest)
+
+
+def test_kept_task_report_from_temporary_chat_has_preview_file(
+    conn: sqlite3.Connection, joined: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from desman import ui
+    from desman.chat import Chat
+
+    history = sessions.Sessions(conn)
+    kept = history.add(None, sessions.Role.USER, "kept").session_id
+    temporary = history.add(None, sessions.Role.USER, "temporary", temporary=True).session_id
+    chat = Chat(history, temporary=True)
+    chat.session_id = temporary
+    task = chat.store.create_task(
+        TaskSpec(
+            goal="Test goal",
+            subtasks=[SubtaskSpec(description="private subtask text", acceptance_criteria="Done")],
+        ),
+        session_id=kept,
+    )
+    folder = db.data_dir() / "reports"
+    questions: list[str] = []
+
+    def decline(question: str, *, default: bool) -> bool:
+        questions.append(question)
+        [path] = folder.glob("report-*.json")
+        assert "private subtask text" in path.read_text(encoding="utf-8")
+        assert str(path) in question
+        assert "private subtask text" not in question
+        return False
+
+    monkeypatch.setattr(ui, "confirm", decline)
+    assert chat._slash(f"/report task {task}")
+    assert len(questions) == 1
+    assert not list(folder.glob("report-*.json"))
