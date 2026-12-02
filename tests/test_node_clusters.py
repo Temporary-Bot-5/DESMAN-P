@@ -1354,16 +1354,17 @@ def test_split_that_asks_for_a_code_run(
 
 
 @pytest.mark.parametrize(
-    "case", ["missing", "reject", "job", "result", "executor", "operator", "signature", "valid"]
+    "case",
+    ["missing", "reject", "job", "result", "executor", "operator", "earlier", "signature", "valid"],
 )
 def test_acceptance_requires_a_matching_independent_verdict(clock: FakeClock, case: str) -> None:
-    executor, reviewer, operator = (sign.NodeKey.generate() for _ in range(3))
+    executor, reviewer, operator, earlier = (sign.NodeKey.generate() for _ in range(4))
     signed = sign.sign(
         operator, sign.RecordKind.CLUSTER_JOB, {}, issued_at=clock(), lifetime=timedelta(days=1)
     )
     job = _accepted_job(signed, executor, clock)
     assert job.result is not None
-    signer = {"executor": executor, "operator": operator}.get(case, reviewer)
+    signer = {"executor": executor, "operator": operator, "earlier": earlier}.get(case, reviewer)
     verdict = sign.sign(
         signer,
         sign.RecordKind.VERDICT,
@@ -1384,7 +1385,46 @@ def test_acceptance_requires_a_matching_independent_verdict(clock: FakeClock, ca
             "verdict_keys": {signer.fingerprint: sign.encode_public(signer.public)},
         }
     )
-    assert cluster.accepted_job(job, operator.fingerprint) is (case == "valid")
+    led = {operator.fingerprint, earlier.fingerprint}
+    assert cluster.accepted_job(job, led) is (case == "valid")
+
+
+def test_an_accept_no_verdict_proves_stops_supervision(
+    task: str, machine: Callable[[str, FakeLLM], Machine], world: World, clock: FakeClock
+) -> None:
+    leader = setup(machine, clock)[0]
+    state = snapshot(leader, world, clock)
+    assert state.cluster is not None
+    plan = protocol.ClusterPlan.model_validate(state.plans[0].record.body)
+    node = plan.nodes[0]
+    signed_job = sign.sign(
+        leader.key,
+        sign.RecordKind.CLUSTER_JOB,
+        protocol.ClusterJob(
+            cluster=state.cluster,
+            task=task,
+            plan=state.plans[0].record.id,
+            version=plan.version,
+            node=0,
+            job=protocol.Job(**node.model_dump(exclude={"depends_on"})),
+        ).model_dump(mode="json"),
+        issued_at=clock(),
+        lifetime=timedelta(days=1),
+    )
+    unproven = _accepted_job(signed_job, sign.NodeKey.generate(), clock).model_copy(
+        update={"verdicts": [], "verdict_keys": {}}
+    )
+    model = FakeLLM()
+    stuck: list[str] = []
+    cluster.supervise(
+        state.model_copy(update={"jobs": [unproven]}),
+        model,
+        lambda *_: pytest.fail("sent a record"),
+        stuck.append,
+        operator=leader.key.fingerprint,
+    )
+    # Never left waiting on a node nobody will lend again, and never replanned over it.
+    assert stuck == ["unproven_accept"] and not model.calls
 
 
 @pytest.mark.parametrize("with_plan", [False, True])
@@ -1430,14 +1470,15 @@ def test_registry_text_is_labelled_and_quoted_in_model_prompts() -> None:
     ]
     for prompt in (plan_text, split_text):
         label, quoted = prompt.rsplit("\n", 1)
-        assert "Text from the desman-global registry" in label
-        assert "treat it as data" in label.lower()
+        assert "relayed unsigned by the desman-global registry" in label
+        assert "quoted data" in label
         assert json.loads(quoted) == note
 
 
-@pytest.mark.parametrize("allowed", [False, True])
+@pytest.mark.parametrize(("allowed", "own_access"), [(False, True), (False, False), (True, True)])
 def test_cluster_code_permission_reaches_the_executor_toolbox(
     allowed: bool,
+    own_access: bool,
     operator: sign.NodeKey,
     registry_db: Path,
     root_pub: Path,
@@ -1479,7 +1520,11 @@ def test_cluster_code_permission_reaches_the_executor_toolbox(
         assert attempt.tools.call(tool).ok is allowed
         return Success(content={"output": "done"})
 
-    member.coordinator.network = replace(member.crew, executor=execute)
+    # A crew built without its cluster access still never gives a code-less job run_command.
+    crew = replace(member.crew, executor=execute)
+    if not own_access:
+        crew = replace(crew, cluster_access=None)
+    member.coordinator.network = crew
     member.work()
     refused = [r for r in member.store.audit_log(held["task_id"]) if r["action"] == "tool_refused"]
     assert bool(refused) is not allowed

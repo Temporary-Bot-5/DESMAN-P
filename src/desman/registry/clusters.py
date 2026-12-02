@@ -437,11 +437,11 @@ def settle(
     back `again` (its result → a new plan version; a job that gave up → lent again from the
     start or replanned if no reviewer is left; operators lost → counted from zero),
     or `drop` it (its jobs with it)."""
+    note = note.replace("\r\n", "\n").strip()[:2000]
     try:
         message_text(note)
     except ValueError as e:
         raise SettleError("invalid_note") from e
-    note = note.strip()[:2000]
     moment = db.to_iso(now)
     with store.write_transaction(conn):
         found = cluster_task(conn, id)

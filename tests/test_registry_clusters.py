@@ -1257,6 +1257,20 @@ def test_settle_refuses_terminal_controls_in_a_note(
         assert found is not None and found.note is None
 
 
+def test_settle_takes_a_note_ending_in_crlf(
+    registry: Registry,
+    db_path: Path,
+    operator: sign.NodeKey,
+    appointer: sign.NodeKey,
+    clock: FakeClock,
+) -> None:
+    task, _, _, _ = formed(registry, db_path, operator, clock)
+    with store.connection(db_path) as conn:
+        clusters.settle(conn, task, "drop", clock(), note="line one\r\nline two\r\n")
+        found = clusters.cluster_task(conn, task)
+        assert found is not None and found.note == "line one\nline two"
+
+
 @pytest.mark.parametrize("handed", [False, True])
 def test_successor_must_be_independent_of_existing_and_pending_verdicts(
     registry: Registry,

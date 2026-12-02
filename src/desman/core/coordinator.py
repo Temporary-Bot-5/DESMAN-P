@@ -77,7 +77,8 @@ from desman.core.models import (
     SubtaskSpec,
     Tools,
 )
-from desman.core.policy import Access, executor_access
+from desman.core.policy import Access, default_policy, executor_access
+from desman.core.policy import Role as PolicyRole
 from desman.core.retry import FailureKind, Strategies, Strategy, strategy_for
 from desman.core.sandbox import SANDBOX_RETRY_SECONDS, SandboxUnavailable, disk_still_low
 from desman.core.states import Actor, SubtaskStatus, TaskStatus
@@ -625,8 +626,15 @@ class Coordinator:
         return Crew(self.executor, self.reviewer, self.access, self.strategies, self.providers)
 
     def _access(self, subtask: Subtask, crew: Crew) -> Access | None:
-        if crew.cluster_access is not None and self.store.cluster_code(subtask.task_id) is False:
-            return crew.cluster_access
+        if self.store.cluster_code(subtask.task_id) is False:
+            # Never fall back to the crew's own access: that one may run code (ADR 0021).
+            if crew.cluster_access is not None:
+                return crew.cluster_access
+            if crew.access is None:
+                return Access(default_policy(), PolicyRole.NETWORK_CLUSTER_EXECUTOR)
+            return Access(
+                crew.access.policy, PolicyRole.NETWORK_CLUSTER_EXECUTOR, crew.access.switches
+            )
         return crew.access
 
     def _for(self, role: calls.Role, subtask: Subtask) -> calls.Purpose:

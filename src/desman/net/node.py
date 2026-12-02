@@ -1060,7 +1060,14 @@ class Node:
 
             expires = min(appointment.expires_at, state.task.record.expires_at)
             with limit_model_calls(lambda: (expires - self._clock()).total_seconds() - TIMEOUT):
-                cluster.supervise(state, self.cluster_model, send, stuck, operator=key.fingerprint)
+                cluster.supervise(
+                    state,
+                    self.cluster_model,
+                    send,
+                    stuck,
+                    operator=key.fingerprint,
+                    operators=self._trust.led(appointment.cluster) or (),
+                )
         except _ClusterRefused:
             pass
         except ProviderError:
