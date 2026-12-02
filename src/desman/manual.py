@@ -403,7 +403,9 @@ _TOPICS = (
         "The short /global report takes a description and optional --task ID. "
         "/global share previews aggregate statistics and optionally failures. "
         "Sending any report needs desman-global and a registry. CLI uploads require the preview "
-        "hash with --confirm. The registry limits each kind to five reports a day per node.",
+        "hash with --confirm. The registry limits each kind to five reports a day per node. "
+        "A node that lends nothing is not registered; it may still send problem reports, but "
+        "not shared memory, and all such nodes share one daily limit (report_pool_full).",
     ),
     Topic(
         "messenger",

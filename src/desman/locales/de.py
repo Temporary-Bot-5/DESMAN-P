@@ -922,6 +922,8 @@ MESSAGES: dict[str, Forms] = {
     "Show the exact submitted report.": "Den genau eingereichten Bericht anzeigen.",
     "The operator of the registry will read this report.": "Der Betreiber der Registry wird diesen Bericht lesen.",
     "The registry did not accept the report: {error}": "Die Registry hat den Bericht nicht angenommen: {error}",
+    "This computer has sent today's reports already; try again tomorrow.": "Dieser Computer hat die heutigen Berichte bereits gesendet; versuchen Sie es morgen erneut.",
+    "The registry takes no more reports today; try again tomorrow.": "Die Registry nimmt heute keine Berichte mehr an; versuchen Sie es morgen erneut.",
     "This report cannot be sent: invalid contents.": "Dieser Bericht kann nicht gesendet werden: ungültiger Inhalt.",
     "This report contains an API key; nothing was sent.": "Dieser Bericht enthält einen API-Schlüssel; nichts wurde gesendet.",
     "This report is too large to send.": "Dieser Bericht ist zum Senden zu groß.",

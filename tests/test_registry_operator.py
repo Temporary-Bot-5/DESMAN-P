@@ -440,7 +440,8 @@ def test_reports_and_validation(
     other = id[:-1] + ("0" if id[-1] != "0" else "1")
     with store.connection(db_path) as conn:
         conn.execute(
-            "INSERT INTO reports SELECT ?,node,kind,report_json,created_at FROM reports WHERE id=?",
+            "INSERT INTO reports (id, node, kind, report_json, created_at) "
+            "SELECT ?,node,kind,report_json,created_at FROM reports WHERE id=?",
             (other, id),
         )
     with pytest.raises(operator.OperatorError, match="ambiguous"):

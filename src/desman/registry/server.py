@@ -617,9 +617,12 @@ class Registry:
     def _submit_report(
         self, conn: sqlite3.Connection, caller: request.Caller, body: bytes, now: datetime
     ) -> Reply:
-        """Store the report body authenticated by this request's node signature."""
+        """Store the report body authenticated by this request's node signature.
+
+        The signer need not be a registered node (ADR 0022): a person whose node lends nothing
+        never registers, yet may report a problem. Revoked keys were refused before this; keys
+        that are not active nodes share one daily limit (`MAX_UNREGISTERED_REPORTS_PER_DAY`)."""
         asked = _body(protocol.SubmitReport, body, caller)
-        self._active(conn, caller)
         if len(body) > protocol.report_limit(asked.signed.report):
             raise Refused(Reason.MALFORMED, "report is too large", signer=caller.fingerprint)
         if asked.signed.signer != caller.fingerprint:
@@ -637,12 +640,18 @@ class Registry:
             raise Refused(Reason.FORGED, "bad report signature", signer=caller.fingerprint) from e
         try:
             if asked.signed.report.kind == "diagnostic":
-                if store.report_limit_reached(conn, caller.fingerprint, "diagnostic", now):
+                own = store.report_limit_reached(conn, caller.fingerprint, "diagnostic", now)
+                pool = not store.is_active(
+                    conn, caller.fingerprint
+                ) and store.unregistered_limit_reached(conn, now)
+                if own or pool:
                     # An already validated submission can still be retried at the limit.
                     receipt = store.report_receipt(caller.fingerprint, asked.signed)
                     if conn.execute("SELECT 1 FROM reports WHERE id = ?", (receipt.id,)).fetchone():
                         return _ok(receipt)
-                    raise store.ReportLimit(caller.fingerprint)
+                    if own:
+                        raise store.ReportLimit(caller.fingerprint)
+                    raise store.ReportPoolFull(caller.fingerprint)
                 try:
                     protocol.unpack(asked.signed.report)
                 except ValueError as exc:
@@ -653,6 +662,13 @@ class Registry:
         except store.ReportLimit:
             self._refused(conn, caller.fingerprint, protocol.REPORT_LIMIT, "POST", protocol.REPORTS)
             return _problem(HTTPStatus.FORBIDDEN, protocol.REPORT_LIMIT)
+        except store.ReportPoolFull:
+            self._refused(
+                conn, caller.fingerprint, protocol.REPORT_POOL_FULL, "POST", protocol.REPORTS
+            )
+            return _problem(HTTPStatus.FORBIDDEN, protocol.REPORT_POOL_FULL)
+        except store.ReportNeedsNode:
+            raise _NotRegistered from None
         except Refused:
             raise
         except ValueError as e:
