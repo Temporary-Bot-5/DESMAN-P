@@ -10,6 +10,12 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Only the current chat can be reported here.": "Aquí solo puedes informar sobre el chat actual.",
+    "Select a non-temporary chat session.": "Selecciona una sesión de chat que no sea temporal.",
+    "Full content is shown only in this summary. No preview file is kept.": "El contenido completo solo se muestra en este resumen. No se guarda ningún archivo de vista previa.",
+    "Chat {id}: {title}": "Chat {id}: {title}",
+    "Task {id}: {goal}": "Tarea {id}: {goal}",
+    "Usage: /report chat [--session ID] [TEXT]": "Uso: /report chat [--session ID] [TEXT]",
     "Audit entries: {audit}. Model calls: {calls}. Tool effects: {effects}. Artifacts: {artifacts}.": "Entradas de auditoría: {audit}. Llamadas a modelos: {calls}. Efectos de herramientas: {effects}. Artefactos: {artifacts}.",
     "Clear the diagnostic journal?": "¿Borrar el registro de diagnóstico?",
     "Diagnostics": "Diagnóstico",

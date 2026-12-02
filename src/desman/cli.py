@@ -128,9 +128,21 @@ class DesmanGroup(click.Group):
             self._diagnostic_start(args)
         try:
             return super().parse_args(ctx, args)
+        except click.UsageError as exc:
+            self._usage_error(ctx, exc)
+            raise
         except click.ClickException as exc:
             diag.exception("cli", exc)
             raise
+
+    @staticmethod
+    def _usage_error(ctx: click.Context, exc: click.UsageError) -> None:
+        diag.event(
+            "exception",
+            where="cli",
+            type=type(exc).__name__,
+            command=(exc.ctx or ctx).command_path,
+        )
 
     def _diagnostic_start(self, args: list[str]) -> None:
         if not diag.enabled():
@@ -184,6 +196,9 @@ class DesmanGroup(click.Group):
     def invoke(self, ctx: click.Context) -> Any:
         try:
             return super().invoke(ctx)
+        except click.UsageError as exc:
+            self._usage_error(ctx, exc)
+            raise
         except (
             click.exceptions.Exit,
             click.Abort,
@@ -744,6 +759,7 @@ def worker(
         runs.guard(store)  # before any model is asked
         manager = load_config()
         config = manager.load()
+        diag.configure(config.diagnostics, config)
         network_config = config
         models = _attach(
             source,
@@ -781,7 +797,6 @@ def worker(
             work=crew is not None,
             cluster_model=crew.planner if crew else None,
         )
-        network_config = config
 
         def network_poll(*, idle: bool = False) -> node.Event | None:
             nonlocal network_config
@@ -789,7 +804,6 @@ def worker(
                 current = manager.load()
             except ConfigError:
                 return _keep_in_touch(network, as_json, idle=idle)
-            diag.configure(current.diagnostics, current)
             if current != network_config:
                 coordinator.network = runs.network_crew(
                     store,
@@ -824,7 +838,15 @@ def worker(
             event = network_poll(idle=True)
             return event is not None and event.change is node.Change.WORK_TAKEN
 
+        diagnostic_config = config
+
         def before_step() -> None:
+            nonlocal diagnostic_config
+            with suppress(ConfigError):
+                current = manager.load()
+                if current != diagnostic_config:
+                    diag.configure(current.diagnostics, current)
+                    diagnostic_config = current
             # Refresh role choices before claiming resumed work, including the first call
             # after an operator's Pause → Change → Resume between polling intervals.
             network_poll()

@@ -34,19 +34,20 @@ def test_report_action(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
         "private-key-marker" if mode == "secret" else "" if mode == "empty" else "It crashes"
     )
     monkeypatch.setattr(ui, "text", lambda question: description)
-    previews: list[str] = []
+    previews: list[tuple[Path, dict[str, Any]]] = []
     sent: list[Any] = []
 
-    def confirmed(self: Chat, proposal: Any, *, in_prompt: bool = False) -> bool:
-        assert in_prompt
-        previews.append("\n".join(proposal.lines))
+    def confirmed(question: str, *, default: bool) -> bool:
+        assert not default
+        path = Path(question.split("Preview file: ", 1)[1].splitlines()[0])
+        previews.append((path, json.loads(path.read_text(encoding="utf-8"))))
         return mode == "send"
 
     def send(*args: Any, **kwargs: Any) -> protocol.ReportReceived:
         sent.append(args[2])
         return protocol.ReportReceived(id="receipt", kind="diagnostic")
 
-    monkeypatch.setattr(Chat, "_confirmed", confirmed)
+    monkeypatch.setattr(ui, "confirm", confirmed)
     monkeypatch.setattr(global_cli, "send_report", send)
     chat._action(ui.ACTIONS.validate_python({"type": "report_problem"}))
     assert chat.session_id == session and not chat.in_terminal
@@ -54,9 +55,8 @@ def test_report_action(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
     output = "\n".join(m.text for m in sessions.messages(sessions.terminal()))
     assert "private-key-marker" not in output
     if mode in ("send", "decline", "secret"):
-        assert len(previews) == 1
-        path = Path(previews[0].split("Preview file: ", 1)[1])
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        [(path, payload)] = previews
+        assert path.exists() is (mode == "send")
         assert payload["meta"]["text"] == ("[key removed]" if mode == "secret" else description)
         assert payload["session"]["messages"][0]["text"] == "open chat"
     else:
@@ -74,7 +74,10 @@ def test_report_action_is_strict() -> None:
         ui.ACTIONS.validate_python({"type": "report_problem", "text": "untrusted"})
 
 
-def test_report_uses_page_text_and_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("temporary", [False, True])
+def test_report_uses_page_text_and_confirmation(
+    monkeypatch: pytest.MonkeyPatch, temporary: bool
+) -> None:
     import threading
 
     from desman.gui.front import WebFront
@@ -85,8 +88,9 @@ def test_report_uses_page_text_and_confirmation(monkeypatch: pytest.MonkeyPatch)
     sign.node_key(sign.default_node_key_path())
     conn = db.open_db(":memory:")
     history = Sessions(conn)
-    session = history.add(None, Role.USER, "Open chat").session_id
-    chat = Chat(history, session_id=session)
+    session = history.add(None, Role.USER, "Open chat", temporary=temporary).session_id
+    chat = Chat(history, temporary=temporary)
+    chat.session_id = session
     front = WebFront()
     prompts: list[dict[str, Any]] = []
     sent: list[Any] = []
@@ -117,11 +121,19 @@ def test_report_uses_page_text_and_confirmation(monkeypatch: pytest.MonkeyPatch)
     thread.join(3)
     assert not thread.is_alive()
     assert [p["kind"] for p in prompts] == ["text", "confirm"]
-    assert "Preview file" in str(prompts[1])
-    assert "Page problem" not in str(prompts[1])
-    assert "registry.test" in str(prompts[1])
+    question = prompts[1]["question"]
+    assert "registry.test" in question
+    terminal = chat.sessions.messages(chat.sessions.terminal())
     assert not sent
-    assert "Nothing changed" in chat.sessions.messages(chat.sessions.terminal())[-1].text
+    assert not list((db.data_dir() / "reports").glob("report-*.json"))
+    if temporary:
+        assert "No preview file is kept." in question
+        assert "Page problem" in question
+        assert not terminal
+    else:
+        assert "Preview file" in question
+        assert "Page problem" not in question
+        assert "Nothing changed" in terminal[-1].text
     conn.close()
 
 

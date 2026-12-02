@@ -1143,7 +1143,10 @@ class Chat:
                     and args.finished
                 )
                 if needs_confirmation and not self._confirmed(
-                    made, in_prompt=self.background_tasks and isinstance(args, commands.RunArgs)
+                    made,
+                    in_prompt=isinstance(args, commands.FullReportArgs)
+                    or self.background_tasks
+                    and isinstance(args, commands.RunArgs),
                 ):
                     shared = False
                     made = (
@@ -1312,9 +1315,10 @@ class Chat:
 
         Model-supplied task titles and goals appear only as labelled data.
         """
+        accepted = False
         try:
             if in_prompt:
-                return ui.confirm(
+                accepted = ui.confirm(
                     "\n".join(
                         [
                             *proposal.lines,
@@ -1324,16 +1328,21 @@ class Chat:
                     ),
                     default=False,
                 )
-            ui.section(t("Confirm"))
-            for line in proposal.lines:
-                ui.out(Text("  " + line))
-            for warning in proposal.warnings:
-                ui.warn(warning)
-            return ui.confirm(proposal.question or t("Apply this change?"), default=False)
+            else:
+                ui.section(t("Confirm"))
+                for line in proposal.lines:
+                    ui.out(Text("  " + line))
+                for warning in proposal.warnings:
+                    ui.warn(warning)
+                accepted = ui.confirm(proposal.question or t("Apply this change?"), default=False)
+            return accepted
         except click.Abort as e:
             if not in_prompt and isinstance(e.__context__, EOFError):
                 return False
             raise
+        finally:
+            if not accepted and proposal.discard is not None:
+                proposal.discard()
 
     def _journal(
         self,
@@ -2310,14 +2319,25 @@ class Chat:
             if len(words) >= 2 and words[0] == "task":
                 try:
                     task = self.store.find_task(words[1])
-                except (NotFoundError, AmbiguousIdError) as exc:
+                except (NotFoundError, AmbiguousIdError):
                     if len(words[1]) >= MIN_ID_PREFIX and re.fullmatch(r"[0-9a-fA-F]+", words[1]):
-                        ui.error(str(exc))
+                        ui.error(t("No task matches {id}.", id=words[1]))
                         return True
                 else:
                     self._diagnostic_report("task", task["id"], words[2] if len(words) == 3 else "")
                     return True
-            self._diagnostic_report("chat", None, text)
+            if words and words[0] == "chat":
+                text = text.split(maxsplit=1)[1] if len(words) > 1 else ""
+            selection = text.split(maxsplit=2)
+            if selection and selection[0] == "--session":
+                if len(selection) == 1:
+                    ui.error(t("Usage: /report chat [--session ID] [TEXT]"))
+                    return True
+                self._diagnostic_report(
+                    "chat", selection[1], selection[2] if len(selection) == 3 else ""
+                )
+            else:
+                self._diagnostic_report("chat", None, text)
             return True
         if name == "/clear":
             if self.background_tasks and self.session_id is not None:
@@ -2453,7 +2473,11 @@ class Chat:
             self._terminal_output(lambda: self._bulk_tasks(operation), keep_inputs=True)
             return
         if isinstance(action, ui.SimpleAction) and action.type == "report_problem":
-            self._terminal_output(self._report_problem, keep_inputs=True)
+            # General Terminal records page prompts, including their full preview text.
+            if self.temporary:
+                self._report_problem()
+            else:
+                self._terminal_output(self._report_problem, keep_inputs=True)
             return
         if isinstance(action, ui.SettingsAction):
             self._terminal_output(lambda: self._settings_action(action), keep_inputs=True)
@@ -2519,8 +2543,9 @@ class Chat:
                 resume_task=lambda _: False,
                 session_id=lambda: self.session_id,
             )
-            proposal = entry.handler(context, args)
-            assert isinstance(proposal, commands.Proposal)
+            proposal = commands._full_report(
+                context, args, selected_by_person=scope == "chat" and ref is not None
+            )
             if self._confirmed(proposal, in_prompt=True):
                 made = proposal.apply()
             else:

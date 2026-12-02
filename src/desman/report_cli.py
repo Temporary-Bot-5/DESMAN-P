@@ -78,6 +78,15 @@ def _run(
                 signed = p.SubmitReport.model_validate_json(raw).signed
                 if signed.report.kind != "diagnostic" or signed.report.scope != scope:
                     raise ValueError("invalid preview scope")
+                if scope == "chat":
+                    assert isinstance(signed.report, p.DiagnosticReport)
+                    session = p.unpack(signed.report).session
+                    row = conn.execute(
+                        "SELECT temporary FROM sessions WHERE id = ?",
+                        (session.id if session is not None else None,),
+                    ).fetchone()
+                    if row is None or row["temporary"]:
+                        raise click.ClickException(t("Select a non-temporary chat session."))
             except (OSError, ValueError):
                 raise click.ClickException(
                     t("The preview changed; nothing was sent. Preview it again.")

@@ -6,9 +6,11 @@ import json
 import platform
 import shutil
 import sqlite3
+import unicodedata
 from collections.abc import Callable
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -132,13 +134,22 @@ def build(
     scope: p.DiagnosticScope,
     ref: str | None,
     text: str = "",
-) -> tuple[p.SignedReport, Path]:
+    *,
+    temporary_session: str | None = None,
+) -> tuple[p.SignedReport, Path | None]:
     _report_ready(config)
     if len(text) > 4000:
         raise click.ClickException(t("This report cannot be sent: invalid contents."))
     now = datetime.now(UTC)
     session_id = task_id = None
     with db.read_snapshot(conn):
+        temporary = (
+            temporary_session is not None
+            and conn.execute(
+                "SELECT 1 FROM sessions WHERE id = ? AND temporary = 1", (temporary_session,)
+            ).fetchone()
+            is not None
+        )
         session = None
         if scope == "chat":
             if ref is None:
@@ -148,7 +159,7 @@ def build(
                 raise click.ClickException(t("No session matches {id}.", id=""))
             matches = _rows(
                 conn,
-                "SELECT id, created_at FROM sessions WHERE deleted_at IS NULL AND substr(id, 1, ?) = ?",
+                "SELECT id, created_at, title, temporary FROM sessions WHERE deleted_at IS NULL AND substr(id, 1, ?) = ?",
                 len(ref),
                 ref,
             )
@@ -158,11 +169,16 @@ def build(
                 raise click.ClickException(t("More than one session matches {id}.", id=ref))
             session = matches[0]
             session_id = session["id"]
+            if session.pop("temporary") and session_id != temporary_session:
+                raise click.ClickException(t("Select a non-temporary chat session."))
             start = session["created_at"]
             session["messages"] = _rows(
                 conn,
                 "SELECT seq, role, kind, text, at, task_id FROM messages WHERE session_id = ? ORDER BY seq",
                 session_id,
+            )
+            session["title"] = session["title"] or (
+                session["messages"][0]["text"] if session["messages"] else ""
             )
             session["chat_turns"] = _rows(
                 conn,
@@ -232,6 +248,14 @@ def build(
         )
     except (ValueError, RecursionError):
         raise click.ClickException(t("This report cannot be sent: invalid contents.")) from None
+    if content.session is not None and content.session.title is not None:
+        content = content.model_copy(
+            update={
+                "session": content.session.model_copy(
+                    update={"title": _preview_label(content.session.title)}
+                )
+            }
+        )
     for task in content.tasks:
         for sub in task.subtasks:
             if sub["result"] is not None:
@@ -247,6 +271,8 @@ def build(
     report = _fit(content)
     signed = _sign_report(config, report, None)
     _prune_reports(now - timedelta(days=7))
+    if temporary:
+        return signed, None
     path = write_private(
         f"report-{report.content_sha256[:12]}.json", canonical(content.model_dump(mode="json"))
     )
@@ -392,7 +418,10 @@ def preview_path(report: p.DiagnosticReport) -> Path:
 
 
 def preview_details(report: p.DiagnosticReport) -> dict[str, Any]:
-    content = p.unpack(report)
+    return _preview_details(report, p.unpack(report))
+
+
+def _preview_details(report: p.DiagnosticReport, content: p.DiagnosticContent) -> dict[str, Any]:
     session = content.session
     return {
         "counts": {
@@ -414,10 +443,28 @@ def preview_details(report: p.DiagnosticReport) -> dict[str, Any]:
     }
 
 
-def preview(report: p.DiagnosticReport) -> list[str]:
-    details = preview_details(report)
+def _preview_label(text: str) -> str:
+    visible = (
+        char for char in text if unicodedata.category(char) not in {"Cc", "Cf", "Cs", "Zl", "Zp"}
+    )
+    return "".join(islice(visible, 60))
+
+
+def preview(report: p.DiagnosticReport, *, keep_file: bool = True) -> list[str]:
+    content = p.unpack(report)
+    session = content.session
+    if session is not None:
+        title = session.title
+        if title is None:
+            title = str(session.messages[0].get("text", "")) if session.messages else ""
+        subject = t("Chat {id}: {title}", id=content.meta.id, title=_preview_label(title))
+    else:
+        goal = content.tasks[0].goal if content.tasks else ""
+        subject = t("Task {id}: {goal}", id=content.meta.id, goal=_preview_label(goal))
+    details = _preview_details(report, content)
     counts = details["counts"]
-    return [
+    lines = [
+        subject,
         t(
             "Messages: {messages}. Tasks: {tasks}. Journal entries: {journal}.",
             messages=counts["messages"],
@@ -436,5 +483,14 @@ def preview(report: p.DiagnosticReport) -> list[str]:
             **details["sizes"],
         ),
         t("Omitted entries: {counts}.", counts=json.dumps(details["truncated"], sort_keys=True)),
-        t("Preview file: {path}", path=details["path"]),
     ]
+    if keep_file:
+        lines.append(t("Preview file: {path}", path=details["path"]))
+    else:
+        lines.extend(
+            [
+                t("Full content is shown only in this summary. No preview file is kept."),
+                json.dumps(content.model_dump(mode="json"), ensure_ascii=False, indent=2),
+            ]
+        )
+    return lines

@@ -858,6 +858,7 @@ class DiagnosticSession(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     id: str = Field(max_length=128)
     created_at: str = Field(max_length=40)
+    title: str | None = None
     messages: list[dict[str, Any]] = Field(max_length=MAX_DIAGNOSTIC_CONTENT)
     chat_turns: list[dict[str, Any]] = Field(max_length=MAX_DIAGNOSTIC_CONTENT)
     model_calls: list[dict[str, Any]] = Field(

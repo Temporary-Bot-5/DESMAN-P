@@ -10,6 +10,12 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Only the current chat can be reported here.": "यहाँ केवल मौजूदा चैट की रिपोर्ट की जा सकती है।",
+    "Select a non-temporary chat session.": "कोई गैर-अस्थायी चैट सत्र चुनें।",
+    "Full content is shown only in this summary. No preview file is kept.": "पूरी सामग्री केवल इस सारांश में दिखाई जाती है। कोई पूर्वावलोकन फ़ाइल नहीं रखी जाती।",
+    "Chat {id}: {title}": "चैट {id}: {title}",
+    "Task {id}: {goal}": "कार्य {id}: {goal}",
+    "Usage: /report chat [--session ID] [TEXT]": "उपयोग: /report chat [--session ID] [TEXT]",
     "Audit entries: {audit}. Model calls: {calls}. Tool effects: {effects}. Artifacts: {artifacts}.": "ऑडिट प्रविष्टियाँ: {audit}। मॉडल कॉल: {calls}। टूल के प्रभाव: {effects}। कलाकृतियाँ: {artifacts}।",
     "Clear the diagnostic journal?": "निदान लॉग मिटाएँ?",
     "Diagnostics": "निदान",

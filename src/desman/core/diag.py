@@ -229,41 +229,53 @@ def exception(where: str, exc: BaseException) -> None:
             )
 
 
+def _rows(since: datetime, now: datetime) -> Iterator[dict[str, Any]]:
+    for day, path in sorted(_files()):
+        if (
+            not since.astimezone(UTC).date() <= day <= now.date()
+            or not path.is_file()
+            or path.is_symlink()
+        ):
+            continue
+        with suppress(OSError), path.open("rb") as file:
+            data = file.read(DAILY_CAP + MAX_LINE)
+            for line in data.split(b"\n")[:-1]:
+                if len(line) > MAX_LINE:
+                    continue
+                with suppress(ValueError, TypeError, KeyError, RecursionError):
+                    row = json.loads(line)
+                    if isinstance(row, dict) and since <= db.parse_iso(row["at"]) <= now:
+                        yield row
+
+
 def read(since: datetime, sessions: set[str], tasks: set[str]) -> list[dict[str, Any]]:
     from collections import deque
+
+    def matches(row: dict[str, Any]) -> bool:
+        session, task = row.get("session"), row.get("task")
+        return (isinstance(session, str) and session in sessions) or (
+            isinstance(task, str) and task in tasks
+        )
 
     found: deque[dict[str, Any]] = deque(maxlen=MAX_READ)
     with suppress(Exception):
         now = datetime.now(UTC)
-        for day, path in sorted(_files()):
-            if (
-                not since.astimezone(UTC).date() <= day <= now.date()
-                or not path.is_file()
-                or path.is_symlink()
-            ):
-                continue
-            with suppress(OSError), path.open("rb") as file:
-                data = file.read(DAILY_CAP + MAX_LINE)
-                for line in data.split(b"\n")[:-1]:
-                    if len(line) > MAX_LINE:
-                        continue
-                    with suppress(ValueError, TypeError, KeyError, RecursionError):
-                        row = json.loads(line)
-                        if not isinstance(row, dict) or not since <= db.parse_iso(row["at"]) <= now:
-                            continue
-                        session, task = row.get("session"), row.get("task")
-                        if session is None and task is None:
-                            name = row.get("event")
-                            process_event = name in ("start", "config_changed", "cap_reached")
-                            process_exception = name == "exception" and row.get("where") in (
-                                "cli",
-                                "page_request",
-                            )
-                            if not (process_event or process_exception):
-                                continue
-                        elif session not in sessions and task not in tasks:
-                            continue
-                        found.append(row)
+        pids = {
+            row["pid"] for row in _rows(since, now) if type(row.get("pid")) is int and matches(row)
+        }
+        for row in _rows(since, now):
+            if matches(row):
+                found.append(row)
+            elif row.get("session") is None and row.get("task") is None:
+                name, pid = row.get("event"), row.get("pid")
+                process_event = name in ("start", "config_changed", "cap_reached")
+                process_exception = name == "exception" and row.get("where") in (
+                    "cli",
+                    "page_request",
+                )
+                related = type(pid) is int and pid in pids
+                if process_event or process_exception or related:
+                    found.append(row)
     return sorted(found, key=lambda row: db.parse_iso(row["at"]))
 
 

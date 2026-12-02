@@ -65,15 +65,24 @@ def test_context_redaction_and_filter(monkeypatch: pytest.MonkeyPatch) -> None:
         file.write("malformed\n")
     found = diag.read(now, {"s"}, {"t"})
     process_events = ["start", "config_changed", "exception", "exception", "cap_reached"]
-    assert [row["event"] for row in found] == ["test", "exception", "session", *process_events]
+    unscoped_events = ["unscoped_chat", "exception"]
+    assert [row["event"] for row in found] == [
+        "test",
+        "exception",
+        "session",
+        *unscoped_events,
+        *process_events,
+    ]
     assert [row["where"] for row in found[-3:-1]] == ["cli", "page_request"]
     assert found[0]["session"] == "s" and found[0]["task"] == "t"
     assert found[1]["type"] == "ValueError" and "Traceback" in found[1]["traceback"]
     assert [row["event"] for row in diag.read(now, set(), {"t"})] == [
         "test",
         "exception",
+        *unscoped_events,
         *process_events,
     ]
+    assert [row["event"] for row in diag.read(now, set(), set())] == process_events
     assert not diag.read(now + timedelta(seconds=1), {"s"}, {"t"})
     diag.configure(False, config)
     diag.event("disabled")
@@ -365,3 +374,25 @@ def test_http_server_journals_only_unexpected_errors(error: type[Exception]) -> 
         server.handle_error(Mock(spec=socket), None)
     records = diag.read(datetime.now(UTC) - timedelta(minutes=1), set(), set())
     assert [row["type"] for row in records] == (["ValueError"] if error is ValueError else [])
+
+
+@pytest.mark.parametrize("command", ["", "init-db"])
+def test_cli_usage_error_omits_arguments_and_traceback(command: str) -> None:
+    from click.testing import CliRunner
+
+    from desman.cli import cli
+
+    fake_key = "private-unconfigured-key-1234567"
+    args = [command, fake_key] if command else ["--" + fake_key]
+    result = CliRunner().invoke(cli, args)
+    assert result.exit_code == 2, result.output
+    assert fake_key in result.output
+    files = list((db.data_dir() / "logs").glob("*.jsonl"))
+    text = "".join(path.read_text(encoding="utf-8") for path in files)
+    assert fake_key not in text
+    [error] = [
+        row for line in text.splitlines() if (row := json.loads(line))["event"] == "exception"
+    ]
+    assert error["type"] == ("UsageError" if command else "NoSuchOption")
+    assert error["command"] == ("cli " + command if command else "cli")
+    assert "message" not in error and "traceback" not in error

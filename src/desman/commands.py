@@ -25,6 +25,7 @@ import re
 import sys
 import textwrap
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -123,6 +124,8 @@ class Proposal:
     """Optional outcome when the proposal asks to share a read result."""
     confirm: bool = False
     """Ask even after the person submits a settings form."""
+    discard: Callable[[], None] | None = None
+    """Release preview resources when confirmation does not complete."""
 
 
 @dataclass
@@ -1372,35 +1375,61 @@ def _diagnostics(ctx: Context, args: DiagnosticArgs) -> Outcome | Proposal:
     )
 
 
-def _full_report(ctx: Context, args: FullReportArgs) -> Proposal:
+def _full_report(
+    ctx: Context, args: FullReportArgs, *, selected_by_person: bool = False
+) -> Proposal:
+    current = ctx.session_id()
     ref = args.ref
-    if args.scope == "chat" and ref is None:
-        ref = ctx.session_id()
+    if args.scope == "chat":
+        if current is not None and not selected_by_person:
+            if ref is not None and ref != current:
+                raise click.ClickException(t("Only the current chat can be reported here."))
+            ref = current
         if ref is None:
             raise click.ClickException(
                 t("Nothing to report in this chat yet: send a message first.")
             )
     config = ctx.config()
-    signed, _ = diag_report.build(ctx.store.conn, config, args.scope, ref, args.text)
-    return _global_report_window(ctx, config, signed)
+    signed, path = diag_report.build(
+        ctx.store.conn,
+        config,
+        args.scope,
+        ref,
+        args.text,
+        temporary_session=current,
+    )
+    return _global_report_window(ctx, config, signed, path=path)
 
 
-def _global_report_window(ctx: Context, config: Config, signed: protocol.SignedReport) -> Proposal:
+def _global_report_window(
+    ctx: Context, config: Config, signed: protocol.SignedReport, *, path: Path | None = None
+) -> Proposal:
     address = net.registry(config)
     assert address is not None
-    body = protocol.SubmitReport(signed=signed).model_dump(mode="json", exclude_none=True)
+
+    def discard_preview() -> None:
+        if path is not None:
+            with suppress(OSError):
+                path.unlink(missing_ok=True)
 
     def apply() -> Outcome:
-        sent = global_cli.send_report(ctx.manager, ctx.store.conn, signed, registry=address)
+        try:
+            sent = global_cli.send_report(ctx.manager, ctx.store.conn, signed, registry=address)
+        except BaseException:
+            discard_preview()
+            raise
         ui.ok(t("Report sent to the registry as {id}.", id=sent.id))
         return Outcome(sent.model_dump())
 
     if signed.report.kind == "diagnostic":
+        subject, *summary = diag_report.preview(signed.report, keep_file=path is not None)
         return Proposal(
-            [t("Registry: {address}", address=address), *diag_report.preview(signed.report)],
+            [subject, t("Registry: {address}", address=address), *summary],
             apply,
             [global_cli.report_warning(signed.report)],
+            discard=discard_preview,
         )
+    body = protocol.SubmitReport(signed=signed).model_dump(mode="json", exclude_none=True)
     return Proposal(
         [
             t("Send this bug report to {address}?", address=address)

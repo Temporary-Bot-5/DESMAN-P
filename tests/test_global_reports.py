@@ -567,6 +567,7 @@ def test_diagnostic_snapshot(conn: sqlite3.Connection, joined: Config) -> None:
     assert chat_call.keys() == task_call.keys()
     assert diag_report.preview_details(report)["counts"]["calls"] == 2
     assert data.tasks[0].artifacts[0]["name"] == "result"
+    assert path is not None
     assert key not in path.read_text(encoding="utf-8")
     assert "key-fingerprint" not in path.read_text(encoding="utf-8")
     assert "result [key removed]" in data.tasks[0].subtasks[0]["result"]
@@ -609,6 +610,7 @@ def test_diagnostic_build_prunes_stale_report_files(
 
     _, preview = diag_report.build(conn, joined, "chat", session_id)
 
+    assert preview is not None
     assert {path.name for path in folder.iterdir()} == {
         preview.name,
         "other.json",
@@ -760,12 +762,14 @@ def test_slash_report_asks_before_sending(
     def decide(question: str, *, default: bool) -> bool:
         assert not default and sent == []
         assert "https://registry.test" in question and "Preview file" in question
-        assert "The full chat text" in question and "This is the conversation" not in question
+        assert question.startswith(f"Chat {session_id[:8]}: This is the conversation.")
+        assert "The full chat text" in question
         return confirm
 
     monkeypatch.setattr(ui, "confirm", decide)
     assert Chat(history, session_id=session_id)._slash("/report Reproduce this")
     assert len(sent) == int(confirm)
+    assert bool(list((db.data_dir() / "reports").glob("report-*.json"))) is confirm
     if confirm:
         report = protocol.SubmitReport.model_validate(sent[0]).signed.report
         assert isinstance(report, protocol.DiagnosticReport)
@@ -935,12 +939,16 @@ def test_slash_report_shows_task_lookup_errors(
         pytest.fail("A failed task lookup must not open a report.")
 
     monkeypatch.setattr(chat, "_diagnostic_report", unexpected_report)
-    assert chat._slash("/report task abcd stuck")
-    assert chat._slash("/report task ffff stuck")
-    assert errors == [
-        "task id 'abcd' is ambiguous: abcd0001, abcd0002",
-        "task 'ffff' not found",
-    ]
+    from desman import i18n
+
+    previous = i18n.language()
+    i18n.set_language("ru")
+    try:
+        assert chat._slash("/report task abcd stuck")
+        assert chat._slash("/report task ffff stuck")
+    finally:
+        i18n.set_language(previous)
+    assert errors == ["Задача abcd не найдена.", "Задача ffff не найдена."]
 
 
 def test_empty_chat_report_message_from_terminal_and_page(
@@ -1021,3 +1029,137 @@ def test_registry_checks_diagnostic_quota_before_unpacking(
     excess = caller.call("POST", protocol.REPORTS, second)
     assert excess.status_code == 403
     assert excess.json()["error"] == "report_limit"
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+def test_report_window_discards_preview_on_cancel_or_send_failure(
+    conn: sqlite3.Connection, joined: Config, monkeypatch: pytest.MonkeyPatch, cancel: bool
+) -> None:
+    from desman import ui
+    from desman.chat import Chat
+
+    history = sessions.Sessions(conn)
+    session_id = history.add(None, sessions.Role.USER, "preview").session_id
+    folder = db.data_dir() / "reports"
+
+    def decide(question: str, *, default: bool) -> bool:
+        assert len(list(folder.glob("report-*.json"))) == 1
+        if cancel:
+            raise ui.Cancelled()
+        return True
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        assert not cancel
+        raise ClickException("Registry unavailable.")
+
+    monkeypatch.setattr(ui, "confirm", decide)
+    monkeypatch.setattr(global_cli, "send_report", fail)
+    chat = Chat(history, session_id=session_id)
+    if cancel:
+        monkeypatch.setattr(ui, "text", lambda _: "reproduction")
+        chat._report_problem()
+    else:
+        assert chat._slash("/report")
+    assert not list(folder.glob("report-*.json"))
+
+
+def test_temporary_chat_report_stays_in_memory_and_cli_refuses_it(
+    joined: Config, monkeypatch: pytest.MonkeyPatch, sent: list[dict[str, Any]]
+) -> None:
+    from desman import ui
+    from desman.chat import Chat
+
+    opened = db.open_db()
+    try:
+        history = sessions.Sessions(opened)
+        session_id = history.add(None, sessions.Role.USER, "temporary", temporary=True).session_id
+        history.add(session_id, sessions.Role.USER, "full preview text")
+        folder = db.data_dir() / "reports"
+
+        def decide(question: str, *, default: bool) -> bool:
+            assert (
+                "Full content is shown only in this summary. No preview file is kept." in question
+            )
+            assert "full preview text" in question
+            assert not folder.exists()
+            return True
+
+        monkeypatch.setattr(ui, "confirm", decide)
+        chat = Chat(history, temporary=True)
+        chat.session_id = session_id
+        assert chat._slash("/report chat")
+        assert len(sent) == 1 and not folder.exists()
+        result = CliRunner().invoke(cli, ["report", "chat", "--session", session_id])
+        assert result.exit_code == 1 and "Select a non-temporary chat session." in result.output
+        assert not folder.exists()
+    finally:
+        opened.close()
+
+
+def test_catalog_chat_scope_and_explicit_slash_session(
+    conn: sqlite3.Connection,
+    joined: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    sent: list[dict[str, Any]],
+) -> None:
+    from desman import ui
+    from desman.chat import Chat
+
+    history = sessions.Sessions(conn)
+    current = history.add(None, sessions.Role.USER, "current chat").session_id
+    other = history.add(None, sessions.Role.USER, "another chat").session_id
+    temporary = history.add(None, sessions.Role.USER, "temporary", temporary=True).session_id
+    history.rename(other, "named\u202e\x1b" + "x" * 75)
+    ctx = commands.Context(
+        Store(conn), open_config(), lambda *_: None, lambda _: False, session_id=lambda: current
+    )
+    entry = commands.find("report chat")
+    assert entry is not None
+    with pytest.raises(ClickException, match="Only the current chat"):
+        entry.handler(ctx, commands.FullReportArgs(scope="chat", ref=other))
+    assert not (db.data_dir() / "reports").exists()
+
+    def decide(question: str, *, default: bool) -> bool:
+        assert question.splitlines()[0] == f"Chat {other[:8]}: named" + "x" * 55
+        return True
+
+    monkeypatch.setattr(ui, "confirm", decide)
+    chat = Chat(history, session_id=current)
+    assert chat._slash(f"/report chat --session {other[:8]} Some details")
+    report = protocol.SubmitReport.model_validate(sent[0]).signed.report
+    assert isinstance(report, protocol.DiagnosticReport)
+    assert protocol.unpack(report).meta.text == "Some details"
+    errors: list[str] = []
+    monkeypatch.setattr(ui, "error", errors.append)
+    assert chat._slash(f"/report chat --session {temporary} Some details")
+    assert errors == ["Select a non-temporary chat session."]
+
+
+def test_task_report_includes_unscoped_diagnostics_from_matching_pid(
+    conn: sqlite3.Connection, joined: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    from desman import diag_report
+    from desman.core import diag
+
+    diag.configure(True, joined)
+    diag.event("provider_error", http_status=429)
+    diag.event("warning_shown", message="planner retry")
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "getpid", lambda: -1)
+        diag.event("provider_error", http_status=503)
+    task = Store(conn).create_task(
+        TaskSpec(
+            goal="run\x1b\n" + "x" * 75,
+            subtasks=[SubtaskSpec(description="Do it", acceptance_criteria="Done")],
+        )
+    )
+    with diag.context(task=task):
+        diag.event("task_created")
+    signed, _ = diag_report.build(conn, joined, "task", task)
+    assert isinstance(signed.report, protocol.DiagnosticReport)
+    assert diag_report.preview(signed.report)[0] == f"Task {task[:8]}: run" + "x" * 57
+    journal = protocol.unpack(signed.report).journal
+    assert [row["http_status"] for row in journal if row["event"] == "provider_error"] == [429]
+    assert any(row["event"] == "warning_shown" for row in journal)

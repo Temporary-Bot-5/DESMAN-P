@@ -10,6 +10,12 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Only the current chat can be reported here.": "此处只能报告当前聊天。",
+    "Select a non-temporary chat session.": "请选择非临时聊天会话。",
+    "Full content is shown only in this summary. No preview file is kept.": "完整内容仅在此摘要中显示，不会保留预览文件。",
+    "Chat {id}: {title}": "聊天 {id}：{title}",
+    "Task {id}: {goal}": "任务 {id}：{goal}",
+    "Usage: /report chat [--session ID] [TEXT]": "用法: /report chat [--session ID] [TEXT]",
     "Audit entries: {audit}. Model calls: {calls}. Tool effects: {effects}. Artifacts: {artifacts}.": "审计条目：{audit}。模型调用：{calls}。工具效果：{effects}。产物：{artifacts}。",
     "Clear the diagnostic journal?": "清除诊断日志？",
     "Diagnostics": "诊断",
