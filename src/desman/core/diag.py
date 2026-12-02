@@ -297,3 +297,5 @@ def clear() -> None:
         for _, path in _files(include_caps=True):
             with suppress(OSError):
                 path.unlink()
+        with suppress(OSError):
+            (_directory() / "diagnostics.lock").unlink(missing_ok=True)  # Windows appends
