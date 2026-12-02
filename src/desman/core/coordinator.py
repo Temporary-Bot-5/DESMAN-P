@@ -562,7 +562,10 @@ class Coordinator:
         before_tick: Callable[[], None] | None = None,
     ) -> bool:
         """One pass over the task (or every task, for None); returns whether anything moved."""
-        with diag.context(task=task_id):
+        with diag.context(
+            task=task_id,
+            temporary=task_id is not None and self.store.task_session_is_temporary(task_id),
+        ):
             try:
                 return self._tick(task_id, events, before_tick)
             except Exception as exc:
@@ -600,7 +603,10 @@ class Coordinator:
             if token is None:
                 continue  # another worker is on it, or it was decided meanwhile
             try:
-                with diag.context(task=subtask.task_id):
+                with diag.context(
+                    task=subtask.task_id,
+                    temporary=self.store.task_session_is_temporary(subtask.task_id),
+                ):
                     try:
                         progressed |= self._review(subtask, token, events)
                     except Exception as exc:
@@ -634,7 +640,10 @@ class Coordinator:
         while claimed is not None:
             self._changed()
             self.executed += 1
-            with diag.context(task=claimed.task_id):
+            with diag.context(
+                task=claimed.task_id,
+                temporary=self.store.task_session_is_temporary(claimed.task_id),
+            ):
                 try:
                     self._execute(claimed, task_id, events, can_preempt=can_preempt)
                 except Exception as exc:

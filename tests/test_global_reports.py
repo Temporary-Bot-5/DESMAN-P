@@ -1337,3 +1337,112 @@ def test_kept_task_report_from_temporary_chat_has_preview_file(
     assert chat._slash(f"/report task {task}")
     assert len(questions) == 1
     assert not list(folder.glob("report-*.json"))
+
+
+def test_typed_temporary_report_stays_out_of_general_terminal(
+    conn: sqlite3.Connection, joined: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from desman import ui
+    from desman.chat import Chat
+
+    history = sessions.Sessions(conn)
+    terminal = history.terminal()
+    temporary = history.add(None, sessions.Role.USER, "private first message", temporary=True)
+    chat = Chat(history, temporary=True)
+    chat.session_id = temporary.session_id
+    monkeypatch.setattr(ui, "is_terminal_front", lambda: True)
+
+    questions: list[str] = []
+
+    def decline(question: str, *, default: bool) -> bool:
+        questions.append(question)
+        return False
+
+    monkeypatch.setattr(ui, "confirm", decline)
+    chat._terminal_command("!report chat private description")
+    assert len(questions) == 1
+    assert "private first message" in questions[0]
+    assert not conn.execute("SELECT 1 FROM messages WHERE session_id = ?", (terminal,)).fetchall()
+
+
+@pytest.mark.parametrize("scope", ["chat", "task", "standalone"])
+def test_diagnostic_operator_log_is_session_scoped(
+    conn: sqlite3.Connection, joined: Config, scope: str
+) -> None:
+    from desman import diag_report
+    from desman.core import operator
+
+    history = sessions.Sessions(conn)
+    current = history.add(None, sessions.Role.USER, "current chat").session_id
+    other = history.add(None, sessions.Role.USER, "other chat").session_id
+    task = Store(conn).create_task(
+        TaskSpec(goal="Goal", subtasks=[SubtaskSpec(description="Work", acceptance_criteria="OK")]),
+        session_id=None if scope == "standalone" else current,
+    )
+    own_details = {"command": "run", "args": {"goal": "current goal"}}
+    operator.record(conn, "operator_command", own_details, session_id=current)
+    operator.record(conn, "operator_command", {"args": {"goal": "other goal"}}, session_id=other)
+    operator.record(conn, "operator_command", {"command": "run", "args": {"goal": "global goal"}})
+
+    if scope == "chat":
+        signed, _ = diag_report.build(conn, joined, "chat", current)
+    else:
+        signed, _ = diag_report.build(conn, joined, "task", task)
+    assert isinstance(signed.report, protocol.DiagnosticReport)
+    rows = protocol.unpack(signed.report).operator_log
+    assert [row["session_id"] for row in rows] == (
+        [None] if scope == "standalone" else [current, None]
+    )
+    assert [row["details"] for row in rows] == (
+        [{"command": "run"}] if scope == "standalone" else [own_details, {"command": "run"}]
+    )
+    assert all(row["action"] == "operator_command" and row["ts"] for row in rows)
+
+
+def test_diagnostic_settings_only_include_names(conn: sqlite3.Connection, joined: Config) -> None:
+    from desman import diag_report
+
+    session = sessions.Sessions(conn).add(None, sessions.Role.USER, "problem").session_id
+    joined.settings["UNRECOGNIZED_SETTING"] = "private value"
+    signed, _ = diag_report.build(conn, joined, "chat", session)
+    assert isinstance(signed.report, protocol.DiagnosticReport)
+    data = protocol.unpack(signed.report)
+    assert data.config["settings"] == sorted(joined.settings)
+    assert "private value" not in data.model_dump_json()
+
+
+@pytest.mark.parametrize("scope", ["chat", "task"])
+def test_diagnostic_confirm_rejects_corrupt_pending_payload(
+    joined: Config, sent: list[dict[str, Any]], scope: str
+) -> None:
+    from desman import net
+    from desman.global_cli import proposal_confirmation
+
+    with db.open_db() as opened:
+        if scope == "chat":
+            ref = sessions.Sessions(opened).add(None, sessions.Role.USER, "problem").session_id
+            args = ["report", "chat", "--session", ref]
+        else:
+            ref = Store(opened).create_task(
+                TaskSpec(
+                    goal="Goal",
+                    subtasks=[SubtaskSpec(description="Work", acceptance_criteria="OK")],
+                )
+            )
+            args = ["report", "task", ref]
+    runner = CliRunner()
+    shown = runner.invoke(cli, [*args, "--json"])
+    assert shown.exit_code == 0, (shown.output, shown.exception)
+    [pending] = (db.data_dir() / "reports").glob("pending-*.json")
+    body = json.loads(pending.read_bytes())
+    body["signed"]["report"]["payload"] = "invalid!"
+    address = net.registry(joined)
+    assert address is not None
+    digest = proposal_confirmation(address, body)
+    old_digest = json.loads(shown.output)["confirmation"]
+    corrupt = pending.with_name(pending.name.replace(old_digest, digest, 1))
+    corrupt.write_text(json.dumps(body), encoding="utf-8")
+    result = runner.invoke(cli, [*args, "--confirm", digest])
+    assert result.exit_code == 1
+    assert "The preview changed; nothing was sent." in result.output
+    assert sent == []

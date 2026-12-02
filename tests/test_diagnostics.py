@@ -528,3 +528,65 @@ def test_command_turn_diagnostic_outcome_and_temporary_privacy(
         [turn] = [row for row in records if row["event"] == "chat_turn"]
         assert turn["kind"] == "command"
         assert turn["outcome"] == ("cancelled" if failure == "cancelled" else "failed")
+
+
+def test_status_exit_codes_are_not_journaled() -> None:
+    from click.testing import CliRunner
+
+    from desman.cli import EXIT_ACTIVE, cli
+    from desman.core.coordinator import Coordinator, Review, Success, Verdict
+    from desman.core.models import SubtaskSpec, TaskSpec
+
+    with db.open_db() as conn:
+        store = Store(conn)
+        task = store.create_task(
+            TaskSpec(
+                goal="Goal", subtasks=[SubtaskSpec(description="Work", acceptance_criteria="OK")]
+            )
+        )
+        runner = CliRunner()
+        active = runner.invoke(cli, ["status", task])
+        assert active.exit_code == EXIT_ACTIVE, active.output
+        Coordinator(
+            store, lambda _: Success(content={}), lambda *_: Review(verdict=Verdict.ACCEPT)
+        ).run(task)
+        done = runner.invoke(cli, ["status", task])
+        assert done.exit_code == 0, done.output
+    assert list((db.data_dir() / "logs").glob("*.jsonl"))
+    for path in (db.data_dir() / "logs").glob("*.jsonl"):
+        assert all(
+            json.loads(line)["event"] != "exception"
+            for line in path.read_text(encoding="utf-8").splitlines()
+        )
+
+
+@pytest.mark.parametrize("phase", ["_execute", "_review"])
+def test_worker_keeps_temporary_task_diagnostics_private(
+    store: Store, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    from desman.core.coordinator import Coordinator, Review, Success, Verdict
+    from desman.core.models import SubtaskSpec, TaskSpec
+    from desman.core.sessions import Role, Sessions
+
+    diag.configure(True, None)
+    session = Sessions(store.conn).add(None, Role.USER, "private", temporary=True).session_id
+    task = store.create_task(
+        TaskSpec(goal="Goal", subtasks=[SubtaskSpec(description="Work", acceptance_criteria="OK")]),
+        session_id=session,
+    )
+    if phase == "_review":
+        claimed = store.claim("worker", task_id=task)
+        assert claimed is not None and claimed.lease_token is not None
+        store.submit(claimed.id, claimed.lease_token, {})
+    coordinator = Coordinator(
+        store, lambda _: Success(content={}), lambda *_: Review(verdict=Verdict.ACCEPT)
+    )
+
+    def crash(*args: object, **kwargs: object) -> None:
+        diag.event("private_step")
+        raise RuntimeError("private error")
+
+    monkeypatch.setattr(coordinator, phase, crash)
+    with pytest.raises(RuntimeError, match="private error"):
+        coordinator.tick(None, [])
+    assert not list((db.data_dir() / "logs").glob("*.jsonl"))

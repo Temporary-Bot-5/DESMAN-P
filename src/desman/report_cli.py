@@ -78,9 +78,9 @@ def _run(
                 signed = p.SubmitReport.model_validate_json(raw).signed
                 if signed.report.kind != "diagnostic" or signed.report.scope != scope:
                     raise ValueError("invalid preview scope")
+                content = p.unpack(signed.report)
                 if scope == "chat":
-                    assert isinstance(signed.report, p.DiagnosticReport)
-                    session = p.unpack(signed.report).session
+                    session = content.session
                     row = conn.execute(
                         "SELECT temporary FROM sessions WHERE id = ?",
                         (session.id if session is not None else None,),

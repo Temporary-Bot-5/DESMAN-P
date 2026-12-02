@@ -107,13 +107,13 @@ def _config(config: Config) -> dict[str, Any]:
         include={
             "language",
             "permissions",
-            "settings",
             "tuning",
             "personalize",
             "behaviour",
             "diagnostics",
         },
     )
+    summary["settings"] = sorted(config.settings)
     summary["providers"] = {
         provider.name: len(keys)
         for provider in providers.PROVIDERS + providers.SERVICES
@@ -158,7 +158,7 @@ def build(
     if len(text) > 4000:
         raise click.ClickException(t("This report cannot be sent: invalid contents."))
     now = datetime.now(UTC)
-    session_id = task_id = None
+    session_id = task_id = operator_session_id = None
     with db.read_snapshot(conn):
         temporary = False
         session = None
@@ -167,7 +167,7 @@ def build(
                 latest = Sessions(conn).latest()
                 ref = latest.id if latest else None
             session = resolve_session(conn, ref)
-            session_id = session["id"]
+            session_id = operator_session_id = session["id"]
             temporary = bool(session.pop("temporary"))
             if temporary and session_id != temporary_session:
                 raise click.ClickException(t("Select a non-temporary chat session."))
@@ -208,9 +208,23 @@ def build(
             ):
                 raise click.ClickException(t("No task matches {id}.", id=ref or ""))
             task_id, start = row["id"], row["created_at"]
+            operator_session_id = row["session_id"]
             task_rows = [row]
         since = db.parse_iso(start) - timedelta(minutes=10)
         window = (db.to_iso(since), db.to_iso(now))
+        operator_rows = _decoded(
+            _rows(
+                conn,
+                """SELECT * FROM operator_log WHERE ts BETWEEN ? AND ?
+                   AND (session_id = ? OR session_id IS NULL) ORDER BY seq""",
+                *window,
+                operator_session_id,
+            )
+        )
+        for entry in operator_rows:
+            if entry["session_id"] is None:
+                details = entry["details"]
+                entry["details"] = {"command": details["command"]} if "command" in details else {}
         data = {
             "meta": {
                 "version": __version__,
@@ -234,13 +248,7 @@ def build(
             },
             "session": session,
             "tasks": [_task(conn, row) for row in task_rows],
-            "operator_log": _decoded(
-                _rows(
-                    conn,
-                    "SELECT * FROM operator_log WHERE ts BETWEEN ? AND ? ORDER BY seq",
-                    *window,
-                )
-            ),
+            "operator_log": operator_rows,
             "network_log": _decoded(
                 _rows(
                     conn, "SELECT * FROM network_log WHERE ts BETWEEN ? AND ? ORDER BY seq", *window

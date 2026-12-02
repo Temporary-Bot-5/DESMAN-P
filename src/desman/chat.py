@@ -472,6 +472,10 @@ class Chat:
         if explicit:
             command = command[1:]
         report_session_id = None if self.in_terminal else self.session_id
+        if self.temporary and re.match(r"(?:desman\s+)?report(?:\s|$)", command.lstrip()):
+            with diag.context(session=report_session_id, temporary=True):
+                self._typed(command, report_session_id=report_session_id)
+            return
         if explicit and ui.is_terminal_front() and not self.in_terminal:
 
             def run_in_place() -> None:

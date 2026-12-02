@@ -207,7 +207,7 @@ class DesmanGroup(click.Group):
             runs.ModuleWaiting,
         ):
             raise
-        except BaseException as exc:
+        except Exception as exc:
             diag.exception("cli", exc)
             raise
 
