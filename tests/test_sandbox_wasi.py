@@ -376,6 +376,8 @@ def test_real_isolated_review_pytest(runtime: Path, tmp_path: Path, store: Store
         1,
     )
     assert result.ran and result.exit_code == 0 and result.passed == 1, result.tail
+    assert not result.report_unverified, result.tail
+    assert "desman-review-seal" not in result.tail
 
 
 def test_real_cache_rebuilt_on_deserialize_failure(runtime: Path, tmp_path: Path) -> None:

@@ -8,7 +8,47 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Iterator
 
-_QUOTE = re.compile(r'«([^»]*)»|“([^”]*)”|„([^“]*)“|(?<![^\s(\[])"(?=\S)([^"\r\n{}`]+)"')
+QUOTE_DELIMITERS = (
+    ("«", "»"),
+    ("“", "”"),
+    ("„", "“"),
+    ("‘", "’"),
+    ("‚", "‘’'"),
+    ("‹", "›"),
+    ("»", "«"),
+    ('"', '"'),
+    ("'", "'"),
+)
+_SINGLE_OPENERS = "‘‚'"
+_QUOTE_LIMIT = 2_000
+_ELISION = r"(?:[0-9]{2}s\b|(?i:em|tis|twas|twere|cause|til|bout|n)\b|(?-i:round)\b)"
+
+
+def _quote_pattern(opening: str, closings: str) -> str:
+    start = re.escape(opening)
+    end = f"[{re.escape(closings)}]"
+    if opening in _SINGLE_OPENERS:
+        # Keep internal apostrophes, but stop at a new opening mark or line.
+        excluded = re.escape(opening + closings + ("‚" if opening == "‘" else ""))
+        apostrophe = re.escape("".join(mark for mark in closings if mark in "'’"))
+        internal = rf"(?<=\w)[{apostrophe}](?=\w)"
+        # A plural possessive can occur inside the quote. Prefer a later closer on the
+        # same line when no opening mark intervenes.
+        plural = (
+            rf"(?<=[sS])[{apostrophe}](?=[ \t]+\w[^{excluded}\r\n]"
+            rf"{{0,{_QUOTE_LIMIT}}}{end}(?!\w))"
+        )
+        body = rf"(?:{plural}|{internal}|[^{excluded}\r\n]){{1,{_QUOTE_LIMIT}}}"
+        boundary = r"(?<![^\s(\[{])" if opening == "'" else r"(?<!\w)"
+        group = "?P<single>" if opening == "'" else ""
+        lead = r"(?=\S)" if opening == "'" else ""
+        return rf"{boundary}{start}(?!{_ELISION}){lead}({group}{body}){end}(?!\w)"
+    if opening == '"':
+        return rf'(?<![^\s(\[{{]){start}(?=\S)(?P<double>[^"\r\n]+){end}'
+    return rf"{start}((?:(?!\r?\n[^\S\r\n]*\r?\n)[^{re.escape(opening + closings)}])*){end}"
+
+
+_QUOTE = re.compile("|".join(_quote_pattern(*pair) for pair in QUOTE_DELIMITERS))
 _CODE_START = re.compile(r"[`{\[]")
 _JSON = json.JSONDecoder()
 _TRANSLATION = str.maketrans({"ё": "е", "\u0301": None, **dict.fromkeys('«»“”„"‘’‚‹›')})
@@ -28,16 +68,24 @@ def string_values(value: object) -> Iterator[str]:
 
 def quotes(text: str) -> list[str]:
     """Return quoted fragments of at least twelve characters, in text order."""
-    code = iter(_code_spans(text))
-    start, end = next(code, (len(text), len(text)))
+    # Hide delimiters inside code, keeping offsets for prose quotes containing inline code.
+    pieces: list[str] = []
+    end = 0
+    for start, stop in _code_spans(text):
+        pieces.extend((text[end:start], re.sub(r"[^\r\n]", "x", text[start:stop])))
+        end = stop
+    pieces.append(text[end:])
     fragments = []
-    for match in _QUOTE.finditer(text):
-        if match[4] is not None:
-            while end <= match.start():
-                start, end = next(code, (len(text), len(text)))
-            if start < match.end() or (match.end() < len(text) and not _edge(text[match.end()])):
-                continue
-        fragment = next(group for group in match.groups() if group is not None).strip()
+    for match in _QUOTE.finditer("".join(pieces)):
+        if (
+            match.lastgroup in {"double", "single"}
+            and match.end() < len(text)
+            and not _edge(text[match.end()])
+        ):
+            continue
+        assert match.lastindex is not None
+        start, stop = match.span(match.lastindex)
+        fragment = text[start:stop].strip()
         if len(fragment) >= 12:
             fragments.append(fragment)
     return fragments

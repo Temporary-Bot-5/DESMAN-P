@@ -27,7 +27,7 @@ import stat
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import Final
+from typing import BinaryIO, Final
 
 from desman.core import db
 from desman.core.atomic import replace_file, retry_sharing
@@ -157,14 +157,20 @@ class Workspace:
         """Whether the owner can execute this regular, unlinked file."""
         return bool(self._file_stat(path).st_mode & stat.S_IXUSR)
 
-    def _read_portably(self, path: str, parts: tuple[str, ...], limit: int) -> bytes:
+    def _portable_read_target(self, path: str, parts: tuple[str, ...]) -> Path:
         self._check_no_links(parts)
         target = self.root.joinpath(*parts)
         if not target.is_file():
             raise FileNotFoundError(f"no file {path!r} in workspace")
         if target.stat().st_nlink > 1:
             raise PathEscapeError(f"{path!r} has other hard links")
+        return target
 
+    def read(self, path: str, *, limit: int = -1) -> bytes:
+        if SECURE:
+            with self.open_read(path) as file:
+                return file.read(limit)
+        target = self._portable_read_target(path, check_path(path))
         if limit < 0:
             return retry_sharing(target.read_bytes)
 
@@ -174,10 +180,15 @@ class Workspace:
 
         return retry_sharing(read_file)
 
-    def read(self, path: str, *, limit: int = -1) -> bytes:
+    @contextmanager
+    def open_read(self, path: str) -> Iterator[BinaryIO]:
+        """Open a guarded binary stream for bounded reads."""
         parts = check_path(path)
         if not SECURE:
-            return self._read_portably(path, parts, limit)
+            target = self._portable_read_target(path, parts)
+            with retry_sharing(lambda: target.open("rb")) as file:
+                yield file
+            return
         with self._parent(parts, create=False) as parent:
             # O_NONBLOCK: a FIFO planted under this name must not hang the open.
             flags = os.O_RDONLY | _NOFOLLOW | _CLOEXEC | _BINARY | _NONBLOCK
@@ -190,7 +201,7 @@ class Workspace:
                 # code could have linked one from outside the workspace.
                 if info.st_nlink > 1:
                     raise PathEscapeError(f"{path!r} has other hard links")
-                return f.read(limit)
+                yield f
 
     def size(self, path: str) -> int:
         """Size of a regular, unlinked file without reading its contents."""

@@ -254,7 +254,8 @@ def test_a_job_is_done_here_and_rechecked_by_another_node(
 ) -> None:
     job_id = add_job()
     a = machine("a", doer())
-    b = machine("b", FakeLLM().on("Review", ACCEPT, repeat_last=True))
+    review_llm = FakeLLM().on("Review", ACCEPT, repeat_last=True)
+    b = machine("b", review_llm)
 
     taken = a.poll()
     assert taken is not None and taken.change is Change.WORK_TAKEN and taken.detail == "execute"
@@ -287,6 +288,13 @@ def test_a_job_is_done_here_and_rechecked_by_another_node(
     assert checking is not None and checking.change is Change.WORK_TAKEN
     assert checking.detail == "recheck"
     b.work()
+    [review_call] = review_llm.calls
+    payload = json.loads(review_call.prompt.split("\n", 1)[1])
+    assert payload["result_from_other_node"] is True
+    assert payload["result"] == {
+        "output": record.record.body["output"],
+        "files": {"answer.txt": "5"},
+    }
     verdict = b.poll(idle=False)
     assert verdict is not None and verdict.detail == "accept"
     assert job_status(registry_db, job_id) == ("accepted", None)

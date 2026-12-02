@@ -4,7 +4,10 @@ The operator (ADR 0003) is the coordinator with its planner, executor and review
 put together from the config: the models (a lineup per role, `llm.router`; the executor's per
 kind of subtask, each with its other lineup for retries with another model), the executor's
 access (the tool policy within the human's permissions) and its tools.
-Deliberate tampering by code that shares the review sandbox is still possible.
+A valid review seal shows that the report the host reads was present at pytest's session end
+in a run that reached it. Rewriting the report, summary and exit status outside pytest is
+refused. Code under test that patches pytest, the runner or builtins in process can still
+make tests appear to pass. The owner accepted this residual risk on 2026-12-02.
 """
 
 from __future__ import annotations
@@ -12,6 +15,8 @@ from __future__ import annotations
 import ast
 import errno
 import functools
+import hashlib
+import hmac
 import posixpath
 import re
 import secrets
@@ -62,6 +67,7 @@ from desman.core.coordinator import (
     ReviewTestRunner,
     ReviewTests,
     Work,
+    review_test_modules,
     review_test_names,
 )
 from desman.core.effects import evidence, last_review_tests, quote_sources
@@ -815,6 +821,7 @@ def _personalize() -> bool:
 
 _REVIEW_COPY_PREFIX = "review-"
 _REVIEW_REPORT_LIMIT = 1024 * 1024
+_REVIEW_SEAL_PREFIX = "desman-review-seal "
 _REVIEW_DUMP_PERIOD = 5
 _REVIEW_RUNNER = "run_review.py"
 _REVIEW_SCRIPT_INPUT = re.compile(rb"\b(?:sys\.(?:argv|stdin)\b|input\s*\()")
@@ -825,44 +832,100 @@ _REVIEW_SCRIPT_SOURCE = re.compile(
 
 def _review_runner() -> str:
     return f"""\
-import os
 import sys
-import traceback
-
-try:
-    import faulthandler
-    stderr_fd = os.dup(2)
-    faulthandler.enable(file=stderr_fd)
-    faulthandler.dump_traceback_later({_REVIEW_DUMP_PERIOD}, repeat=True, file=stderr_fd, exit=False)
-except (ImportError, AttributeError, OSError, RuntimeError):
-    pass
-
-args = ["-p", "no:faulthandler", *sys.argv[1:]]
-sys.argv = [sys.argv[0]]
-if sys.platform == "wasi":
-    sys.path.append("/site")
-    args += ["--capture=sys", "-p", "no:logging"]
-else:
-    # bwrap and Docker mount pytest here. Isolated Python ignores PYTHONPATH.
-    sys.path.insert(0, "/opt/desman/python")
-
-import pytest
 
 
-class CollectionExit:
-    @pytest.hookimpl(wrapper=True)
-    def pytest_make_collect_report(self, collector):
-        # pytest normally turns a collection-time SystemExit into an internal error.
-        try:
-            return (yield)
-        except SystemExit as error:
-            stack = "".join(traceback.format_tb(error.__traceback__))
-            return pytest.CollectReport(
-                collector.nodeid, "failed", stack + f"E   SystemExit: {{error}}", []
-            )
+def main():
+    import hmac
+    import os
+    import stat
+    import traceback
+    from hashlib import sha256
+
+    try:
+        import faulthandler
+        stderr_fd = os.dup(2)
+        faulthandler.enable(file=stderr_fd)
+        faulthandler.dump_traceback_later({_REVIEW_DUMP_PERIOD}, repeat=True, file=stderr_fd, exit=False)
+    except (ImportError, AttributeError, OSError, RuntimeError):
+        pass
+
+    args = ["-p", "no:faulthandler", *sys.argv[1:]]
+
+    # Consume the key before pytest or workspace code loads. WASI has no dup syscall;
+    # write directly to its inherited fd 1, bypassing pytest's sys-level capture.
+    key = bytes.fromhex(sys.stdin.readline(66))
+    if len(key) != 32:
+        sys.exit("Review runner requires a 32-byte seal key on stdin")
+    seal = hmac.new(key, digestmod=sha256)
+    del key
+    update_seal, seal_digest = seal.update, seal.hexdigest
+    open_report, read_report, close_report = os.open, os.read, os.close
+    stat_report, is_regular, write_seal = os.fstat, stat.S_ISREG, os.write
+    read_flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+    if sys.platform == "wasi":
+        os.close(0)
+        stdout_fd = 1
+    else:
+        # Sandbox stdin can be seekable. Detach it before collecting workspace code.
+        with open(os.devnull, "rb") as empty:
+            os.dup2(empty.fileno(), 0)
+        stdout_fd = os.dup(1)
+    sys.argv = [sys.argv[0]]
+    if sys.platform == "wasi":
+        sys.path.append("/site")
+        args += ["--capture=sys", "-p", "no:logging"]
+    else:
+        # bwrap and Docker mount pytest here. Isolated Python ignores PYTHONPATH.
+        sys.path.insert(0, "/opt/desman/python")
+
+    import pytest
 
 
-sys.exit(pytest.main(args, plugins=[CollectionExit()]))
+    class CollectionExit:
+        @pytest.hookimpl(wrapper=True)
+        def pytest_make_collect_report(self, collector):
+            # pytest normally turns a collection-time SystemExit into an internal error.
+            try:
+                return (yield)
+            except SystemExit as error:
+                stack = "".join(traceback.format_tb(error.__traceback__))
+                return pytest.CollectReport(
+                    collector.nodeid, "failed", stack + f"E   SystemExit: {{error}}", []
+                )
+
+
+    class SealReport:
+        @pytest.hookimpl(wrapper=True, tryfirst=True)
+        def pytest_sessionfinish(self, session):
+            # The JUnit plugin writes its report in the inner sessionfinish hooks.
+            report = session.config.option.xmlpath
+            result = yield
+            try:
+                fd = open_report(report, read_flags)
+                try:
+                    if not is_regular(stat_report(fd).st_mode):
+                        return result
+                    data = bytearray()
+                    while len(data) <= {_REVIEW_REPORT_LIMIT}:
+                        chunk = read_report(fd, {_REVIEW_REPORT_LIMIT} + 1 - len(data))
+                        if not chunk:
+                            break
+                        data.extend(chunk)
+                finally:
+                    close_report(fd)
+            except OSError:
+                return result
+            if len(data) <= {_REVIEW_REPORT_LIMIT}:
+                update_seal(f"{{int(session.exitstatus)}}\\n".encode() + data)
+                write_seal(stdout_fd, f"\\n{_REVIEW_SEAL_PREFIX}{{seal_digest()}}\\n".encode())
+            return result
+
+
+    return pytest.main(args, plugins=[CollectionExit(), SealReport()])
+
+
+sys.exit(main())
 """
 
 
@@ -1173,6 +1236,7 @@ def _read_review_report(
     *,
     timed_out: bool,
     backend: str = "bwrap",
+    seal: tuple[bytes, list[str]] | None = None,
 ) -> _ReviewReport | None:
     try:
         data = workspace.read(report, limit=_REVIEW_REPORT_LIMIT + 1)
@@ -1184,6 +1248,16 @@ def _read_review_report(
         root = ET.fromstring(content)
     except (OSError, PathEscapeError, UnicodeError, ET.ParseError):
         return None
+    seal_verified = True
+    if seal is not None:
+        key, signatures = seal
+        expected = hmac.new(key, f"{exit_code}\n".encode() + data, hashlib.sha256).hexdigest()
+        seal_verified = (
+            exit_code is not None
+            and len(signatures) == 1
+            and re.fullmatch(r"[a-f0-9]{64}", signatures[0]) is not None
+            and hmac.compare_digest(signatures[0], expected)
+        )
     if root.tag != "testsuites":
         return None
     suites = root.findall("testsuite")
@@ -1323,7 +1397,7 @@ def _read_review_report(
         script_import_error,
         review_cannot_spawn,
         # A timeout can interrupt the terminal summary after pytest writes its XML report.
-        names_match and (timed_out or _summary_matches(stdout, counts)),
+        seal_verified and names_match and (timed_out or _summary_matches(stdout, counts)),
     )
 
 
@@ -1346,6 +1420,8 @@ def _run_review_tests(
 ) -> ReviewTestRun:
     cover(30)
     reviewer_tree = ast.parse(module)
+    generated_modules = review_test_modules.get()
+    generated_bytes = sum(len(item.source.encode()) for item in generated_modules)
     skipped = 0
     skipped_names: list[str] = []
 
@@ -1434,6 +1510,11 @@ def _run_review_tests(
                 copied_files.add(path)
                 if path.endswith(".py"):
                     local_names.add(PurePosixPath(path).stem)
+            for item in generated_modules:
+                path = f"{item.name}.py"
+                copy.write(path, item.source)
+                copied_files.add(path)
+                local_names.add(item.name)
             review_dir = f".desman-review-{secrets.token_hex(16)}"
             copy.mkdir(review_dir)
             file = f"{review_dir}/test_review.py"
@@ -1454,14 +1535,18 @@ def _run_review_tests(
                 limits,
                 # A faulthandler traceback lists its innermost frames before pytest's stack.
                 stderr_chars=max(limits.stderr_chars, 128_000),
-                workspace_files=limits.workspace_files + 5,
+                # The retained tail contains the session summary and seal.
+                stdout_chars=max(limits.stdout_chars, 128_000),
+                workspace_files=limits.workspace_files + 5 + len(generated_modules),
                 workspace_bytes=limits.workspace_bytes
+                + generated_bytes
                 + len(module.encode())
                 + len(config)
                 + len(runner_source)
                 + _REVIEW_REPORT_LIMIT,
             )
             # python3 is the interpreter name supplied by every Sandbox backend.
+            nonce = secrets.token_bytes(32)
             outcome = sandbox.run(
                 [
                     "python3",
@@ -1481,10 +1566,19 @@ def _run_review_tests(
                     file,
                 ],
                 copy.root,
+                stdin=nonce.hex() + "\n",
                 timeout=REVIEW_TEST_TIMEOUT,
                 limits=review_limits,
             )
-            output = f"{outcome.stdout}\n{outcome.stderr}"
+            signatures = []
+            output_lines = []
+            for line in outcome.stdout.splitlines(keepends=True):
+                if line.startswith(_REVIEW_SEAL_PREFIX):
+                    signatures.append(line[len(_REVIEW_SEAL_PREFIX) :].rstrip("\r\n"))
+                else:
+                    output_lines.append(line)
+            stdout = "".join(output_lines)
+            output = f"{stdout}\n{outcome.stderr}"
             hang = (
                 _review_hang(outcome.stderr, copy.root, copied_files, file)
                 if outcome.timed_out
@@ -1499,10 +1593,11 @@ def _run_review_tests(
                 local_names,
                 file,
                 reviewer_tree,
-                outcome.stdout,
+                stdout,
                 outcome.exit_code,
                 timed_out=outcome.timed_out,
                 backend=sandbox.backend,
+                seal=(nonce, signatures),
             )
     except SandboxUnavailable as error:
         return ReviewTestRun(
@@ -1516,7 +1611,7 @@ def _run_review_tests(
         if error.errno not in {errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)}:
             raise
         reason = f"disk space too low: {error.strerror or error}"
-        minimum = estimated + len(module.encode()) + _REVIEW_REPORT_LIMIT
+        minimum = estimated + generated_bytes + len(module.encode()) + _REVIEW_REPORT_LIMIT
         with suppress(OSError):
             # Cleanup may have freed space. Require an increase from the post-cleanup reading
             # before paying for another review, even if the size estimate already fits.
@@ -1551,7 +1646,7 @@ def _run_review_tests(
         _REVIEW_DUMP.sub("", outcome.stderr),
     )
     tail = "\n".join(
-        part for part in (outcome.stdout, stderr, outcome.stopped, outcome.workspace_full) if part
+        part for part in (stdout, stderr, outcome.stopped, outcome.workspace_full) if part
     )[-4_000:]
     if outcome.timed_out:
         for dump in reversed(_REVIEW_DUMP.findall(outcome.stderr)):
@@ -1567,7 +1662,7 @@ def _run_review_tests(
         errors=counts.get("errors", 0),
         skipped=counts.get("skipped", 0),
         report_missing=parsed is None,
-        report_unverified=parsed is not None and not parsed.verified,
+        report_unverified=parsed is None or not parsed.verified,
         collection_setup_error=parsed.collection_setup_error if parsed else None,
         executor_setup_error=parsed.executor_setup_error if parsed else None,
         script_import_error=parsed.script_import_error if parsed else None,
@@ -1716,7 +1811,7 @@ def network_crew(
             llm_reviewer(
                 reviewer, evidence=functools.partial(evidence, store), clock=store.clock, tz=UTC
             ),
-            llm_reviewer(reviewer, clock=store.clock, tz=UTC),
+            llm_reviewer(reviewer, clock=store.clock, tz=UTC, result_from_other_node=True),
             clock=store.clock,
         ),
         access if access is not None else network_executor_access(policy, config, load),

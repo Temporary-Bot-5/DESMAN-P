@@ -258,7 +258,10 @@ def close(store: Store, held: Held, state: State, why: str) -> None:
 
 
 def replay(conn: sqlite3.Connection, task_id: str) -> dict[str, Any] | None:
-    """For a recheck: the other node's result, as the reviewer sees it; None otherwise."""
+    """Return a recheck's artifact in its original shape, or None for local execution.
+
+    The reviewer selected for the recheck stage supplies its untrusted provenance.
+    """
     found = held_by_task(conn, task_id)
     if found is None or found.result is None:
         return None

@@ -34,10 +34,14 @@ Attribution of workspace files to run_command calls by time is best effort.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
+import re
 import sqlite3
+import textwrap
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
@@ -74,6 +78,7 @@ from desman.core.workspace import (
     is_work_file,
     workspace_root_for,
 )
+from desman.quotes import string_values
 
 INTERRUPTED: Final = (
     "this exact call was started by an earlier run of this subtask and interrupted before it "
@@ -169,6 +174,7 @@ def evidence(
         out["written_files_timing"] = (
             "No usable run_command journal times. File evidence uses the attempt start and submit times."
         )
+    tainted = _untrusted_writes(store, subtask, workspace, files, earlier_rows) if files else set()
     if files:
         out["written_files"] = []
         items += [("file", file) for file in files]
@@ -198,7 +204,12 @@ def evidence(
             )
         elif kind == "file":
             out["written_files"].append(
-                {"path": item["path"], "content": content, "truncated": not whole}
+                {
+                    "path": item["path"],
+                    "content": content,
+                    "truncated": not whole,
+                    **({"untrusted": True} if item["path"] in tainted else {}),
+                }
             )
         elif (
             kind == "call" and item["state"] != "done"
@@ -315,6 +326,15 @@ def last_review_tests(store: Store, subtask_id: str) -> dict[str, Any] | None:
     return note
 
 
+def _command_window(row: sqlite3.Row) -> tuple[float, float] | None:
+    try:
+        started = db.parse_iso(row["started_at"]).timestamp()
+        finished = db.parse_iso(row["finished_at"]).timestamp()
+    except (IndexError, TypeError, ValueError, OverflowError, OSError):
+        return None
+    return (started - 2, finished + 2) if started <= finished else None
+
+
 def _command_windows(store: Store, subtask: Subtask) -> tuple[list[tuple[float, float]], bool]:
     executions = store.executions(subtask.id)
     windows: list[tuple[float, float]] = []
@@ -323,15 +343,8 @@ def _command_windows(store: Store, subtask: Subtask) -> tuple[list[tuple[float, 
         commands = [row for row in store.effects(subtask.id, execution) if row["tool"] == RUN_TOOL]
         before = len(windows)
         for row in commands:
-            if row["state"] != "done":
-                continue
-            try:
-                started = db.parse_iso(row["started_at"]).timestamp()
-                finished = db.parse_iso(row["finished_at"]).timestamp()
-            except (IndexError, TypeError, ValueError, OverflowError, OSError):
-                continue
-            if started <= finished:
-                windows.append((started - 2, finished + 2))
+            if row["state"] == "done" and (window := _command_window(row)) is not None:
+                windows.append(window)
         if len(windows) != before or not commands:
             continue
         row = store.conn.execute(
@@ -367,10 +380,7 @@ def _workspace_outputs(
     for path in workspace.iter_files():
         if python_only and Path(path).suffix.lower() != ".py":
             continue
-        folder, slash, _ = path.partition("/")
-        if slash and folder.startswith("from-"):
-            continue
-        if not is_work_file(path) or path.startswith(("input/", "web/", TOOL_RESULTS_DIR)):
+        if not _is_workspace_output(path):
             continue
         try:
             modified = workspace.mtime(path)
@@ -378,6 +388,16 @@ def _workspace_outputs(
             continue
         if any(started <= modified <= finished for started, finished in windows):
             yield path, modified
+
+
+def _is_workspace_output(path: str) -> bool:
+    folder, slash, _ = path.lower().partition("/")
+    return (
+        is_work_file(path)
+        and not untrusted_file(path)
+        and not (slash and folder == "input")
+        and not (slash and folder.startswith("from-"))
+    )
 
 
 def _output_order(item: tuple[str, float]) -> tuple[int, float, str]:
@@ -402,6 +422,302 @@ def has_written_python_files(store: Store, subtask: Subtask, *, root: Path | Non
     )
     windows, _ = _command_windows(store, subtask)
     return next(_workspace_outputs(workspace, windows, python_only=True), None) is not None
+
+
+def _untrusted_result(row: sqlite3.Row) -> bool:
+    output = ToolResult.model_validate_json(row["result_json"]).output
+    return isinstance(output, dict) and bool(output.get("untrusted"))
+
+
+def _untrusted_writes(
+    store: Store,
+    subtask: Subtask,
+    workspace: Workspace | None,
+    files: list[dict[str, str]],
+    earlier_rows: list[sqlite3.Row],
+) -> set[str]:
+    paths = {file["path"] for file in files}
+    tainted = {path for path in paths if untrusted_file(path)}
+    executions = store.executions(subtask.id)
+    workspace = workspace or Workspace(workspace_root_for(store.conn), subtask.task_id)
+    received_untrusted = False
+    for execution in range(executions):
+        if execution == executions - 1:
+            received_untrusted |= any(_untrusted_result(row) for row in earlier_rows)
+        for row in store.effects(subtask.id, execution):
+            if row["state"] != "done":
+                continue
+            if received_untrusted:
+                tainted.update(path for path in _written_paths([row]) if path in paths)
+                if row["tool"] == RUN_TOOL and (window := _command_window(row)) is not None:
+                    for path in paths - tainted:
+                        try:
+                            if window[0] <= workspace.mtime(path) <= window[1]:
+                                tainted.add(path)
+                        except (OSError, PathEscapeError):
+                            continue
+            received_untrusted |= _untrusted_result(row)
+    return tainted
+
+
+@dataclass(frozen=True)
+class ReviewModule:
+    name: str
+    source: str
+    origin: str
+
+
+_CODE_FENCE = re.compile(
+    r"^[ \t]*```[ \t]*([^\n`]*)\n(.*?)^[ \t]*```[ \t]*\r?$", re.MULTILINE | re.DOTALL
+)
+
+
+_REVIEW_MODULE_BYTES: Final = 200_000
+"""Maximum total workspace source bytes read in full for module detection."""
+
+
+@dataclass(frozen=True)
+class SkippedReviewModule:
+    origin: str
+    reason: str
+
+
+_REVIEW_SCAN_BYTES: Final = 20_000_000
+_OTHER_OUTPUT_SUFFIXES = frozenset(
+    [
+        ".js",
+        ".mjs",
+        ".cjs",
+        ".ts",
+        ".tsx",
+        ".jsx",
+        ".java",
+        ".kt",
+        ".kts",
+        ".go",
+        ".rs",
+        ".c",
+        ".h",
+        ".cc",
+        ".cpp",
+        ".hpp",
+        ".cs",
+        ".rb",
+        ".php",
+        ".swift",
+        ".scala",
+        ".sh",
+        ".bash",
+        ".ps1",
+        ".bat",
+        ".sql",
+        ".json",
+        ".yaml",
+        ".yml",
+        ".toml",
+        ".csv",
+        ".tsv",
+        ".xml",
+        ".html",
+        ".htm",
+        ".css",
+        ".md",
+        ".rst",
+        ".ipynb",
+        ".jsonl",
+        ".ndjson",
+        ".log",
+        ".parquet",
+        ".feather",
+        ".arrow",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".svg",
+        ".pdf",
+        ".zip",
+        ".gz",
+        ".tgz",
+        ".tar",
+        ".bz2",
+        ".xz",
+        ".7z",
+        ".db",
+        ".sqlite",
+        ".sqlite3",
+        ".npy",
+        ".npz",
+        ".pkl",
+        ".pickle",
+        ".bin",
+        ".exe",
+        ".dll",
+        ".so",
+        ".wasm",
+        ".whl",
+        ".mp3",
+        ".mp4",
+        ".wav",
+    ]
+)
+# Multiline anchors let leading whitespace stop at a newline without changing what matches.
+_PYTHON_DEFINITION = re.compile(
+    r"^[^\S\n]*(?:(?:async\s+)?def\s+\w+\s*[\[(]|class\s+\w+\s*[\[(:])",
+    re.MULTILINE,
+)
+_REVIEW_CHUNK_BYTES = 64 * 1024
+
+
+def _defines_python(source: str) -> bool | None:
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+    return any(
+        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        for node in tree.body
+    )
+
+
+def _review_sources(
+    workspace: Workspace,
+    paths: set[str],
+    artifact: object,
+    skipped: list[SkippedReviewModule],
+    tainted: set[str],
+) -> Iterator[tuple[str, str, str]]:
+    fences = (match for value in string_values(artifact) for match in _CODE_FENCE.finditer(value))
+    for index, match in enumerate(fences, 1):
+        info = match[1].lower().split(maxsplit=1)
+        tagged = bool(info and info[0].startswith(("py", "ipython")))
+        if info and not tagged:
+            continue
+        source = textwrap.dedent(match[2])
+        origin = f"result fence {index}"
+        if _defines_python(source):
+            yield f"review_fence_{index}", source, origin
+        elif tagged and _PYTHON_DEFINITION.search(source):
+            skipped.append(SkippedReviewModule(origin, "not parsed"))
+
+    remaining = _REVIEW_MODULE_BYTES
+    scan_remaining = _REVIEW_SCAN_BYTES
+    for path in sorted(paths):
+        try:
+            size = workspace.size(path)
+            if size > remaining:
+                reason = "too large" if size > _REVIEW_MODULE_BYTES else "total size limit"
+                with workspace.open_read(path) as file:
+                    line = bytearray()
+                    first = True
+                    while scan_remaining:
+                        chunk = file.read(min(_REVIEW_CHUNK_BYTES, scan_remaining))
+                        scan_remaining -= len(chunk)
+                        if first and b"\0" in chunk:
+                            break
+                        first = False
+                        last_newline = chunk.rfind(b"\n")
+                        end = len(line) + last_newline + 1 if last_newline >= 0 else 0
+                        line.extend(chunk)
+                        at_end = not chunk or file.tell() >= size
+                        if at_end:
+                            end = len(line)
+                        if _PYTHON_DEFINITION.search(line[:end].decode("utf-8", errors="replace")):
+                            skipped.append(
+                                SkippedReviewModule(
+                                    path, "untrusted" if path in tainted else reason
+                                )
+                            )
+                            break
+                        if at_end:
+                            break
+                        del line[:end]
+                    else:
+                        skipped.append(SkippedReviewModule(path, "not scanned"))
+                continue
+
+            data = workspace.read(path, limit=size)
+            remaining -= len(data)
+        except (OSError, PathEscapeError):
+            continue
+        if b"\0" in data[:_REVIEW_CHUNK_BYTES]:
+            continue
+        try:
+            source = data.decode("utf-8")
+        except UnicodeDecodeError:
+            source = data.decode("utf-8", errors="replace")
+        else:
+            defines_python = _defines_python(source)
+            # UTF-8 text that does not parse is prose or broken code (notes that mention
+            # `def parse(`): it does not force tests. Only undecodable text gets the shape check.
+            if not defines_python:
+                continue
+            if defines_python:
+                if path in tainted:
+                    skipped.append(SkippedReviewModule(path, "untrusted"))
+                else:
+                    stem = re.sub(r"[^a-zA-Z0-9_]+", "_", path)[:100]
+                    suffix = hashlib.sha256(path.encode("utf-8")).hexdigest()[:12]
+                    yield f"review_{stem}_{suffix}", source, path
+                continue
+        if _PYTHON_DEFINITION.search(source):
+            skipped.append(
+                SkippedReviewModule(path, "untrusted" if path in tainted else "not parsed")
+            )
+
+
+def review_modules(
+    store: Store,
+    subtask: Subtask,
+    workspace: Workspace,
+    artifact: object,
+    *,
+    skipped: list[SkippedReviewModule],
+) -> tuple[ReviewModule, ...]:
+    """Collect bounded Python modules and report sources omitted by the byte limits.
+
+    File names derive from paths. Fence positions can refer to different code in a later
+    result. Use the current attempt's mapping when reviewing.
+    """
+    paths = {
+        path
+        for execution in range(store.executions(subtask.id))
+        for path in _written_paths(store.effects(subtask.id, execution))
+    }
+    windows, _ = _command_windows(store, subtask)
+    paths.update(path for path, _ in _workspace_outputs(workspace, windows))
+    candidates = {
+        path
+        for path in paths
+        if is_work_file(path)
+        and not untrusted_file(path)
+        and (suffix := Path(path).suffix.lower()) != ".py"
+        and suffix not in _OTHER_OUTPUT_SUFFIXES
+    }
+    tainted = _untrusted_writes(store, subtask, workspace, [{"path": p} for p in candidates], [])
+    sources = _review_sources(workspace, candidates, artifact, skipped, tainted)
+    modules: list[ReviewModule] = []
+    used_names: set[str] = set()
+    for base, source, origin in sources:
+        if not modules:
+            directories: list[str] = []
+            existing = list(workspace.iter_files(on_directory=directories.append))
+            used_names = {
+                path.partition("/")[0].partition(".")[0].casefold()
+                for path in (*existing, *directories)
+            }
+        name = base
+        if name.casefold() in used_names:
+            suffix = hashlib.sha256(origin.encode("utf-8")).hexdigest()[:12]
+            name = f"{base}_{suffix}"
+            index = 2
+            while name.casefold() in used_names:
+                name = f"{base}_{suffix}_{index}"
+                index += 1
+        used_names.add(name.casefold())
+        modules.append(ReviewModule(name, source, origin))
+    return tuple(modules)
 
 
 def _written_files(
@@ -628,7 +944,7 @@ def workspace_files(
     for path in workspace.files():
         if chars <= 0:
             break
-        if not is_work_file(path) or path.startswith(TOOL_RESULTS_DIR):
+        if not is_work_file(path) or path.casefold().startswith(TOOL_RESULTS_DIR):
             continue
         try:
             item: dict[str, Any] = {"path": path, "size": workspace.size(path)}

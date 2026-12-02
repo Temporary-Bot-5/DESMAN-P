@@ -100,7 +100,7 @@ _TOPICS = (
         "the interlocutor, DESMAN prefetches only URLs the person wrote in that chat. "
         "When confirmation is required, the prompt lists the URLs to fetch before starting. "
         "DESMAN schedules notes for each part, then combines them. Saved web sources are omitted "
-        "from task output files. Code checks quotes against the evidence.",
+        "from task output files. Code checks quotations in recognized marks against the evidence.",
     ),
     Topic(
         "retries",
@@ -112,7 +112,7 @@ _TOPICS = (
         "tuning may change both. A provider's limit costs no attempt: the subtask is "
         "paused until the limit resets. Run/resume, chat and planning wait ≤15 min when every model is limited; "
         "after longer task pauses, use `/resume TASK` or `/worker` when the limit resets. A failure retrying cannot help (a refused key, a "
-        "denied permission) goes to the person at once.\n"
+        "denied permission) goes to the person at once. Sandboxed Python review tests verify sealed reports, even for code blocks.\n"
         "DESMAN never gives up by itself: when the attempts run out the subtask waits for the "
         "person (needs_human). `/inbox` lists what waits, with the reason, and lets the person pick a subtask and decide; `/inbox --list` only lists. The person "
         "decides: `/retry SUBTASK` sends it back to work with fresh attempts (a note becomes a "

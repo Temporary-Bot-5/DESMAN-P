@@ -12,17 +12,17 @@
 "policy.toml" = "66fec891ef3ca3e439210d175336b936a09989489e347e7ad9d02b3043902126"
 "core/policy.py" = "5a848ffb1aa647c19f1e46d067be807e42fe4093076c79e59c0502b8d09c93ca"
 "core/tools.py" = "b9387a17b9790bee51bfd5f335ad375dd3efacc99c8140d9b7ed6c0daae92f05"
-"core/coordinator.py" = "78d3922b7b42db1bd6e73348a3636feb0f0b4a7db7bca31184dedac47b66e885"
-"runs.py" = "40eca953da23d417c3bed57144f303ad43aff74019207c3dbd4eec394197c62d"
+"core/coordinator.py" = "ee55f696a6926d6971b04d1d2e5921cc2278412e590a91e48c49d711f2f0b143"
+"runs.py" = "9488928a1c6fec0dc52d124ca13303192eb57ac0189fa532da3e0bb723119998"
 "core/web.py" = "21dc980b5b2122d387a8b72ed28227eedd6db684a2ebb32790c469ff94a30f9c"
 "core/webguard.py" = "ac1ad60cdfb9f9bcd23949c9ec767c34438e4cb4c04840bd6b6afb7e4125474a"
 # The reviewer (and the executor it judges).
-"agents.py" = "ccdabcf9d4dabf90a080f71ec516a52e41a6cb58d107104d11d7536b69a9b370"
+"agents.py" = "bb7712de397cfa42b44233610fa4ae6b8b7f4dd6c22cf4d52544570c690036b0"
 # Security rules: the sandbox for generated code, the workspace guard for files.
 "core/sandbox.py" = "151ad217d57c4018796596c1b46ecadc4773b8eda2af547389ab5a7aaa45af20"
 "core/seccomp.py" = "ad8bdca57118b7f2af27ad445525f8182d6ae7918c6e4ed79ec7aa9c0e3ef93a"
 "core/wasi_runner.py" = "59d420da9882693cf93ec2d0c4587983f6d20ac46ddb15ea6ebdf9e34a6d9934"
-"core/workspace.py" = "8b3b77b41f68a3346f16bda52d54c8f90eb3d8fabfd8dc723d249aba498431f9"
+"core/workspace.py" = "569aec226324f83d88e3a54f41ac0dbf3cec2645fa4ec10b08825fd96023757c"
 "core/atomic.py" = "cbfaa6ef20fc9923426f115893ccda1f7eaf8dbe8290a987a5d8d09d438dc48a"
 # Code that builds commands run with administrator/root rights and the text the person confirms.
 "docker_cli.py" = "eceb31a3284e87efbdb7a24e4e6ff2d0755ad59f125d88ee8e7f1d7c81ce55f1"

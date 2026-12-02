@@ -461,6 +461,7 @@ def test_reviewer_prompt_checks_prose_dates_named_sources_and_independent_eviden
         "never read",
         "reply retry",
         "executor's own conclusion",
+        'Only what the evidence holds and the result missed is a reason to "retry". Evidence',
     ):
         assert rule in system
     assert task == claimed.task_id
@@ -720,11 +721,26 @@ def test_read_in_parts_checks_only_document_dependencies_as_notes(
     assert isinstance(result, Review) and result.verdict is Verdict.RETRY
 
 
-def test_verbatim_notes_unquotes_an_inner_misquote_revealed_by_repair() -> None:
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        ("“", "”"),
+        ("‘", "’"),
+        ("‚", "‘"),
+        ("‚", "’"),
+        ("‚", "'"),
+        ("‹", "›"),
+        ("»", "«"),
+        ("'", "'"),
+    ],
+)
+def test_verbatim_notes_unquotes_an_inner_misquote_revealed_by_repair(
+    left: str, right: str
+) -> None:
     from desman.agents import _verbatim_notes
     from desman.llm.base import Message, Request
 
-    artifact = {"text": "«The passage says “a false phrase from memory” here»"}
+    artifact = {"text": f'"The passage says {left}a false phrase from memory{right} here"'}
     model = FakeLLM(json.dumps(artifact))
     request = Request(messages=[Message(role="user", content="Execute: notes")])
     assert _verbatim_notes(

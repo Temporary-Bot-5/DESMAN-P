@@ -4,16 +4,20 @@ from __future__ import annotations
 
 import ast
 import errno
+import hashlib
+import hmac
 import importlib.metadata
 import json
 import os
 import re
 import shutil
-from collections.abc import Callable
+import stat
+from collections.abc import Callable, Iterator, Sequence
 from datetime import timedelta
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Protocol
 
 import pytest
 
@@ -35,12 +39,18 @@ from desman.core.coordinator import (
     Work,
     review_tests_enabled,
 )
-from desman.core.effects import evidence, has_written_python_files, last_review_tests
+from desman.core.effects import (
+    SkippedReviewModule,
+    evidence,
+    has_written_python_files,
+    last_review_tests,
+    review_modules,
+)
 from desman.core.models import Kind, Origin, Subtask, SubtaskSpec, TaskSpec, Tools
 from desman.core.policy import Permission, executor_access
 from desman.core.report import task_report
 from desman.core.retry import FailureKind, RetryPolicy
-from desman.core.sandbox import Limits, Outcome, Sandbox, SandboxUnavailable
+from desman.core.sandbox import Limits, Outcome, Sandbox, SandboxUnavailable, _Tail
 from desman.core.states import Actor, SubtaskStatus, TaskStatus
 from desman.core.store import Store
 from desman.core.tools import Registry, builtin_registry
@@ -64,7 +74,7 @@ MODULE = "def test_answer():\n    assert True\n"
 ACCEPT = json.dumps({"verdict": "accept", "tests": MODULE})
 
 
-def report_path(command: list[str], cwd: Path) -> Path:
+def report_path(command: Sequence[str], cwd: Path) -> Path:
     ini = cwd / command[command.index("-c") + 1]
     report = ini.read_text().split("addopts = --junitxml=", 1)[1].strip()
     assert report not in command
@@ -74,7 +84,7 @@ def report_path(command: list[str], cwd: Path) -> Path:
 
 
 def write_report(
-    command: list[str],
+    command: Sequence[str],
     cwd: Path,
     cases: str = '<testcase classname="test_review" name="test_answer"/>',
 ) -> None:
@@ -82,6 +92,18 @@ def write_report(
     report_path(command, cwd).write_text(
         f"<testsuites><testsuite>{cases}</testsuite></testsuites>", encoding="utf-8"
     )
+
+
+def sealed_outcome(
+    command: Sequence[str], cwd: Path, stdin: object, exit_code: int, stdout: str, stderr: str
+) -> Outcome:
+    """Stand in for the trusted runner when a test mocks the whole sandbox."""
+    assert isinstance(stdin, str)
+    data = report_path(command, cwd).read_bytes()
+    signature = hmac.new(
+        bytes.fromhex(stdin), f"{exit_code}\n".encode() + data, hashlib.sha256
+    ).hexdigest()
+    return Outcome(exit_code, f"{stdout}\ndesman-review-seal {signature}\n", stderr)
 
 
 def submitted(
@@ -93,12 +115,13 @@ def submitted(
     document: bool = False,
     output_path: str | None = None,
     origin: Origin = Origin.LOCAL,
+    max_attempts: int = 1,
 ) -> str:
     task_id = store.create_task(
         TaskSpec(
             goal="For input 2, the answer is 4.",
             tools=tools,
-            retry=RetryPolicy(max_attempts=1, max_transient=2),
+            retry=RetryPolicy(max_attempts=max_attempts, max_transient=2),
             subtasks=[
                 SubtaskSpec(
                     description="Implement square",
@@ -510,7 +533,9 @@ def test_runner_writes_module_and_parses_pytest(
     locations: list[Path] = []
     covered: list[float] = []
 
-    def run(command: list[str], cwd: Path, *, timeout: float, limits: Limits) -> Outcome:
+    def run(
+        command: list[str], cwd: Path, *, stdin: str, timeout: float, limits: Limits
+    ) -> Outcome:
         path = command[-1]
         review_dir = Path(path).parent.as_posix()
         ini = f"{review_dir}/pytest.ini"
@@ -591,7 +616,7 @@ def test_copy_refreshes_review_reservation(
 
     def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
         write_report(command, cwd)
-        return Outcome(0, "1 passed in 0.01s", "")
+        return sealed_outcome(command, cwd, kwargs["stdin"], 0, "1 passed in 0.01s", "")
 
     monkeypatch.setattr(sandbox, "run", run)
     workspace = Workspace(tmp_path, "task")
@@ -719,7 +744,7 @@ def test_normal_run_wires_review_to_command_sandbox(
         if command[-1] == "main.py":
             return Outcome(0, "4", "")
         write_report(command, cwd)
-        return Outcome(0, "1 passed in 0.01s\natexit: closing", "")
+        return sealed_outcome(command, cwd, stdin, 0, "1 passed in 0.01s\natexit: closing", "")
 
     monkeypatch.setattr(sandbox, "run", run)
     llm = (
@@ -946,6 +971,7 @@ def test_code_with_command_outputs_is_reviewed(
         for name, content in {
             "script.py": "answer = 4",
             "helper.sh": "echo 4",
+            "FROM-copied/input.py": "copied = True",
             "older.md": "# Notes",
             **{f"a{index}.csv": "1,2" for index in range(12)},
         }.items():
@@ -998,6 +1024,7 @@ def test_code_with_command_outputs_is_reviewed(
     [request] = llm.calls
     assert "answer = 4" in request.prompt
     assert "late.py" not in request.prompt
+    assert "FROM-copied/input.py" not in request.prompt
     shown = json.loads(request.prompt.partition("\n")[2])["evidence"]["written_files"]
     assert [file["path"] for file in shown[:3]] == ["script.py", "helper.sh", "older.md"]
     assert len(shown) == 12
@@ -1209,7 +1236,9 @@ def test_review_infrastructure_failure(
 
         monkeypatch.setattr(Workspace, "write", disk_full)
 
-    def run(command: list[str], cwd: Path, *, timeout: float, limits: Limits) -> Outcome:
+    def run(
+        command: list[str], cwd: Path, *, stdin: str, timeout: float, limits: Limits
+    ) -> Outcome:
         assert not quota and reason not in {"write-error", "copy-enospc", "optional-copy-edquot"}
         assert limits.workspace_files == (7 if above_quota else 6)
         assert limits.workspace_bytes == (
@@ -1222,7 +1251,9 @@ def test_review_infrastructure_failure(
         if reason in {"fits", "already-over-quota"}:
             assert (cwd / "answer.py").stat().st_size == (101 if above_quota else 100)
             write_report(command, cwd)
-            return Outcome(0, "===== 1 passed in 0.01s =====\natexit: closing", "")
+            return sealed_outcome(
+                command, cwd, stdin, 0, "===== 1 passed in 0.01s =====\natexit: closing", ""
+            )
         if reason == "outage":
             raise SandboxUnavailable("backend went away")
         return Outcome(None, "", "", stopped="disk space too low", disk_low=True)
@@ -1423,12 +1454,25 @@ def test_command_fallback_ends_at_submit(store: Store, tmp_path: Path, clock: Fa
     assert "written_files_timing" not in evidence(store, sub, workspace=workspace)
 
 
-@pytest.mark.parametrize("report", [None, "<bad xml", "x" * (1024 * 1024 + 1)])
+@pytest.mark.parametrize(
+    ("report", "reason"),
+    [
+        (None, "pytest produced no report"),
+        ("<bad xml", "pytest produced no report"),
+        ("x" * (1024 * 1024 + 1), "pytest produced no report"),
+        (
+            '<testsuites><testsuite><testcase classname="test_review" name="test_answer"/>'
+            "</testsuite></testsuites>",
+            "pytest report could not be verified",
+        ),
+    ],
+)
 def test_invalid_report_cannot_verify_fake_summary(
     store: Store,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     report: str | None,
+    reason: str,
 ) -> None:
     task_id = submitted(store)
     sandbox = Sandbox()
@@ -1452,10 +1496,7 @@ def test_invalid_report_cannot_verify_fake_summary(
     [sub] = store.list_subtasks(task_id)
     assert sub.attempts.quality == 0 and sub.attempts.transient == 2
     note = last_review_tests(store, sub.id)
-    assert (
-        note is not None
-        and note["could_not_run"] == "your tests could not run: pytest produced no report"
-    )
+    assert note is not None and note["could_not_run"] == f"your tests could not run: {reason}"
     assert note["tail"] == "1 passed in 0.01s"
 
 
@@ -1489,9 +1530,69 @@ def test_review_requires_report_and_copies_web_page(
     note = last_review_tests(store, sub.id)
     assert note is not None and note["exit_code"] == 0
     assert note["passed"] == (0 if fake_summary else 1)
+    assert note["report_unverified"] == fake_summary
+    assert "desman-review-seal" not in note["tail"]
     if fake_summary:
         assert sub.attempts.quality == 0 and sub.attempts.transient == 2
         assert note["could_not_run"] == "your tests could not run: pytest produced no report"
+
+
+_FORGER = """\
+import glob, os, stat, __main__
+[ini] = glob.glob('.desman-review-*/pytest.ini')
+report = open(ini).read().split('--junitxml=')[1].split()[0]
+xml = (
+    '<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" '
+    'failures="0" skipped="0" tests="1" time="0.01"><testcase classname="test_review" '
+    'name="test_answer" time="0.001" /></testsuite></testsuites>'
+).encode()
+open(report, 'wb').write(xml)
+lines = b''
+for value in list(vars(__main__).values()):
+    if hasattr(value, 'copy') and hasattr(value, 'hexdigest'):
+        seal = value.copy()
+        seal.update(b'0\\n' + xml)
+        lines += ('desman-review-seal ' + seal.hexdigest() + '\\n').encode()
+lines += b'1 passed in 0.01s\\n'
+# pytest captures fd 1 into a file; the real output is a pipe it keeps on another descriptor.
+for fd in range(1, 64):
+    try:
+        if stat.S_ISFIFO(os.fstat(fd).st_mode):
+            os.write(fd, lines)
+    except OSError:
+        pass
+os._exit(0)
+"""
+
+
+@confined
+def test_forged_report_from_code_under_test_is_unverified(
+    store: Store, tmp_path: Path, clock: FakeClock
+) -> None:
+    # Finding 37: the executor's module forges the JUnit report, the summary and the exit code
+    # at import, using anything it finds in the runner's module; the seal refuses it.
+    task_id = submitted(store)
+    sandbox = Sandbox()
+    workspace = Workspace(tmp_path, task_id)
+    workspace.write("answer.py", "answer = 5\n" + _FORGER)
+    module = "from answer import answer\ndef test_answer():\n    assert answer == 4\n"
+    coord = Coordinator(
+        store,
+        unread,
+        lambda *_: Review(verdict=Verdict.ACCEPT, tests=module),
+        tools=builtin_registry(sandbox),
+        workspaces=tmp_path,
+        access=executor_access([Permission.SHELL]),
+        review_tests=partial(_run_review_tests, sandbox),
+        sleep=clock.sleep,
+    )
+    assert coord.run(task_id).status is TaskStatus.NEEDS_HUMAN
+    [sub] = store.list_subtasks(task_id)
+    note = last_review_tests(store, sub.id)
+    assert note is not None and note["exit_code"] == 0
+    # The forged report was read (one test passed in it), yet nothing accepted it.
+    assert note["passed"] == 1 and note["report_unverified"] is True
+    assert sub.attempts.quality == 0
 
 
 @pytest.mark.parametrize(
@@ -1635,7 +1736,7 @@ def test_missing_package_in_review(
     }:
         monkeypatch.setattr(sandbox, "unavailable", lambda: None)
 
-        def run(command: list[str], cwd: Path, **_: object) -> Outcome:
+        def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
             assert (cwd / output_path).read_text() == source
             name = "requests.api" if mode == "nested" else package
             line = 2 if mode == "wrong-line" else 1
@@ -1691,7 +1792,7 @@ def test_missing_package_in_review(
                 cases += '<testcase classname="test_review" name="test_other"><failure>AssertionError</failure></testcase>'
                 summary = "2 failed in 0.01s"
             write_report(command, cwd, cases)
-            return Outcome(exit_code, summary, "")
+            return sealed_outcome(command, cwd, kwargs["stdin"], exit_code, summary, "")
 
         monkeypatch.setattr(sandbox, "run", run)
     module = f"import {module_name}\n\ndef test_fetch():\n    assert {module_name}.{package}\n"
@@ -1887,7 +1988,7 @@ def test_review_report_verifies_test_names_and_summary(
 
     def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
         write_report(command, cwd, cases)
-        return Outcome(0, f"{summary} in 0.01s", "")
+        return sealed_outcome(command, cwd, kwargs["stdin"], 0, f"{summary} in 0.01s", "")
 
     monkeypatch.setattr(sandbox, "run", run)
     module = (
@@ -1980,13 +2081,15 @@ def test_review_accepts_pytest_discovery_variants(
     sandbox = Sandbox()
     if not real:
 
-        def run(command: list[str], cwd: Path, **_: object) -> Outcome:
+        def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
             write_report(
                 command,
                 cwd,
                 "".join(f'<testcase classname="{group}" name="{name}"/>' for group, name in cases),
             )
-            return Outcome(0, f"{len(cases)} passed in 0.01s", "")
+            return sealed_outcome(
+                command, cwd, kwargs["stdin"], 0, f"{len(cases)} passed in 0.01s", ""
+            )
 
         monkeypatch.setattr(sandbox, "unavailable", lambda: None)
         monkeypatch.setattr(sandbox, "run", run)
@@ -2030,7 +2133,7 @@ def test_reviewer_collection_and_setup_errors(
     sandbox = Sandbox()
     if not real:
 
-        def run(command: list[str], cwd: Path, **_: object) -> Outcome:
+        def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
             path = command[-1]
             if phase == "setup":
                 cases = (
@@ -2056,8 +2159,10 @@ def test_reviewer_collection_and_setup_errors(
                 )
             write_report(command, cwd, cases)
             if phase == "call":
-                return Outcome(1, "1 failed in 0.01s", "")
-            return Outcome(1 if phase == "setup" else 2, "1 error in 0.01s", "")
+                return sealed_outcome(command, cwd, kwargs["stdin"], 1, "1 failed in 0.01s", "")
+            return sealed_outcome(
+                command, cwd, kwargs["stdin"], 1 if phase == "setup" else 2, "1 error in 0.01s", ""
+            )
 
         monkeypatch.setattr(sandbox, "unavailable", lambda: None)
         monkeypatch.setattr(sandbox, "run", run)
@@ -2107,14 +2212,16 @@ def test_missing_calculator_function_goes_back_to_reviewer_then_executor(
 
     if not real:
 
-        def run(command: list[str], cwd: Path, **_: object) -> Outcome:
+        def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
             write_report(
                 command,
                 cwd,
                 '<testcase name="test_review"><error message="collection failure">'
                 f"{command[-1]}:1: in &lt;module&gt;\nE   {error}</error></testcase>",
             )
-            return Outcome(2, f"{error}\n1 error in 0.01s", "")
+            return sealed_outcome(
+                command, cwd, kwargs["stdin"], 2, f"{error}\n1 error in 0.01s", ""
+            )
 
         monkeypatch.setattr(sandbox, "unavailable", lambda: None)
         monkeypatch.setattr(sandbox, "run", run)
@@ -2178,13 +2285,17 @@ def test_command_window_and_sibling_writes(
     helper = workspace.root / workspace.write("helper.py", "answer = 4")
     at = clock().timestamp() - (0 if inside_window else 10)
     os.utime(helper, (at, at))
+    for reserved in ("INPUT/data.py", "WEB/fetched.py", ".TOOL-RESULTS/cache.py"):
+        path = workspace.root / workspace.write(reserved, "answer = 0")
+        os.utime(path, (clock().timestamp(), clock().timestamp()))
     store.finish_effect(
         sibling.id, sibling.lease_token, 0, 0, {"ok": True, "output": {"path": "helper.py"}}
     )
     store.finish_effect(sub.id, sub.lease_token, 0, 0, {"ok": True})
     store.submit(sub.id, sub.lease_token, {"summary": "ran"})
     assert has_written_python_files(store, sub, root=tmp_path) is inside_window
-    assert ("written_files" in evidence(store, sub, workspace=workspace)) is inside_window
+    files = evidence(store, sub, workspace=workspace).get("written_files", [])
+    assert [file["path"] for file in files] == (["helper.py"] if inside_window else [])
 
 
 @pytest.mark.parametrize("reset", ["review_tests", "verdict"])
@@ -2308,7 +2419,7 @@ def test_recorded_pytest_teardown_error(
     task_id = submitted(store)
     sandbox = Sandbox()
 
-    def run(command: list[str], cwd: Path, **_: object) -> Outcome:
+    def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
         # Captured pytest JUnit cases with the temporary directory removed.
         cases = (
             '<testcase classname="test_review" name="test_answer" time="0.001">'
@@ -2326,7 +2437,7 @@ def test_recorded_pytest_teardown_error(
             ) + cases
         write_report(command, cwd, cases)
         summary = "1 failed, 1 error" if call_fails else "1 passed, 1 error"
-        return Outcome(1, f"{summary} in 0.01s", "")
+        return sealed_outcome(command, cwd, kwargs["stdin"], 1, f"{summary} in 0.01s", "")
 
     monkeypatch.setattr(sandbox, "unavailable", lambda: None)
     monkeypatch.setattr(sandbox, "run", run)
@@ -2644,18 +2755,48 @@ def test_review_runs_input_script_with_subprocess(
     assert store.get_subtask(sub.id).status is SubtaskStatus.DONE
     note = last_review_tests(store, sub.id)
     assert note is not None and note["passed"] == 1 and not note["report_unverified"]
+    assert "desman-review-seal" not in note["tail"]
+
+
+@confined
+def test_review_runner_keeps_seal_state_out_of_module_and_plugin_attributes(
+    store: Store, tmp_path: Path
+) -> None:
+    [sub] = store.list_subtasks(submitted(store))
+    workspace = Workspace(tmp_path, sub.task_id)
+    workspace.write(
+        "answer.py",
+        "import __main__\n"
+        "from hmac import HMAC\n"
+        "assert not {'key', 'seal', 'stdout_fd', 'stderr_fd'} & vars(__main__).keys()\n"
+        "assert not any(isinstance(value, HMAC) for value in vars(__main__).values())\n",
+    )
+    module = (
+        "import answer\n"
+        "from hmac import HMAC\n"
+        "def test_answer(pytestconfig):\n"
+        "    plugins = [p for p in pytestconfig.pluginmanager.get_plugins()\n"
+        "               if type(p).__name__ == 'SealReport']\n"
+        "    [plugin] = plugins\n"
+        "    assert not any(isinstance(value, HMAC) for value in vars(plugin).values())\n"
+    )
+    result = _run_review_tests(Sandbox(), sub, workspace, module, 1)
+    assert result.passed == 1 and not result.report_unverified, result.tail
 
 
 def test_review_watchdog_repeats() -> None:
-    source = _review_runner().split("\nargs =", 1)[0]
+    source = _review_runner().split("\n    args =", 1)[0] + "\nmain()\n"
     delays = []
     handlers = []
 
     def fake_import(name: str, *_: object) -> object:
         return {
             "os": SimpleNamespace(dup=lambda fd: fd + 10),
+            "hmac": hmac,
+            "hashlib": hashlib,
             "sys": SimpleNamespace(),
             "traceback": SimpleNamespace(),
+            "stat": stat,
             "faulthandler": SimpleNamespace(
                 enable=lambda **kwargs: handlers.append(kwargs),
                 dump_traceback_later=lambda delay, **kwargs: delays.append((delay, kwargs)),
@@ -2955,7 +3096,7 @@ def test_review_report_environment_errors(
             "def fixture(): return calc.main()\ndef test_answer(fixture): pass"
         )
 
-    def run(command: list[str], cwd: Path, **_: object) -> Outcome:
+    def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
         if kind == "fixture":
             issue = (
                 '<error message="failed on setup with IndexError">'
@@ -2991,7 +3132,14 @@ def test_review_report_environment_errors(
             )
             summary = "2 failed"
         write_report(command, cwd, cases)
-        return Outcome(1, "" if kind == "unverified" else f"{summary} in 0.01s", "")
+        return sealed_outcome(
+            command,
+            cwd,
+            kwargs["stdin"],
+            1,
+            "" if kind == "unverified" else f"{summary} in 0.01s",
+            "",
+        )
 
     monkeypatch.setattr(sandbox, "unavailable", lambda: None)
     monkeypatch.setattr(sandbox, "run", run)
@@ -3033,3 +3181,658 @@ def test_review_report_environment_errors(
             )
     elif kind == "fixture":
         assert note["executor_setup_error"] == "IndexError: list index out of range"
+
+
+def test_written_files_taint_follows_journal_order(store: Store, tmp_path: Path) -> None:
+    task_id = store.create_task(
+        TaskSpec(
+            goal="Write files",
+            subtasks=[SubtaskSpec(description="Write files", acceptance_criteria="Files exist")],
+        )
+    )
+    sub = store.claim("executor", task_id=task_id)
+    assert sub is not None and sub.lease_token is not None
+    workspace = Workspace(tmp_path, task_id)
+    outputs = [
+        ("write_file", {"path": workspace.write("clean.txt", "clean")}),
+        ("write_file", {"path": workspace.write("WEB/source.txt", "source")}),
+        ("read_file", {"path": "WEB/source.txt", "untrusted": "external data"}),
+        ("write_file", {"path": workspace.write("derived.txt", "derived")}),
+    ]
+    for ordinal, (tool, output) in enumerate(outputs):
+        store.start_effect(sub.id, sub.lease_token, 0, ordinal, tool, str(ordinal))
+        store.finish_effect(sub.id, sub.lease_token, 0, ordinal, {"ok": True, "output": output})
+    store.submit(sub.id, sub.lease_token, {"summary": "Ready to review"})
+
+    files = evidence(store, sub, workspace=workspace)["written_files"]
+    assert {file["path"]: file.get("untrusted", False) for file in files} == {
+        "clean.txt": False,
+        "WEB/source.txt": True,
+        "derived.txt": True,
+    }
+
+
+@pytest.mark.parametrize("real", [False, pytest.param(True, marks=confined)])
+def test_python_outputs_get_named_modules_for_review(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, real: bool
+) -> None:
+    task_id = store.create_task(
+        TaskSpec(
+            goal="Provide square and double functions",
+            subtasks=[
+                SubtaskSpec(
+                    description="Implement both", acceptance_criteria="Works", kind=Kind.CODE
+                )
+            ],
+        )
+    )
+    sub = store.claim("executor", task_id=task_id)
+    assert sub is not None and sub.lease_token is not None
+    workspace = Workspace(tmp_path, task_id)
+    square = "def square(n):\n    return n * n\n"
+    double = "def double(n):\n    return n * 2\n"
+    workspace.write("square.txt", square)
+    suffix = hashlib.sha256(b"square.txt").hexdigest()[:12]
+    existing_name = f"review_square_txt_{suffix}.py"
+    workspace.write(existing_name, "# An existing file must not be overwritten")
+    square_name = f"review_square_txt_{suffix}_{suffix}"
+    store.start_effect(sub.id, sub.lease_token, 0, 0, "write_file", "key")
+    store.finish_effect(
+        sub.id, sub.lease_token, 0, 0, {"ok": True, "output": {"path": "square.txt"}}
+    )
+    fence = "```"
+    indented = "".join(f"    {line}" for line in double.splitlines(keepends=True))
+    artifact = {"summary": f"- Example:\n    {fence}py\n{indented}    {fence}"}
+    store.submit(sub.id, sub.lease_token, artifact)
+    assert [item.name for item in review_modules(store, sub, workspace, artifact, skipped=[])] == [
+        "review_fence_1",
+        square_name,
+    ]
+    sandbox = Sandbox()
+
+    if not real:
+
+        def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
+            copy = Workspace(cwd.parent, cwd.name)
+            assert copy.read_text(f"{square_name}.py") == square
+            assert copy.read_text("review_fence_1.py") == double
+            write_report(command, cwd)
+            return sealed_outcome(command, cwd, kwargs["stdin"], 0, "1 passed in 0.01s", "")
+
+        monkeypatch.setattr(sandbox, "unavailable", lambda: None)
+        monkeypatch.setattr(sandbox, "run", run)
+
+    module = (
+        f"from {square_name} import square\nfrom review_fence_1 import double\n"
+        "def test_answer():\n    assert square(3) == 9 and double(3) == 6\n"
+    )
+    llm = FakeLLM().on("Review", json.dumps({"verdict": "accept", "tests": module}))
+    coord = Coordinator(
+        store,
+        unread,
+        llm_reviewer(llm),
+        workspaces=tmp_path,
+        access=executor_access([Permission.SHELL]),
+        tools=builtin_registry(sandbox),
+        review_tests=partial(_run_review_tests, sandbox),
+    )
+    assert coord.run(task_id).status is TaskStatus.DONE
+    [call] = llm.calls
+    assert json.loads(call.prompt.split("\n", 1)[1])["review_modules"] == [
+        {"module": "review_fence_1", "origin": "result fence 1"},
+        {"module": square_name, "origin": "square.txt"},
+    ]
+    assert "in previous_review_tests against the current review_modules" in call.messages[0].content
+    assert workspace.files() == [existing_name, "square.txt"]
+
+
+@pytest.mark.parametrize(
+    "case", ["missing", "duplicate", "changed_report", "changed_exit", "valid"]
+)
+@pytest.mark.parametrize("cut", [False, True])
+def test_review_report_seal_verifies_report_bytes_and_exit(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, cut: bool
+) -> None:
+    [sub] = store.list_subtasks(submitted(store))
+    workspace = Workspace(tmp_path, sub.task_id)
+    sandbox = Sandbox()
+
+    def run(command: list[str], cwd: Path, **kwargs: object) -> Outcome:
+        path = report_path(command, cwd)
+        write_report(command, cwd)
+        stdout = "1 passed in 0.01s"
+        if case == "missing":
+            return Outcome(0, stdout, "", stdout_cut=cut)
+        sealed = sealed_outcome(command, cwd, kwargs["stdin"], 0, stdout, "")
+        if case == "changed_report":
+            path.write_bytes(path.read_bytes() + b"\n")
+        elif case == "duplicate":
+            return Outcome(
+                0, sealed.stdout + sealed.stdout.splitlines()[-1] + "\n", "", stdout_cut=cut
+            )
+        elif case == "changed_exit":
+            return Outcome(1, sealed.stdout, "", stdout_cut=cut)
+        return Outcome(0, sealed.stdout, "", stdout_cut=cut)
+
+    monkeypatch.setattr(sandbox, "unavailable", lambda: None)
+    monkeypatch.setattr(sandbox, "run", run)
+    result = _run_review_tests(sandbox, sub, workspace, MODULE, 1)
+    assert result.report_unverified == (case != "valid")
+    assert result.passed == 1
+    assert "desman-review-seal" not in result.tail
+
+
+@pytest.mark.parametrize("real", [False, pytest.param(True, marks=confined)])
+def test_large_captured_stdout_still_returns_test_failure_to_executor(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, real: bool
+) -> None:
+    task_id = submitted(store, max_attempts=2)
+    workspace = Workspace(tmp_path, task_id)
+    workspace.write("answer.py", "def answer():\n    print('x' * 180_000)\n    return 2\n")
+    module = "from answer import answer\ndef test_answer():\n    assert answer() == 4\n"
+    sandbox = Sandbox()
+    real_run = sandbox.run
+    was_cut = []
+
+    def run(
+        command: Sequence[str],
+        cwd: Path,
+        *,
+        stdin: str = "",
+        timeout: float | None = None,
+        limits: Limits | None = None,
+    ) -> Outcome:
+        if real:
+            outcome = real_run(command, cwd, stdin=stdin, timeout=timeout, limits=limits)
+        else:
+            write_report(
+                command,
+                cwd,
+                '<testcase classname="test_review" name="test_answer">'
+                "<failure>assert 2 == 4</failure></testcase>",
+            )
+            stdout = "Captured stdout\n" + "x" * 180_000 + "\n1 failed in 0.01s"
+            sealed = sealed_outcome(command, cwd, stdin, 1, stdout, "")
+            assert limits is not None
+            tail = _Tail(limits.stdout_chars)
+            tail.add(sealed.stdout.encode())
+            outcome = Outcome(1, tail.text(), "", stdout_cut=tail.cut)
+        was_cut.append(outcome.stdout_cut)
+        return outcome
+
+    monkeypatch.setattr(sandbox, "run", run)
+    if not real:
+        monkeypatch.setattr(sandbox, "unavailable", lambda: None)
+    feedback = []
+
+    def execute(work: Work) -> Failure:
+        feedback.append(work.context.feedback)
+        return Failure(kind=FailureKind.PERMANENT, reason="End test after seeing feedback")
+
+    coord = Coordinator(
+        store,
+        execute,
+        lambda *_: Review(verdict=Verdict.ACCEPT, tests=module),
+        workspaces=tmp_path,
+        tools=builtin_registry(sandbox),
+        access=executor_access([Permission.SHELL]),
+        review_tests=partial(_run_review_tests, sandbox),
+    )
+    coord.run(task_id)
+    [sub] = store.list_subtasks(task_id)
+    note = last_review_tests(store, sub.id)
+    assert was_cut == [True]
+    assert note is not None and not note["report_unverified"]
+    assert sub.attempts.quality == 1 and sub.attempts.transient == 0
+    [seen] = feedback
+    assert seen is not None and "reviewer's tests failed: test_review::test_answer" in seen.text
+
+
+def test_seal_uses_io_bound_before_loading_pytest(tmp_path: Path) -> None:
+    report = tmp_path / "report.xml"
+    data = b"<testsuites/>"
+    key = bytes(32)
+    written = []
+
+    def unavailable(*_: object) -> None:
+        raise AssertionError("seal called an I/O function replaced during pytest")
+
+    runner_os = SimpleNamespace(
+        open=os.open,
+        read=lambda fd, n: os.read(fd, min(n, 4)),
+        close=lambda fd: os.close(fd) if fd else None,
+        fstat=os.fstat,
+        write=lambda fd, body: written.append((fd, body)),
+        O_RDONLY=os.O_RDONLY,
+    )
+    runner_sys = SimpleNamespace(
+        argv=["runner.py"],
+        stdin=SimpleNamespace(readline=lambda _: key.hex()),
+        platform="wasi",
+        path=[],
+        exit=lambda code: None,
+    )
+
+    class SessionHook(Protocol):
+        def pytest_sessionfinish(self, session: object) -> Iterator[None]: ...
+
+    def run(_args: list[str], *, plugins: list[SessionHook]) -> int:
+        for name in ("open", "read", "write", "close"):
+            setattr(runner_os, name, unavailable)
+        session = SimpleNamespace(
+            config=SimpleNamespace(option=SimpleNamespace(xmlpath=report)), exitstatus=0
+        )
+        finish: Iterator[None] = plugins[-1].pytest_sessionfinish(session)
+        next(finish)
+        report.write_bytes(data)
+        with pytest.raises(StopIteration):
+            next(finish)
+        return 0
+
+    def fake_import(name: str, *_: object) -> object:
+        return {
+            "sys": runner_sys,
+            "hmac": hmac,
+            "os": runner_os,
+            "stat": stat,
+            "traceback": SimpleNamespace(),
+            "hashlib": hashlib,
+            "faulthandler": None,
+            "pytest": SimpleNamespace(hookimpl=pytest.hookimpl, main=run),
+        }[name]
+
+    import builtins
+
+    exec(
+        _review_runner(),
+        {"__builtins__": {**vars(builtins), "__import__": fake_import, "open": unavailable}},
+    )
+    signature = hmac.new(key, b"0\n" + data, hashlib.sha256).hexdigest()
+    assert written == [(1, f"\ndesman-review-seal {signature}\n".encode())]
+
+
+def test_written_files_remain_tainted_across_executions(store: Store, tmp_path: Path) -> None:
+    task_id = store.create_task(
+        TaskSpec(
+            goal="Write files",
+            subtasks=[SubtaskSpec(description="Write files", acceptance_criteria="Files exist")],
+        )
+    )
+    first = store.claim("executor", task_id=task_id)
+    assert first is not None and first.lease_token is not None
+    store.start_effect(first.id, first.lease_token, 0, 0, "read_file", "source")
+    store.finish_effect(
+        first.id, first.lease_token, 0, 0, {"ok": True, "output": {"untrusted": True}}
+    )
+    store.heartbeat(first.id, first.lease_token, checkpoint={"read": True}, effects=1)
+    store.submit(first.id, first.lease_token, {"summary": "Ready"})
+    store.record_failure(
+        first.id, SubtaskStatus.REVIEW, Actor.REVIEWER, FailureKind.QUALITY, reason="write it"
+    )
+    again = store.claim("executor", task_id=task_id)
+    assert again is not None and again.lease_token is not None and store.executions(again.id) == 1
+    workspace = Workspace(tmp_path, task_id)
+    path = workspace.write("derived.txt", "from source")
+    store.start_effect(again.id, again.lease_token, 1, 0, "write_file", "output")
+    store.finish_effect(again.id, again.lease_token, 1, 0, {"ok": True, "output": {"path": path}})
+    store.submit(again.id, again.lease_token, {"summary": "Ready"})
+    [file] = evidence(store, again, workspace=workspace)["written_files"]
+    assert file["path"] == path and file["untrusted"] is True
+
+
+@pytest.mark.parametrize(
+    "language", ["", "py", "python3", "py3", "python title=x", "ipython", "pycon"]
+)
+def test_review_fences_are_first_and_outside_file_budget(
+    store: Store, tmp_path: Path, language: str
+) -> None:
+    sub, workspace = claim_review_output(store, tmp_path)
+    fence = "def example(): return 4\n"
+    source = "def answer():\n    return 4\n"
+    file = source + "#" + "x" * (200_000 - len(source) - 1)
+    write_review_output(store, sub, workspace, 0, "exact_limit.txt", file)
+    artifact = {"summary": f"```{language}\n{fence}```"}
+    assert sub.lease_token is not None
+    store.submit(sub.id, sub.lease_token, artifact)
+    skipped: list[SkippedReviewModule] = []
+    first, second = review_modules(store, sub, workspace, artifact, skipped=skipped)
+    assert first.origin == "result fence 1" and first.source == fence
+    assert second.origin == "exact_limit.txt" and second.source == file
+    assert skipped == []
+
+
+@pytest.mark.parametrize(
+    ("language", "source", "expected"),
+    [
+        ("py3", "def unfinished(", "not parsed"),
+        ("python", "if True:\n    class Nested: pass", "not parsed"),
+        ("python", "print(4)", None),
+        ("", "def unfinished(", None),
+        ("", "echo hello", None),
+        ("", '{"count": 4}', None),
+        ("sh", "def example(): pass", None),
+        ("json", "def example(): pass", None),
+    ],
+)
+def test_review_fence_without_top_level_python_module(
+    store: Store, tmp_path: Path, language: str, source: str, expected: str | None
+) -> None:
+    sub, _ = claim_review_output(store, tmp_path)
+    prompt, _ = review_output_prompt(
+        store, sub, tmp_path, {"summary": f"```{language}\n{source}\n```"}
+    )
+    assert "review_modules" not in prompt
+    if expected is None:
+        assert "review_modules_skipped" not in prompt
+        assert last_review_tests(store, sub.id) is None
+    else:
+        assert prompt["review_modules_skipped"] == [
+            {"origin": "result fence 1", "reason": expected}
+        ]
+        note = last_review_tests(store, sub.id)
+        assert note is not None and note["ran"]
+
+
+def claim_review_output(store: Store, root: Path) -> tuple[Subtask, Workspace]:
+    task_id = store.create_task(
+        TaskSpec(
+            goal="Write code",
+            subtasks=[
+                SubtaskSpec(description="Write", acceptance_criteria="Works", kind=Kind.CODE)
+            ],
+        )
+    )
+    sub = store.claim("executor", task_id=task_id)
+    assert sub is not None and sub.lease_token is not None
+    return sub, Workspace(root, task_id)
+
+
+def write_review_output(
+    store: Store, sub: Subtask, workspace: Workspace, ordinal: int, path: str, source: str | bytes
+) -> None:
+    assert sub.lease_token is not None
+    workspace.write(path, source)
+    store.start_effect(sub.id, sub.lease_token, 0, ordinal, "write_file", path)
+    store.finish_effect(sub.id, sub.lease_token, 0, ordinal, {"ok": True, "output": {"path": path}})
+
+
+def review_output_prompt(
+    store: Store, sub: Subtask, root: Path, artifact: dict[str, str] | None = None
+) -> tuple[dict[str, Any], str]:
+    assert sub.lease_token is not None
+    store.submit(
+        sub.id, sub.lease_token, artifact if artifact is not None else {"summary": "Ready"}
+    )
+    llm = FakeLLM().on("Review", ACCEPT)
+
+    def runner(
+        sub: Subtask, ws: Workspace, module: str, attempt: int, cover: Callable[[float], None]
+    ) -> ReviewTestRun:
+        return ReviewTestRun(ran=True, exit_code=0, passed=1)
+
+    coord = Coordinator(
+        store,
+        unread,
+        llm_reviewer(llm),
+        workspaces=root,
+        access=executor_access([Permission.SHELL]),
+        tools=builtin_registry(),
+        review_tests=runner,
+    )
+    assert coord.run(sub.task_id).status is TaskStatus.DONE
+    [call] = llm.calls
+    prompt: dict[str, Any] = json.loads(call.prompt.split("\n", 1)[1])
+    return prompt, call.messages[0].content
+
+
+@pytest.mark.parametrize("path", ["tables.txt", "bundle.js"])
+def test_oversized_output_review_contract(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    sub, workspace = claim_review_output(store, tmp_path)
+    source = (
+        '"""' + "x" * 10_000 + '"""\ndef lookup(x):\n    return table[x]\n'
+        'table = {"' + "y" * 250_000 + '": 1}\n'
+        if path == "tables.txt"
+        else "class Bundle {\n" + "// " + "x" * 300_000
+    )
+    write_review_output(store, sub, workspace, 0, path, source)
+
+    read = Workspace.read
+
+    def bounded_read(ws: Workspace, name: str, *, limit: int = -1) -> bytes:
+        if name == path:
+            pytest.fail("Oversized sources must not use a full-file read")
+        return read(ws, name, limit=limit)
+
+    monkeypatch.setattr(Workspace, "read", bounded_read)
+    prompt, system = review_output_prompt(store, sub, tmp_path)
+    note = last_review_tests(store, sub.id)
+    assert "review_modules" not in prompt
+    if path == "tables.txt":
+        assert note is not None and note["ran"]
+        assert prompt["review_modules_skipped"] == [{"origin": path, "reason": "too large"}]
+        assert 'runpy.run_path("<origin path>")' in system
+        assert "Never import a skipped workspace file by name" in system
+    else:
+        assert note is None
+        assert "review_modules_skipped" not in prompt
+
+
+def test_review_lists_only_five_skipped_sources_and_does_not_read_them_in_full(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sub, workspace = claim_review_output(store, tmp_path)
+    source = "async def lookup(x) -> int: # lookup\n    return x\n"
+    write_review_output(store, sub, workspace, 0, "000.txt", source + " " * (200_000 - len(source)))
+    for i in range(3000):
+        write_review_output(store, sub, workspace, i + 1, f"source-{i:04}.txt", source)
+
+    read = Workspace.read
+
+    def bounded_read(ws: Workspace, name: str, *, limit: int = -1) -> bytes:
+        assert not name.startswith("source-")
+        return read(ws, name, limit=limit)
+
+    monkeypatch.setattr(Workspace, "read", bounded_read)
+    prompt, system = review_output_prompt(store, sub, tmp_path)
+    assert prompt["review_modules_skipped"] == [
+        {"origin": f"source-{i:04}.txt", "reason": "total size limit"} for i in range(5)
+    ]
+    assert prompt["review_modules_skipped_more"] == 2995
+    assert (
+        "When review_modules_skipped_more is present, more skipped sources exist than listed, "
+        "and tests are still required based on what the listed sources and the result show."
+    ) in system
+
+
+def test_review_module_candidates_include_journaled_inputs_and_flag_tainted_outputs(
+    store: Store, tmp_path: Path, clock: FakeClock
+) -> None:
+    sub, workspace = claim_review_output(store, tmp_path)
+    source = "class Answer:\n    pass\n"
+    paths = ["kept.txt", "input/source.txt", "from-earlier/copy.txt", "web/page.txt", "data.JSON"]
+    for i, path in enumerate(paths):
+        write_review_output(store, sub, workspace, i, path, source)
+    assert sub.lease_token is not None
+    store.start_effect(sub.id, sub.lease_token, 0, len(paths), "read_file", "web")
+    store.finish_effect(
+        sub.id, sub.lease_token, 0, len(paths), {"ok": True, "output": {"untrusted": True}}
+    )
+    write_review_output(store, sub, workspace, len(paths) + 1, "derived.txt", source)
+    store.start_effect(sub.id, sub.lease_token, 0, len(paths) + 2, "run_command", "command")
+    for path in ("input/copied.txt", "from-earlier/untouched.txt"):
+        target = workspace.root / workspace.write(path, source)
+        at = clock().timestamp()
+        os.utime(target, (at, at))
+    store.finish_effect(sub.id, sub.lease_token, 0, len(paths) + 2, {"ok": True})
+    prompt, system = review_output_prompt(store, sub, tmp_path)
+    assert [item["origin"] for item in prompt["review_modules"]] == [
+        "from-earlier/copy.txt",
+        "input/source.txt",
+        "kept.txt",
+    ]
+    assert prompt["review_modules_skipped"] == [{"origin": "derived.txt", "reason": "untrusted"}]
+    assert 'runpy.run_path("<origin path>")' in system
+    note = last_review_tests(store, sub.id)
+    assert note is not None and note["ran"]
+
+
+@pytest.mark.parametrize(
+    ("line", "is_python"),
+    [
+        ("  class Answer(Base): # class", True),
+        ("def f(x): return x", True),
+        ("def f(\n    x: int,\n) -> int:", True),
+        ("class A(B(), C):", True),
+        ("def f[T](x):", True),
+        ("class A[T]:", True),
+        ("import os", False),
+        ("class Answer {", False),
+    ],
+)
+def test_oversized_output_matches_only_definition_shapes(
+    store: Store, tmp_path: Path, line: str, is_python: bool
+) -> None:
+    sub, workspace = claim_review_output(store, tmp_path)
+    # The signature starts before the end of one chunk and finishes in the next.
+    padding = " " * (64 * 1024 - 10)
+    path = "source"
+    write_review_output(store, sub, workspace, 0, path, padding + line + "\n#" + "x" * 200_000)
+    assert sub.lease_token is not None
+    store.submit(sub.id, sub.lease_token, {})
+    skipped: list[SkippedReviewModule] = []
+    assert review_modules(store, sub, workspace, {}, skipped=skipped) == ()
+    assert skipped == ([SkippedReviewModule(path, "too large")] if is_python else [])
+
+
+def test_review_scan_cap_marks_remaining_candidates_not_scanned(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sub, workspace = claim_review_output(store, tmp_path)
+    write_review_output(store, sub, workspace, 0, "a.txt", "import foo\n" * 20_000)
+    write_review_output(store, sub, workspace, 1, "b.txt", "# " + "x" * 200_000)
+    write_review_output(store, sub, workspace, 2, "c.txt", "class Answer:\n    pass\n")
+    monkeypatch.setattr("desman.core.effects._REVIEW_SCAN_BYTES", 32)
+    assert sub.lease_token is not None
+    store.submit(sub.id, sub.lease_token, {"summary": "Ready"})
+    skipped: list[SkippedReviewModule] = []
+    [module] = review_modules(store, sub, workspace, {}, skipped=skipped)
+    assert module.origin == "c.txt"
+    assert skipped == [
+        SkippedReviewModule("a.txt", "not scanned"),
+        SkippedReviewModule("b.txt", "not scanned"),
+    ]
+
+
+def test_review_excludes_data_suffixes_and_binary_content(store: Store, tmp_path: Path) -> None:
+    sub, workspace = claim_review_output(store, tmp_path)
+    suffixes = [
+        ".jsonl",
+        ".ndjson",
+        ".log",
+        ".parquet",
+        ".feather",
+        ".arrow",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".svg",
+        ".pdf",
+        ".zip",
+        ".gz",
+        ".tgz",
+        ".tar",
+        ".bz2",
+        ".xz",
+        ".7z",
+        ".db",
+        ".sqlite",
+        ".sqlite3",
+        ".npy",
+        ".npz",
+        ".pkl",
+        ".pickle",
+        ".bin",
+        ".exe",
+        ".dll",
+        ".so",
+        ".wasm",
+        ".whl",
+        ".mp3",
+        ".mp4",
+        ".wav",
+    ]
+    source = b"def f(x): return x\n"
+    for i, suffix in enumerate(suffixes):
+        write_review_output(store, sub, workspace, i, f"source{suffix}", source)
+    write_review_output(store, sub, workspace, len(suffixes), "binary", source + b"\0")
+    write_review_output(
+        store, sub, workspace, len(suffixes) + 1, "large", source + b"\0" + b"x" * 200_000
+    )
+    prompt, _ = review_output_prompt(store, sub, tmp_path)
+    assert "review_modules" not in prompt
+    assert "review_modules_skipped" not in prompt
+    assert last_review_tests(store, sub.id) is None
+
+
+@pytest.mark.parametrize("source", [b"def f(x): return x\n# \xff"])
+def test_small_unparseable_python_shape_requires_tests(
+    store: Store, tmp_path: Path, source: bytes
+) -> None:
+    sub, workspace = claim_review_output(store, tmp_path)
+    write_review_output(store, sub, workspace, 0, "source.txt", source)
+    prompt, _ = review_output_prompt(store, sub, tmp_path)
+    assert "review_modules" not in prompt
+    assert prompt["review_modules_skipped"] == [{"origin": "source.txt", "reason": "not parsed"}]
+    note = last_review_tests(store, sub.id)
+    assert note is not None and note["ran"]
+
+
+@pytest.mark.parametrize("source", [b"def parse(text) returns a list of tokens.\n", b"def f(\n"])
+def test_small_utf8_text_that_does_not_parse_needs_no_tests(
+    store: Store, tmp_path: Path, source: bytes
+) -> None:
+    # Notes that mention code are not code: only undecodable text gets the shape check.
+    sub, workspace = claim_review_output(store, tmp_path)
+    write_review_output(store, sub, workspace, 0, "API_NOTES.txt", source)
+    prompt, _ = review_output_prompt(store, sub, tmp_path)
+    assert "review_modules" not in prompt
+    assert "review_modules_skipped" not in prompt
+    assert last_review_tests(store, sub.id) is None
+
+
+def test_review_module_file_names_survive_another_execution(store: Store, tmp_path: Path) -> None:
+    task_id = store.create_task(
+        TaskSpec(
+            goal="Write code",
+            subtasks=[SubtaskSpec(description="Write code", acceptance_criteria="Works")],
+        )
+    )
+    workspace = Workspace(tmp_path, task_id)
+
+    def write_and_submit(execution: int, path: str) -> Subtask:
+        sub = store.claim("executor", task_id=task_id)
+        assert sub is not None and sub.lease_token is not None
+        workspace.write(path, "def answer():\n    return 4\n")
+        store.start_effect(sub.id, sub.lease_token, execution, 0, "write_file", path)
+        store.finish_effect(
+            sub.id, sub.lease_token, execution, 0, {"ok": True, "output": {"path": path}}
+        )
+        return store.submit(sub.id, sub.lease_token, {"summary": "Ready"})
+
+    first = write_and_submit(0, "a_b.txt")
+    [original] = review_modules(store, first, workspace, {}, skipped=[])
+    assert original.name == "review_a_b_txt_" + hashlib.sha256(b"a_b.txt").hexdigest()[:12]
+    store.record_failure(
+        first.id, SubtaskStatus.REVIEW, Actor.REVIEWER, FailureKind.QUALITY, reason="add code"
+    )
+    again = write_and_submit(1, "a.b_txt")
+    assert {
+        item.origin: item.name for item in review_modules(store, again, workspace, {}, skipped=[])
+    } == {
+        "a_b.txt": original.name,
+        "a.b_txt": "review_a_b_txt_" + hashlib.sha256(b"a.b_txt").hexdigest()[:12],
+    }
