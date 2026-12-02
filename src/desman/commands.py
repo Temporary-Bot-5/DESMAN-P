@@ -156,6 +156,7 @@ class Context:
     run_urls: tuple[str, ...] = ()
     typed: bool = False
     report_session_id: str | None = None
+    report_from_chat: bool = False
 
     def config(self) -> Config:
         try:
@@ -1384,8 +1385,15 @@ def _full_report(ctx: Context, args: FullReportArgs) -> Proposal:
     if args.scope == "chat":
         if ctx.typed:
             if ref is None:
-                ref = current
-                temporary_session = current
+                if current is None and (ctx.report_from_chat or not ctx.in_terminal):
+                    raise click.ClickException(
+                        t("Nothing to report in this chat yet: send a message first.")
+                    )
+                ref = temporary_session = current
+            elif current is not None:
+                ref = diag_report.resolve_session(ctx.store.conn, ref)["id"]
+                if ref == current:
+                    temporary_session = current
         else:
             if current is None:
                 raise click.ClickException(

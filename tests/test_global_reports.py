@@ -892,7 +892,7 @@ def test_chat_report_ref_rejects_empty_and_ambiguous(
         diag_report.build(conn, joined, "chat", "same")
 
 
-def test_slash_report_resolves_task_or_keeps_description(
+def test_slash_report_task_requires_a_matching_task(
     conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from desman import ui
@@ -912,8 +912,8 @@ def test_slash_report_resolves_task_or_keeps_description(
     assert chat._slash("/report task is stuck")
     assert chat._slash(f"/report task {task[:12]} stuck")
     assert chat._slash("/report task")
-    assert reports == [("chat", None, "task is stuck"), ("task", task, "stuck")]
-    assert errors == ["Usage: /report task ID [TEXT]"]
+    assert reports == [("task", task, "stuck")]
+    assert errors == ["No task matches is.", "Usage: /report task ID [TEXT]"]
 
 
 def test_slash_report_shows_task_lookup_errors(
@@ -1066,8 +1066,9 @@ def test_report_window_discards_preview_on_cancel_or_send_failure(
     assert not list(folder.glob("report-*.json"))
 
 
+@pytest.mark.parametrize("explicit", [False, True])
 def test_temporary_chat_report_stays_in_memory_and_cli_refuses_it(
-    joined: Config, monkeypatch: pytest.MonkeyPatch, sent: list[dict[str, Any]]
+    joined: Config, monkeypatch: pytest.MonkeyPatch, sent: list[dict[str, Any]], explicit: bool
 ) -> None:
     from desman import ui
     from desman.chat import Chat
@@ -1089,7 +1090,8 @@ def test_temporary_chat_report_stays_in_memory_and_cli_refuses_it(
         monkeypatch.setattr(ui, "confirm", decide)
         chat = Chat(history, temporary=True)
         chat.session_id = session_id
-        assert chat._slash("/report chat")
+        selection = f" --session {session_id[:8]}" if explicit else ""
+        assert chat._slash(f"/report chat{selection}")
         assert len(sent) == 1 and not folder.exists()
         result = CliRunner().invoke(cli, ["report", "chat", "--session", session_id])
         assert result.exit_code == 1 and "Select a non-temporary chat session." in result.output
@@ -1289,7 +1291,9 @@ def test_typed_chat_report_from_terminal(
     history = sessions.Sessions(conn)
     current = history.add(None, sessions.Role.USER, "current chat").session_id
     latest = history.add(None, sessions.Role.USER, "latest chat").session_id
-    chat = Chat(history, session_id=history.terminal() if selection == "latest" else current)
+    chat = Chat(history, session_id=current)
+    if selection == "latest":
+        chat._terminal_open()
     monkeypatch.setattr(ui, "is_terminal_front", lambda: True)
     monkeypatch.setattr(ui, "confirm", lambda *_, **__: True)
     command = "!report chat"
@@ -1302,6 +1306,29 @@ def test_typed_chat_report_from_terminal(
     session = protocol.unpack(report).session
     assert session is not None
     assert session.id == (current if selection == "current" else latest)
+
+
+@pytest.mark.parametrize("terminal_front", [False, True])
+def test_typed_chat_report_with_no_current_session(
+    conn: sqlite3.Connection,
+    joined: Config,
+    sent: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    terminal_front: bool,
+) -> None:
+    from desman import ui
+    from desman.chat import Chat
+
+    history = sessions.Sessions(conn)
+    history.add(None, sessions.Role.USER, "previous chat")
+    chat = Chat(history)
+    errors: list[str] = []
+    monkeypatch.setattr(ui, "is_terminal_front", lambda: terminal_front)
+    monkeypatch.setattr(ui, "error", errors.append)
+    monkeypatch.setattr(ui, "confirm", lambda *_, **__: pytest.fail("Unexpected report preview"))
+    chat._terminal_command("!report chat")
+    assert errors == ["Nothing to report in this chat yet: send a message first."]
+    assert sent == []
 
 
 def test_kept_task_report_from_temporary_chat_has_preview_file(

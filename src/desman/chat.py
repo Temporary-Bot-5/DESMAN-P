@@ -77,7 +77,7 @@ from desman.core.sandbox import Sandbox
 from desman.core.search import client
 from desman.core.sessions import History, Kind, Message, Role, SessionInfo, Sessions
 from desman.core.states import Actor, SubtaskStatus, TaskStatus
-from desman.core.store import MIN_ID_PREFIX, AmbiguousIdError, NotFoundError, Store
+from desman.core.store import AmbiguousIdError, NotFoundError, Store
 from desman.core.web import Web
 from desman.core.workspace import PathEscapeError, workspace_root_for
 from desman.i18n import t, tn
@@ -178,24 +178,19 @@ def run_turn(session_id: str | None, text: str, *, context: Chat, added: bool = 
     with diag.context(session=session_id, temporary=context.temporary):
         try:
             context._message(text, added=added)
-        except (ui.Cancelled, click.Abort, KeyboardInterrupt, runs.ModuleWaiting):
-            with diag.context(session=context.session_id):
-                diag.event(
-                    "chat_turn",
-                    kind=context._turn_kind,
-                    outcome="cancelled",
-                    duration=time.monotonic() - started,
-                )
-            raise
         except BaseException as exc:
+            failed = isinstance(exc, Exception) and not isinstance(
+                exc, (ui.Cancelled, click.Abort, runs.ModuleWaiting)
+            )
             with diag.context(session=context.session_id):
                 diag.event(
                     "chat_turn",
                     kind=context._turn_kind,
-                    outcome="failed",
+                    outcome="failed" if failed else "cancelled",
                     duration=time.monotonic() - started,
                 )
-                diag.exception("chat", exc)
+                if failed:
+                    diag.exception("chat", exc)
             raise
 
 
@@ -471,10 +466,13 @@ class Chat:
         explicit = command.startswith(("!", "/"))
         if explicit:
             command = command[1:]
-        report_session_id = None if self.in_terminal else self.session_id
+        report_from_chat = not self.in_terminal
+        report_session_id = self.session_id if report_from_chat else None
         if self.temporary and re.match(r"(?:desman\s+)?report(?:\s|$)", command.lstrip()):
             with diag.context(session=report_session_id, temporary=True):
-                self._typed(command, report_session_id=report_session_id)
+                self._typed(
+                    command, report_session_id=report_session_id, report_from_chat=report_from_chat
+                )
             return
         if explicit and ui.is_terminal_front() and not self.in_terminal:
 
@@ -485,7 +483,12 @@ class Chat:
                 self.session_id, self.temporary = self._terminal_id, False
                 self._master_pending = False
                 try:
-                    self._typed(command, in_place=True, report_session_id=report_session_id)
+                    self._typed(
+                        command,
+                        in_place=True,
+                        report_session_id=report_session_id,
+                        report_from_chat=report_from_chat,
+                    )
                 finally:
                     self.session_id, self.temporary = session_id, temporary
                     self.models, self._models_for = models, models_for
@@ -498,7 +501,10 @@ class Chat:
         with diag.context(session=report_session_id, temporary=self.temporary):
             self._terminal_open()
             self._terminal_output(
-                lambda: self._typed(command, report_session_id=report_session_id), line
+                lambda: self._typed(
+                    command, report_session_id=report_session_id, report_from_chat=report_from_chat
+                ),
+                line,
             )
 
     def _notices(self) -> None:
@@ -1021,6 +1027,7 @@ class Chat:
         typed_entry: commands.Entry | None = None,
         node_author: NodeAuthor | None = None,
         report_session_id: str | None = None,
+        report_from_chat: bool = False,
     ) -> tuple[bool, str]:
         """The command the interlocutor asked for, through the catalog; never as it was
         written. Changes need a code-built window when requested by the model. Typed commands
@@ -1156,6 +1163,7 @@ class Chat:
             temporary=self.temporary,
             typed=typed,
             report_session_id=report_session_id,
+            report_from_chat=report_from_chat,
             node_author=node_author or (NodeAuthor.PERSON if typed else NodeAuthor.INTERLOCUTOR),
         )
         shared = True
@@ -1275,7 +1283,12 @@ class Chat:
         )
 
     def _typed(
-        self, line: str, *, in_place: bool = False, report_session_id: str | None = None
+        self,
+        line: str,
+        *,
+        in_place: bool = False,
+        report_session_id: str | None = None,
+        report_from_chat: bool = False,
     ) -> None:
         """A person's explicit command line never becomes a model turn or a user message."""
         if line.strip() == "clear":
@@ -1352,6 +1365,7 @@ class Chat:
             typed=True,
             typed_entry=entry,
             report_session_id=report_session_id,
+            report_from_chat=report_from_chat,
         )
 
     def _confirmed(self, proposal: commands.Proposal, *, in_prompt: bool = False) -> bool:
@@ -2368,9 +2382,8 @@ class Chat:
                     ui.error(t("More than one item matches. Give more of the ID."))
                     return True
                 except NotFoundError:
-                    if len(words[1]) >= MIN_ID_PREFIX and re.fullmatch(r"[0-9a-fA-F]+", words[1]):
-                        ui.error(t("No task matches {id}.", id=words[1]))
-                        return True
+                    ui.error(t("No task matches {id}.", id=words[1]))
+                    return True
                 else:
                     self._diagnostic_report("task", task["id"], words[2] if len(words) == 3 else "")
                     return True
@@ -2601,10 +2614,6 @@ class Chat:
         assert entry is not None
         before = self._saved_config()
         try:
-            if scope == "chat" and ref is None and self.session_id is None:
-                raise click.ClickException(
-                    t("Nothing to report in this chat yet: send a message first.")
-                )
             args = commands.FullReportArgs(scope=scope, ref=ref, text=description[:4000])
             context = commands.Context(
                 self.store,

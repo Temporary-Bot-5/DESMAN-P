@@ -85,7 +85,7 @@ def configure(enabled: bool, config: Config | None) -> None:
     with suppress(Exception):
         cutoff = datetime.now(UTC).date() - timedelta(days=RETENTION_DAYS)
         for day, path in _files(include_caps=True):
-            if day < cutoff:
+            if day <= cutoff:
                 with suppress(OSError):
                     path.unlink()
 

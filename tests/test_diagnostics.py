@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
@@ -98,14 +99,16 @@ def test_context_redaction_and_filter(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_cap_retention_and_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
     folder = db.default_db_path().parent / "logs"
     folder.mkdir(parents=True)
-    old = folder / f"diagnostics-{(datetime.now(UTC) - timedelta(days=8)).date()}.jsonl"
-    old.touch()
+    today = datetime.now(UTC).date()
+    days = [folder / f"diagnostics-{today - timedelta(days=age)}.jsonl" for age in range(9)]
+    for day in days:
+        day.touch()
     diag.configure(True, None)
-    assert not old.exists()
+    assert set(folder.glob("*.jsonl")) == set(days[:7])
     monkeypatch.setattr(diag, "DAILY_CAP", 700)
     for _ in range(10):
         diag.event("test", message="a" * 150)
-    path = next(folder.glob("*.jsonl"))
+    path = days[0]
     assert path.stat().st_size <= 700
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     assert rows[-1]["event"] == "cap_reached"
@@ -428,6 +431,64 @@ def test_long_unicode_exception_is_kept_with_traceback_end(monkeypatch: pytest.M
     [path] = (db.data_dir() / "logs").glob("*.jsonl")
     assert "Ошибка".encode() in path.read_bytes()
     assert len(path.read_bytes()) <= diag.MAX_LINE
+
+
+@pytest.mark.parametrize("kind", ["stop", "exit", "generator", "base"])
+def test_chat_turn_cancels_on_base_exceptions(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from desman.chat import Chat, run_turn
+    from desman.core.sessions import Sessions
+    from desman.gui.runners import Stopped
+
+    error = {
+        "stop": Stopped(),
+        "exit": SystemExit(),
+        "generator": GeneratorExit(),
+        "base": BaseException(),
+    }[kind]
+
+    def message(*args: object, **kwargs: object) -> Never:
+        raise error
+
+    monkeypatch.setattr(Chat, "_message", message)
+    diag.configure(True, None)
+    with db.open_db(":memory:") as conn, pytest.raises(type(error)):
+        run_turn("session", "hello", context=Chat(Sessions(conn)))
+    [row] = diag.read(datetime.now(UTC) - timedelta(minutes=1), {"session"}, set())
+    assert row["event"] == "chat_turn"
+    assert row["outcome"] == "cancelled"
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_coordinator_diagnostics_lookup_is_optional_and_private_on_error(
+    store: Store, monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    from desman.core.coordinator import Coordinator, Review, Success, Verdict
+    from desman.core.models import SubtaskSpec, TaskSpec
+
+    task = store.create_task(
+        TaskSpec(goal="Goal", subtasks=[SubtaskSpec(description="Work", acceptance_criteria="OK")])
+    )
+    looked_up = []
+
+    def unavailable(task_id: str) -> Never:
+        looked_up.append(task_id)
+        raise sqlite3.OperationalError("diagnostic lookup unavailable")
+
+    def execute(_work: object) -> Success:
+        diag.event("inside_execution")
+        return Success(content={})
+
+    def review(*_args: object) -> Review:
+        diag.event("inside_review")
+        return Review(verdict=Verdict.ACCEPT)
+
+    monkeypatch.setattr(store, "task_session_is_temporary", unavailable)
+    diag.configure(enabled, None)
+    coordinator = Coordinator(store, execute, review, gate=lambda: diag.event("inside_tick"))
+    assert coordinator.tick(task, [])
+    assert coordinator.tick(task, [])
+    assert looked_up == ([task] * 4 if enabled else [])
+    assert not list((db.data_dir() / "logs").glob("*.jsonl"))
 
 
 @pytest.mark.parametrize("phase", ["_execute", "_review", "gate"])

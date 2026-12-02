@@ -38,8 +38,10 @@ import functools
 import hashlib
 import json
 import math
+import sqlite3
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -554,6 +556,13 @@ class Coordinator:
             self.sleep(wait)
         return result
 
+    def _diagnostic_temporary(self, task_id: str | None) -> bool:
+        if task_id is None or not diag.enabled():
+            return False
+        with suppress(sqlite3.Error):
+            return self.store.task_session_is_temporary(task_id)
+        return True
+
     def tick(
         self,
         task_id: str | None,
@@ -564,7 +573,7 @@ class Coordinator:
         """One pass over the task (or every task, for None); returns whether anything moved."""
         with diag.context(
             task=task_id,
-            temporary=task_id is not None and self.store.task_session_is_temporary(task_id),
+            temporary=self._diagnostic_temporary(task_id),
         ):
             try:
                 return self._tick(task_id, events, before_tick)
@@ -605,7 +614,7 @@ class Coordinator:
             try:
                 with diag.context(
                     task=subtask.task_id,
-                    temporary=self.store.task_session_is_temporary(subtask.task_id),
+                    temporary=self._diagnostic_temporary(subtask.task_id),
                 ):
                     try:
                         progressed |= self._review(subtask, token, events)
@@ -642,7 +651,7 @@ class Coordinator:
             self.executed += 1
             with diag.context(
                 task=claimed.task_id,
-                temporary=self.store.task_session_is_temporary(claimed.task_id),
+                temporary=self._diagnostic_temporary(claimed.task_id),
             ):
                 try:
                     self._execute(claimed, task_id, events, can_preempt=can_preempt)
