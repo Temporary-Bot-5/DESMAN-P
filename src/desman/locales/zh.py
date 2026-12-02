@@ -913,6 +913,8 @@ MESSAGES: dict[str, Forms] = {
     "Show the exact submitted report.": "显示已提交报告的确切内容。",
     "The operator of the registry will read this report.": "注册中心的运营者将阅读此报告。",
     "The registry did not accept the report: {error}": "注册中心未接受报告：{error}",
+    "This computer has sent today's reports already; try again tomorrow.": "这台电脑今天的报告已经发送过了；请明天再试。",
+    "The registry takes no more reports today; try again tomorrow.": "注册中心今天不再接收报告；请明天再试。",
     "This report cannot be sent: invalid contents.": "无法发送此报告：内容无效。",
     "This report contains an API key; nothing was sent.": "此报告包含 API 密钥；未发送任何内容。",
     "This report is too large to send.": "此报告过大，无法发送。",

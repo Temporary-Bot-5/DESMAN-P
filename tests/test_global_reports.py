@@ -396,7 +396,7 @@ def test_invalid_contents_and_report_size_are_generic(
         global_cli.report_upload(conn, joined, "problem", None)
 
 
-def test_registry_refuses_inactive_and_oversized_reports(
+def test_registry_refuses_oversized_reports_and_accepts_left_nodes(
     registry: Registry, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     caller = Node(registry, clock)
@@ -831,16 +831,17 @@ def test_diagnostic_migration_preserves_existing_reports() -> None:
     existing = signed_bug(old_key, "Existing report")
     conn = db.connect(":memory:")
     try:
-        db.migrate(conn, registry_store.MIGRATIONS[:-1])
+        db.migrate(conn, registry_store.MIGRATIONS[:-2])  # before the diagnostic rebuild
         conn.execute(
             "INSERT INTO reports (id, node, kind, report_json, created_at) "
             "VALUES (?, ?, 'bug', ?, ?)",
             ("existing-id", old_key.fingerprint, existing.model_dump_json(), "2026-01-01"),
         )
-        assert db.migrate(conn, registry_store.MIGRATIONS) == 1
-        assert conn.execute("SELECT kind, report_json FROM reports").fetchone()[:] == (
+        assert db.migrate(conn, registry_store.MIGRATIONS) == 2
+        assert conn.execute("SELECT kind, report_json, registered FROM reports").fetchone()[:] == (
             "bug",
             existing.model_dump_json(),
+            1,
         )
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             conn.execute("DELETE FROM reports")

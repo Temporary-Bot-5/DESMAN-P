@@ -913,6 +913,8 @@ MESSAGES: dict[str, Forms] = {
     "Show the exact submitted report.": "Gönderilen raporun tam içeriğini göster.",
     "The operator of the registry will read this report.": "Kayıt sunucusunun operatörü bu raporu okuyacak.",
     "The registry did not accept the report: {error}": "Kayıt sunucusu raporu kabul etmedi: {error}",
+    "This computer has sent today's reports already; try again tomorrow.": "Bu bilgisayar bugünkü raporları zaten gönderdi; yarın yeniden deneyin.",
+    "The registry takes no more reports today; try again tomorrow.": "Kayıt bugün daha fazla rapor kabul etmiyor; yarın yeniden deneyin.",
     "This report cannot be sent: invalid contents.": "Bu rapor gönderilemiyor: geçersiz içerik.",
     "This report contains an API key; nothing was sent.": "Bu rapor bir API anahtarı içeriyor; hiçbir şey gönderilmedi.",
     "This report is too large to send.": "Bu rapor gönderilemeyecek kadar büyük.",

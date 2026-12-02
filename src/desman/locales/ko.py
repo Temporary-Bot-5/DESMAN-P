@@ -913,6 +913,8 @@ MESSAGES: dict[str, Forms] = {
     "Show the exact submitted report.": "제출한 보고서의 정확한 내용을 표시합니다.",
     "The operator of the registry will read this report.": "레지스트리 운영자가 이 보고서를 읽습니다.",
     "The registry did not accept the report: {error}": "레지스트리가 보고서를 수락하지 않았습니다: {error}",
+    "This computer has sent today's reports already; try again tomorrow.": "이 컴퓨터는 오늘의 보고서를 이미 보냈습니다. 내일 다시 시도하세요.",
+    "The registry takes no more reports today; try again tomorrow.": "레지스트리가 오늘은 더 이상 보고서를 받지 않습니다. 내일 다시 시도하세요.",
     "This report cannot be sent: invalid contents.": "이 보고서를 전송할 수 없습니다: 잘못된 내용입니다.",
     "This report contains an API key; nothing was sent.": "이 보고서에 API 키가 포함되어 있습니다. 아무것도 전송하지 않았습니다.",
     "This report is too large to send.": "이 보고서는 너무 커서 전송할 수 없습니다.",

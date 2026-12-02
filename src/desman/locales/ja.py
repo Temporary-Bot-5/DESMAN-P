@@ -913,6 +913,8 @@ MESSAGES: dict[str, Forms] = {
     "Show the exact submitted report.": "送信済みの報告の正確な内容を表示します。",
     "The operator of the registry will read this report.": "レジストリの運営者がこの報告を読みます。",
     "The registry did not accept the report: {error}": "レジストリが報告を受け付けませんでした: {error}",
+    "This computer has sent today's reports already; try again tomorrow.": "このコンピューターは今日のレポートをすでに送信しました。明日もう一度お試しください。",
+    "The registry takes no more reports today; try again tomorrow.": "レジストリは今日これ以上レポートを受け付けません。明日もう一度お試しください。",
     "This report cannot be sent: invalid contents.": "この報告は送信できません。内容が無効です。",
     "This report contains an API key; nothing was sent.": "この報告には API キーが含まれています。何も送信されませんでした。",
     "This report is too large to send.": "この報告は大きすぎるため送信できません。",

@@ -1702,6 +1702,14 @@ def send_report(
         try:
             received = node.submit_report(address, key, signed, transport=transport, clock=clock)
         except node.ReportSendError as e:
+            if str(e) == protocol.REPORT_LIMIT:
+                raise click.ClickException(
+                    t("This computer has sent today's reports already; try again tomorrow.")
+                ) from e
+            if str(e) == protocol.REPORT_POOL_FULL:
+                raise click.ClickException(
+                    t("The registry takes no more reports today; try again tomorrow.")
+                ) from e
             raise click.ClickException(
                 t("The registry did not accept the report: {error}", error=e)
             ) from e

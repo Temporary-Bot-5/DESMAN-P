@@ -919,6 +919,8 @@ MESSAGES: dict[str, Forms] = {
     "Show the exact submitted report.": "भेजी गई रिपोर्ट की सटीक सामग्री दिखाएँ।",
     "The operator of the registry will read this report.": "रजिस्ट्री का संचालक यह रिपोर्ट पढ़ेगा।",
     "The registry did not accept the report: {error}": "रजिस्ट्री ने रिपोर्ट स्वीकार नहीं की: {error}",
+    "This computer has sent today's reports already; try again tomorrow.": "यह कंप्यूटर आज की रिपोर्टें पहले ही भेज चुका है; कल फिर कोशिश करें।",
+    "The registry takes no more reports today; try again tomorrow.": "रजिस्ट्री आज और रिपोर्टें नहीं ले रही है; कल फिर कोशिश करें।",
     "This report cannot be sent: invalid contents.": "यह रिपोर्ट नहीं भेजी जा सकती: अमान्य सामग्री।",
     "This report contains an API key; nothing was sent.": "इस रिपोर्ट में API कुंजी है; कुछ नहीं भेजा गया।",
     "This report is too large to send.": "यह रिपोर्ट भेजने के लिए बहुत बड़ी है।",
