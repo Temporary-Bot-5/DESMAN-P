@@ -17,7 +17,7 @@
 "core/web.py" = "21dc980b5b2122d387a8b72ed28227eedd6db684a2ebb32790c469ff94a30f9c"
 "core/webguard.py" = "ac1ad60cdfb9f9bcd23949c9ec767c34438e4cb4c04840bd6b6afb7e4125474a"
 # The reviewer (and the executor it judges).
-"agents.py" = "9c26f4e444d435129dd386b654fee6a535370c4bcf14c24cf25310cb377f309d"
+"agents.py" = "bb7712de397cfa42b44233610fa4ae6b8b7f4dd6c22cf4d52544570c690036b0"
 # Security rules: the sandbox for generated code, the workspace guard for files.
 "core/sandbox.py" = "151ad217d57c4018796596c1b46ecadc4773b8eda2af547389ab5a7aaa45af20"
 "core/seccomp.py" = "ad8bdca57118b7f2af27ad445525f8182d6ae7918c6e4ed79ec7aa9c0e3ef93a"

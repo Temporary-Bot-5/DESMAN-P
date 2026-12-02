@@ -45,7 +45,7 @@ def _quote_pattern(opening: str, closings: str) -> str:
         return rf"{boundary}{start}(?!{_ELISION}){lead}({group}{body}){end}(?!\w)"
     if opening == '"':
         return rf'(?<![^\s(\[{{]){start}(?=\S)(?P<double>[^"\r\n]+){end}'
-    return rf"{start}([^{re.escape(opening + closings)}]*){end}"
+    return rf"{start}((?:(?!\r?\n[^\S\r\n]*\r?\n)[^{re.escape(opening + closings)}])*){end}"
 
 
 _QUOTE = re.compile("|".join(_quote_pattern(*pair) for pair in QUOTE_DELIMITERS))

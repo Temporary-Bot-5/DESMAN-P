@@ -524,67 +524,145 @@ _OTHER_OUTPUT_SUFFIXES = frozenset(
         ".md",
         ".rst",
         ".ipynb",
+        ".jsonl",
+        ".ndjson",
+        ".log",
+        ".parquet",
+        ".feather",
+        ".arrow",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".svg",
+        ".pdf",
+        ".zip",
+        ".gz",
+        ".tgz",
+        ".tar",
+        ".bz2",
+        ".xz",
+        ".7z",
+        ".db",
+        ".sqlite",
+        ".sqlite3",
+        ".npy",
+        ".npz",
+        ".pkl",
+        ".pickle",
+        ".bin",
+        ".exe",
+        ".dll",
+        ".so",
+        ".wasm",
+        ".whl",
+        ".mp3",
+        ".mp4",
+        ".wav",
     ]
 )
+# Multiline anchors let leading whitespace stop at a newline without changing what matches.
 _PYTHON_DEFINITION = re.compile(
-    r"^\s*(?:(?:async\s+)?def\s+\w+\s*\(.*\)\s*(?:->[^:]*)?"
-    r"|class\s+\w+(?:\s*\([^)]*\))?\s*):\s*(?:#.*)?$"
+    r"^[^\S\n]*(?:(?:async\s+)?def\s+\w+\s*[\[(]|class\s+\w+\s*[\[(:])",
+    re.MULTILINE,
 )
+_REVIEW_CHUNK_BYTES = 64 * 1024
+
+
+def _defines_python(source: str) -> bool | None:
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+    return any(
+        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        for node in tree.body
+    )
 
 
 def _review_sources(
-    workspace: Workspace, paths: set[str], artifact: object, skipped: list[SkippedReviewModule]
+    workspace: Workspace,
+    paths: set[str],
+    artifact: object,
+    skipped: list[SkippedReviewModule],
+    tainted: set[str],
 ) -> Iterator[tuple[str, str, str]]:
     fences = (match for value in string_values(artifact) for match in _CODE_FENCE.finditer(value))
     for index, match in enumerate(fences, 1):
-        if match[1].strip().lower() in {"", "py", "python"}:
-            yield f"review_fence_{index}", textwrap.dedent(match[2]), f"result fence {index}"
+        info = match[1].lower().split(maxsplit=1)
+        tagged = bool(info and info[0].startswith(("py", "ipython")))
+        if info and not tagged:
+            continue
+        source = textwrap.dedent(match[2])
+        origin = f"result fence {index}"
+        if _defines_python(source):
+            yield f"review_fence_{index}", source, origin
+        elif tagged and _PYTHON_DEFINITION.search(source):
+            skipped.append(SkippedReviewModule(origin, "not parsed"))
 
     remaining = _REVIEW_MODULE_BYTES
     scan_remaining = _REVIEW_SCAN_BYTES
     for path in sorted(paths):
         try:
             size = workspace.size(path)
-            if not scan_remaining:
-                skipped.append(SkippedReviewModule(path, "not scanned"))
-                continue
-            if size > remaining or not remaining:
-                # Charge bytes as they are read, including the chunk where a match is found.
+            if size > remaining:
+                reason = "too large" if size > _REVIEW_MODULE_BYTES else "total size limit"
                 with workspace.open_read(path) as file:
                     line = bytearray()
+                    first = True
                     while scan_remaining:
-                        chunk = file.readline(min(64 * 1024, scan_remaining))
+                        chunk = file.read(min(_REVIEW_CHUNK_BYTES, scan_remaining))
                         scan_remaining -= len(chunk)
-                        line.extend(chunk)
-                        if chunk.endswith(b"\n") or not chunk or file.tell() >= size:
-                            if _PYTHON_DEFINITION.match(line.decode("utf-8", errors="replace")):
-                                reason = (
-                                    "too large"
-                                    if size > _REVIEW_MODULE_BYTES
-                                    else "total size limit"
-                                )
-                                skipped.append(SkippedReviewModule(path, reason))
-                                break
-                            line.clear()
-                        if not chunk or file.tell() >= size:
+                        if first and b"\0" in chunk:
                             break
+                        first = False
+                        last_newline = chunk.rfind(b"\n")
+                        end = len(line) + last_newline + 1 if last_newline >= 0 else 0
+                        line.extend(chunk)
+                        at_end = not chunk or file.tell() >= size
+                        if at_end:
+                            end = len(line)
+                        if _PYTHON_DEFINITION.search(line[:end].decode("utf-8", errors="replace")):
+                            skipped.append(
+                                SkippedReviewModule(
+                                    path, "untrusted" if path in tainted else reason
+                                )
+                            )
+                            break
+                        if at_end:
+                            break
+                        del line[:end]
                     else:
                         skipped.append(SkippedReviewModule(path, "not scanned"))
                 continue
 
             data = workspace.read(path, limit=size)
             remaining -= len(data)
-            source = data.decode("utf-8")
-            tree = ast.parse(source)
-        except (OSError, PathEscapeError, SyntaxError, ValueError, RecursionError):
+        except (OSError, PathEscapeError):
             continue
-        if any(
-            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-            for node in tree.body
-        ):
-            stem = re.sub(r"[^a-zA-Z0-9_]+", "_", path)[:100]
-            suffix = hashlib.sha256(path.encode("utf-8")).hexdigest()[:12]
-            yield f"review_{stem}_{suffix}", source, path
+        if b"\0" in data[:_REVIEW_CHUNK_BYTES]:
+            continue
+        try:
+            source = data.decode("utf-8")
+        except UnicodeDecodeError:
+            source = data.decode("utf-8", errors="replace")
+        else:
+            defines_python = _defines_python(source)
+            if defines_python is False:
+                continue
+            if defines_python:
+                if path in tainted:
+                    skipped.append(SkippedReviewModule(path, "untrusted"))
+                else:
+                    stem = re.sub(r"[^a-zA-Z0-9_]+", "_", path)[:100]
+                    suffix = hashlib.sha256(path.encode("utf-8")).hexdigest()[:12]
+                    yield f"review_{stem}_{suffix}", source, path
+                continue
+        if _PYTHON_DEFINITION.search(source):
+            skipped.append(
+                SkippedReviewModule(path, "untrusted" if path in tainted else "not parsed")
+            )
 
 
 def review_modules(
@@ -610,12 +688,13 @@ def review_modules(
     candidates = {
         path
         for path in paths
-        if _is_workspace_output(path)
+        if is_work_file(path)
+        and not untrusted_file(path)
         and (suffix := Path(path).suffix.lower()) != ".py"
         and suffix not in _OTHER_OUTPUT_SUFFIXES
     }
     tainted = _untrusted_writes(store, subtask, workspace, [{"path": p} for p in candidates], [])
-    sources = _review_sources(workspace, candidates - tainted, artifact, skipped)
+    sources = _review_sources(workspace, candidates, artifact, skipped, tainted)
     modules: list[ReviewModule] = []
     used_names: set[str] = set()
     for base, source, origin in sources:

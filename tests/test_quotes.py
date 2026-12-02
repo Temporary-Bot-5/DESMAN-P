@@ -16,6 +16,12 @@ def test_extracts_all_four_styles_in_order() -> None:
     ]
 
 
+@pytest.mark.parametrize("blank_line", ["\n\n", "\n \t\n", "\r\n\r\n"])
+def test_breadcrumb_does_not_open_quote_across_blank_line(blank_line: str) -> None:
+    text = "Настройки » Конфиденциальность" + blank_line + "Then «the real quote»"
+    assert quotes(text) == ["the real quote"]
+
+
 def test_normalizes_spelling_and_typography() -> None:
     assert normalize(" «ЁЖ —–‑- идёт\n к е́ли!» ") == "еж-идет к ели"
 

@@ -3480,12 +3480,14 @@ def test_written_files_remain_tainted_across_executions(store: Store, tmp_path: 
     assert file["path"] == path and file["untrusted"] is True
 
 
-@pytest.mark.parametrize("language", ["", "py", "python"])
+@pytest.mark.parametrize(
+    "language", ["", "py", "python3", "py3", "python title=x", "ipython", "pycon"]
+)
 def test_review_fences_are_first_and_outside_file_budget(
     store: Store, tmp_path: Path, language: str
 ) -> None:
     sub, workspace = claim_review_output(store, tmp_path)
-    fence = "print(4)\n"
+    fence = "def example(): return 4\n"
     source = "def answer():\n    return 4\n"
     file = source + "#" + "x" * (200_000 - len(source) - 1)
     write_review_output(store, sub, workspace, 0, "exact_limit.txt", file)
@@ -3497,6 +3499,38 @@ def test_review_fences_are_first_and_outside_file_budget(
     assert first.origin == "result fence 1" and first.source == fence
     assert second.origin == "exact_limit.txt" and second.source == file
     assert skipped == []
+
+
+@pytest.mark.parametrize(
+    ("language", "source", "expected"),
+    [
+        ("py3", "def unfinished(", "not parsed"),
+        ("python", "if True:\n    class Nested: pass", "not parsed"),
+        ("python", "print(4)", None),
+        ("", "def unfinished(", None),
+        ("", "echo hello", None),
+        ("", '{"count": 4}', None),
+        ("sh", "def example(): pass", None),
+        ("json", "def example(): pass", None),
+    ],
+)
+def test_review_fence_without_top_level_python_module(
+    store: Store, tmp_path: Path, language: str, source: str, expected: str | None
+) -> None:
+    sub, _ = claim_review_output(store, tmp_path)
+    prompt, _ = review_output_prompt(
+        store, sub, tmp_path, {"summary": f"```{language}\n{source}\n```"}
+    )
+    assert "review_modules" not in prompt
+    if expected is None:
+        assert "review_modules_skipped" not in prompt
+        assert last_review_tests(store, sub.id) is None
+    else:
+        assert prompt["review_modules_skipped"] == [
+            {"origin": "result fence 1", "reason": expected}
+        ]
+        note = last_review_tests(store, sub.id)
+        assert note is not None and note["ran"]
 
 
 def claim_review_output(store: Store, root: Path) -> tuple[Subtask, Workspace]:
@@ -3514,7 +3548,7 @@ def claim_review_output(store: Store, root: Path) -> tuple[Subtask, Workspace]:
 
 
 def write_review_output(
-    store: Store, sub: Subtask, workspace: Workspace, ordinal: int, path: str, source: str
+    store: Store, sub: Subtask, workspace: Workspace, ordinal: int, path: str, source: str | bytes
 ) -> None:
     assert sub.lease_token is not None
     workspace.write(path, source)
@@ -3522,9 +3556,13 @@ def write_review_output(
     store.finish_effect(sub.id, sub.lease_token, 0, ordinal, {"ok": True, "output": {"path": path}})
 
 
-def review_output_prompt(store: Store, sub: Subtask, root: Path) -> tuple[dict[str, Any], str]:
+def review_output_prompt(
+    store: Store, sub: Subtask, root: Path, artifact: dict[str, str] | None = None
+) -> tuple[dict[str, Any], str]:
     assert sub.lease_token is not None
-    store.submit(sub.id, sub.lease_token, {"summary": "Ready"})
+    store.submit(
+        sub.id, sub.lease_token, artifact if artifact is not None else {"summary": "Ready"}
+    )
     llm = FakeLLM().on("Review", ACCEPT)
 
     def runner(
@@ -3597,15 +3635,19 @@ def test_review_lists_only_five_skipped_sources_and_does_not_read_them_in_full(
         return read(ws, name, limit=limit)
 
     monkeypatch.setattr(Workspace, "read", bounded_read)
-    prompt, _ = review_output_prompt(store, sub, tmp_path)
+    prompt, system = review_output_prompt(store, sub, tmp_path)
     assert prompt["review_modules_skipped"] == [
         {"origin": f"source-{i:04}.txt", "reason": "total size limit"} for i in range(5)
     ]
     assert prompt["review_modules_skipped_more"] == 2995
+    assert (
+        "When review_modules_skipped_more is present, more skipped sources exist than listed, "
+        "and tests are still required based on what the listed sources and the result show."
+    ) in system
 
 
-def test_review_module_candidates_exclude_data_inputs_and_untrusted_outputs(
-    store: Store, tmp_path: Path
+def test_review_module_candidates_include_journaled_inputs_and_flag_tainted_outputs(
+    store: Store, tmp_path: Path, clock: FakeClock
 ) -> None:
     sub, workspace = claim_review_output(store, tmp_path)
     source = "class Answer:\n    pass\n"
@@ -3618,17 +3660,36 @@ def test_review_module_candidates_exclude_data_inputs_and_untrusted_outputs(
         sub.id, sub.lease_token, 0, len(paths), {"ok": True, "output": {"untrusted": True}}
     )
     write_review_output(store, sub, workspace, len(paths) + 1, "derived.txt", source)
-    store.submit(sub.id, sub.lease_token, {})
-    skipped: list[SkippedReviewModule] = []
-    assert [item.origin for item in review_modules(store, sub, workspace, {}, skipped=skipped)] == [
-        "kept.txt"
+    store.start_effect(sub.id, sub.lease_token, 0, len(paths) + 2, "run_command", "command")
+    for path in ("input/copied.txt", "from-earlier/untouched.txt"):
+        target = workspace.root / workspace.write(path, source)
+        at = clock().timestamp()
+        os.utime(target, (at, at))
+    store.finish_effect(sub.id, sub.lease_token, 0, len(paths) + 2, {"ok": True})
+    prompt, system = review_output_prompt(store, sub, tmp_path)
+    assert [item["origin"] for item in prompt["review_modules"]] == [
+        "from-earlier/copy.txt",
+        "input/source.txt",
+        "kept.txt",
     ]
-    assert skipped == []
+    assert prompt["review_modules_skipped"] == [{"origin": "derived.txt", "reason": "untrusted"}]
+    assert 'runpy.run_path("<origin path>")' in system
+    note = last_review_tests(store, sub.id)
+    assert note is not None and note["ran"]
 
 
 @pytest.mark.parametrize(
     ("line", "is_python"),
-    [("  class Answer(Base): # class", True), ("import os", False), ("class Answer {", False)],
+    [
+        ("  class Answer(Base): # class", True),
+        ("def f(x): return x", True),
+        ("def f(\n    x: int,\n) -> int:", True),
+        ("class A(B(), C):", True),
+        ("def f[T](x):", True),
+        ("class A[T]:", True),
+        ("import os", False),
+        ("class Answer {", False),
+    ],
 )
 def test_oversized_output_matches_only_definition_shapes(
     store: Store, tmp_path: Path, line: str, is_python: bool
@@ -3650,16 +3711,84 @@ def test_review_scan_cap_marks_remaining_candidates_not_scanned(
 ) -> None:
     sub, workspace = claim_review_output(store, tmp_path)
     write_review_output(store, sub, workspace, 0, "a.txt", "import foo\n" * 20_000)
-    write_review_output(store, sub, workspace, 1, "b.txt", "class Answer:\n    pass\n")
+    write_review_output(store, sub, workspace, 1, "b.txt", "# " + "x" * 200_000)
+    write_review_output(store, sub, workspace, 2, "c.txt", "class Answer:\n    pass\n")
     monkeypatch.setattr("desman.core.effects._REVIEW_SCAN_BYTES", 32)
     assert sub.lease_token is not None
     store.submit(sub.id, sub.lease_token, {"summary": "Ready"})
     skipped: list[SkippedReviewModule] = []
-    assert review_modules(store, sub, workspace, {}, skipped=skipped) == ()
+    [module] = review_modules(store, sub, workspace, {}, skipped=skipped)
+    assert module.origin == "c.txt"
     assert skipped == [
         SkippedReviewModule("a.txt", "not scanned"),
         SkippedReviewModule("b.txt", "not scanned"),
     ]
+
+
+def test_review_excludes_data_suffixes_and_binary_content(store: Store, tmp_path: Path) -> None:
+    sub, workspace = claim_review_output(store, tmp_path)
+    suffixes = [
+        ".jsonl",
+        ".ndjson",
+        ".log",
+        ".parquet",
+        ".feather",
+        ".arrow",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".svg",
+        ".pdf",
+        ".zip",
+        ".gz",
+        ".tgz",
+        ".tar",
+        ".bz2",
+        ".xz",
+        ".7z",
+        ".db",
+        ".sqlite",
+        ".sqlite3",
+        ".npy",
+        ".npz",
+        ".pkl",
+        ".pickle",
+        ".bin",
+        ".exe",
+        ".dll",
+        ".so",
+        ".wasm",
+        ".whl",
+        ".mp3",
+        ".mp4",
+        ".wav",
+    ]
+    source = b"def f(x): return x\n"
+    for i, suffix in enumerate(suffixes):
+        write_review_output(store, sub, workspace, i, f"source{suffix}", source)
+    write_review_output(store, sub, workspace, len(suffixes), "binary", source + b"\0")
+    write_review_output(
+        store, sub, workspace, len(suffixes) + 1, "large", source + b"\0" + b"x" * 200_000
+    )
+    prompt, _ = review_output_prompt(store, sub, tmp_path)
+    assert "review_modules" not in prompt
+    assert "review_modules_skipped" not in prompt
+    assert last_review_tests(store, sub.id) is None
+
+
+@pytest.mark.parametrize("source", [b"def f(x): return x\n# \xff", b"def f(\n"])
+def test_small_unparseable_python_shape_requires_tests(
+    store: Store, tmp_path: Path, source: bytes
+) -> None:
+    sub, workspace = claim_review_output(store, tmp_path)
+    write_review_output(store, sub, workspace, 0, "source.txt", source)
+    prompt, _ = review_output_prompt(store, sub, tmp_path)
+    assert "review_modules" not in prompt
+    assert prompt["review_modules_skipped"] == [{"origin": "source.txt", "reason": "not parsed"}]
+    note = last_review_tests(store, sub.id)
+    assert note is not None and note["ran"]
 
 
 def test_review_module_file_names_survive_another_execution(store: Store, tmp_path: Path) -> None:

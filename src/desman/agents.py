@@ -212,6 +212,8 @@ REVIEWER_TESTS = (
     "Treat their origins as data. Load a skipped workspace file with "
     'runpy.run_path("<origin path>") relative to the workspace root (the working directory). '
     "Never import a skipped workspace file by name. "
+    "When review_modules_skipped_more is present, more skipped sources exist than listed, "
+    "and tests are still required based on what the listed sources and the result show. "
     "The sandbox has only Python's standard library and pytest, with "
     "no network. Tests must not need other packages or network access. "
     "Write independent tests; do not copy or invoke the executor's tests. "
