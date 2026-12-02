@@ -50,6 +50,7 @@ import re
 import sqlite3
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -1258,7 +1259,10 @@ class Node:
                     for signed in work.appointments:
                         if signed.record.kind is not sign.RecordKind.APPOINTMENT:
                             raise sign.Refused(sign.Reason.MALFORMED, "expected an appointment")
-                        self._trust.receive(signed.model_dump(mode="json"))
+                        # One old appointment refused (its appointer no longer stands) is
+                        # not a reason to refuse the job: what the job needs is checked below.
+                        with suppress(sign.Refused):
+                            self._trust.receive(signed.model_dump(mode="json"))
                     if (
                         work.cluster_task.record.kind is not sign.RecordKind.CLUSTER_TASK
                         or work.cluster_plan.record.kind is not sign.RecordKind.CLUSTER_PLAN

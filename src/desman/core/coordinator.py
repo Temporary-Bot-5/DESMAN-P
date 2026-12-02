@@ -77,7 +77,7 @@ from desman.core.models import (
     SubtaskSpec,
     Tools,
 )
-from desman.core.policy import Access, default_policy, executor_access
+from desman.core.policy import Access, Policy, PolicyError, default_policy, executor_access
 from desman.core.policy import Role as PolicyRole
 from desman.core.retry import FailureKind, Strategies, Strategy, strategy_for
 from desman.core.sandbox import SANDBOX_RETRY_SECONDS, SandboxUnavailable, disk_still_low
@@ -631,7 +631,11 @@ class Coordinator:
             if crew.cluster_access is not None:
                 return crew.cluster_access
             if crew.access is None:
-                return Access(default_policy(), PolicyRole.NETWORK_CLUSTER_EXECUTOR)
+                try:
+                    policy = default_policy()
+                except PolicyError:
+                    policy = Policy()  # no policy read: no tools at all
+                return Access(policy, PolicyRole.NETWORK_CLUSTER_EXECUTOR)
             return Access(
                 crew.access.policy, PolicyRole.NETWORK_CLUSTER_EXECUTOR, crew.access.switches
             )

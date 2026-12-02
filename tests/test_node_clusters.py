@@ -298,17 +298,19 @@ def test_migration_preserves_call_attribution_and_append_only() -> None:
 
 
 @pytest.mark.parametrize(
-    ("stage", "candidate", "allowed", "renewed", "remembered"),
+    ("stage", "candidate", "allowed", "renewed", "remembered", "stray"),
     [
-        ("execute", 0, False, False, False),
-        ("execute", 1, True, False, False),
-        ("execute", 3, False, False, False),
-        ("recheck", 0, False, False, False),
-        ("recheck", 1, False, False, False),
-        ("recheck", 2, True, False, False),
-        ("recheck", 2, False, False, True),
-        ("execute", 3, True, True, False),
-        ("recheck", 0, False, True, False),
+        ("execute", 0, False, False, False, False),
+        ("execute", 1, True, False, False, False),
+        ("execute", 3, False, False, False, False),
+        ("recheck", 0, False, False, False, False),
+        ("recheck", 1, False, False, False, False),
+        ("recheck", 2, True, False, False, False),
+        ("recheck", 2, False, False, True, False),
+        ("execute", 3, True, True, False, False),
+        ("recheck", 0, False, True, False, False),
+        # an appointment nobody may have signed rides along: the job is still taken
+        ("execute", 1, True, False, False, True),
     ],
 )
 def test_member_role_checks(
@@ -324,6 +326,7 @@ def test_member_role_checks(
     allowed: bool,
     renewed: bool,
     remembered: bool,
+    stray: bool,
 ) -> None:
     machines = setup(machine, clock)
     clock.advance(120)
@@ -351,7 +354,24 @@ def test_member_role_checks(
         task=job,
         cluster_task=state.task,
         cluster_plan=state.plans[0],
-        appointments=state.appointments,
+        appointments=[
+            *(
+                [
+                    sign.appoint(
+                        sign.NodeKey.generate(),
+                        machines[1].key.public,
+                        cluster="f" * 32,
+                        task=task,
+                        members=[machines[2].key.fingerprint],
+                        issued_at=clock(),
+                        lifetime=sign.APPOINTMENT_TERM,
+                    )
+                ]
+                if stray
+                else []
+            ),
+            *state.appointments,
+        ],
         result=result if stage == "recheck" else None,
         result_key=sign.encode_public(machines[1].key.public) if stage == "recheck" else None,
     )
