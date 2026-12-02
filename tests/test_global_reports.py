@@ -319,7 +319,7 @@ def test_registry_upgrade_and_append_only(tmp_path: Path, clock: FakeClock) -> N
         event = conn.execute(
             "SELECT details_json FROM registry_log WHERE action = 'report_received'"
         ).fetchone()[0]
-        assert set(json.loads(event)) == {"id", "kind"}
+        assert json.loads(event) == {"id": received.id, "kind": "bug", "registered": False}
     finally:
         conn.close()
 
@@ -407,7 +407,34 @@ def test_registry_refuses_inactive_and_oversized_reports(
         reply = caller.call("POST", protocol.REPORTS, body)
         assert reply.status_code == 400
     assert caller.call("POST", protocol.LEAVE).status_code == 200
-    assert caller.call("POST", protocol.REPORTS, body).status_code == 403
+    # A node that left may still report (ADR 0022: reports need no registration).
+    assert caller.call("POST", protocol.REPORTS, body).status_code == 200
+
+
+def test_registry_accepts_reports_from_unregistered_keys_within_a_shared_limit(
+    registry: Registry, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(protocol, "MAX_UNREGISTERED_REPORTS_PER_DAY", 3)
+    registered = Node(registry, clock)
+    assert registered.register().status_code == 200
+    strangers = [Node(registry, clock) for _ in range(4)]
+    for i, stranger in enumerate(strangers[:3]):
+        body = protocol.SubmitReport(signed=signed_bug(stranger.key, f"p{i}")).model_dump(
+            mode="json"
+        )
+        reply = stranger.call("POST", protocol.REPORTS, body)
+        assert reply.status_code == 200, reply.text
+        assert stranger.call("POST", protocol.REPORTS, body).status_code == 200  # a retry
+    body = protocol.SubmitReport(signed=signed_bug(strangers[3].key)).model_dump(mode="json")
+    reply = strangers[3].call("POST", protocol.REPORTS, body)
+    assert reply.status_code == 403 and reply.json()["error"] == "report_limit"
+    # Registered nodes keep their own limit; unregistered keys never join the network.
+    body = protocol.SubmitReport(signed=signed_bug(registered.key)).model_dump(mode="json")
+    assert registered.call("POST", protocol.REPORTS, body).status_code == 200
+    assert strangers[0].call("POST", protocol.HEARTBEAT, {}).status_code == 403
+    clock.advance(24 * 60 * 60 + 1)
+    body = protocol.SubmitReport(signed=signed_bug(strangers[3].key)).model_dump(mode="json")
+    assert strangers[3].call("POST", protocol.REPORTS, body).status_code == 200
 
 
 def test_failure_secret_is_refused_by_cli_without_output(

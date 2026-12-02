@@ -141,3 +141,11 @@ what leaves and confirms); Claude signs the registry release tag and updates the
 - Sandbox events are not recorded: the `run_command` wrapper and the sandbox are protected
   files, and their outcomes already reach the task's audit and effects.
 - Chat reports include the chat's own model calls (interlocutor, compaction, retelling).
+- **Reports need no registration** (2026-12-02, found on the owner's laptop: `not_registered`).
+  A node registers only while it lends a cloud key and runs a worker (owner's rule of
+  2026-11-28), so most people could never send a report. The registry now stores a signed
+  report from any key that is not revoked, registered or not; that never registers the key
+  or gives it work. Keys that are not active nodes share one limit of
+  `MAX_UNREGISTERED_REPORTS_PER_DAY` (200) reports a rolling day, besides each key's 5 a day
+  per kind; `report_received` in the registry journal says `registered` true or false. The node
+  still sends only while desman-global is on, after the person's confirmation.

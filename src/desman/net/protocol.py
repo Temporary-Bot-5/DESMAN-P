@@ -776,6 +776,9 @@ REPORTS: Final = "/v1/reports"
 MAX_REPORT_BYTES: Final = 64 * 1024
 REPORT_LIMIT: Final = "report_limit"
 MAX_REPORTS_PER_DAY: Final = 5
+# Reports from keys that are not active nodes (a node that lends nothing never registers, but
+# its person may still report a problem): all such keys together, per rolling day.
+MAX_UNREGISTERED_REPORTS_PER_DAY: Final = 200
 
 
 class SubtaskSnapshot(BaseModel):

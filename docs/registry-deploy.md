@@ -465,7 +465,7 @@ key as described above. Delivery to nodes and installation are separate work in 
 
 The registry serves the newest five root-signed releases at signed GET `/v1/releases` for active nodes.
 
-Inspect incoming bug reports and shared memory with `desman-registry reports [--kind bug|memory]`; read one with `desman-registry report show ID`.
+Inspect incoming bug reports, diagnostic reports and shared memory with `desman-registry reports [--kind bug|diagnostic|memory]`; read one with `desman-registry report show ID [--save FILE]`. Reports are accepted from any key that is not revoked, also from nodes that never registered (they lend nothing); such keys share a limit of 200 reports a day (ADR 0022).
 
 Messenger messages are retained for 30 days (old messages are deleted on send). The registry
 operator can read them; TLS protects transport, and end-to-end encryption comes later.
