@@ -50,7 +50,7 @@ from desman.config_cli import (
     run_wizard,
     usage,
 )
-from desman.core import calls, db
+from desman.core import calls, db, diag
 from desman.core.coordinator import DEFAULT_POLL_SECONDS, Coordinator, RunResult, WorkResult
 from desman.core.models import Kind, Origin, Priority, TaskSpec
 from desman.core.policy import Access
@@ -62,6 +62,7 @@ from desman.core.stats import collect
 from desman.core.store import DEFAULT_LEASE_SECONDS, Store
 from desman.core.web import Web
 from desman.core.workspace import PathEscapeError, workspace_root_for
+from desman.diagnostics_cli import diagnostics
 from desman.docker_cli import docker
 from desman.global_cli import global_group
 from desman.i18n import t, tn
@@ -80,6 +81,7 @@ from desman.operator_cli import operator_group
 from desman.planner import Planned, master_plan, must_run, plan, template_plan
 from desman.proposals_cli import proposals_group
 from desman.protected_cli import protected_group
+from desman.report_cli import report_group
 from desman.sandbox_cli import sandbox
 from desman.search_cli import search
 from desman.stdio import configure_output
@@ -112,18 +114,102 @@ class DesmanGroup(click.Group):
 
     def main(self, *args: Any, **kwargs: Any) -> Any:
         configure_output()
-        i18n.set_language(_configured_language())
+        try:
+            config = open_config().load()
+        except (ConfigError, OSError):
+            config = None
+        diag.configure(config is not None and config.diagnostics, config)
+        i18n.set_language(config.language if config is not None else "en")
         i18n.translate_commands(self)
         return super().main(*args, **kwargs)
 
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        with suppress(Exception):
+            self._diagnostic_start(args)
+        try:
+            return super().parse_args(ctx, args)
+        except click.UsageError as exc:
+            self._usage_error(ctx, exc)
+            raise
+        except click.ClickException as exc:
+            diag.exception("cli", exc)
+            raise
 
-def _configured_language() -> str:
-    """The language from the config; English if there is none or it does not load (the
-    command itself then reports the broken file)."""
-    try:
-        return open_config().load().language
-    except (ConfigError, OSError):
-        return "en"
+    @staticmethod
+    def _usage_error(ctx: click.Context, exc: click.UsageError) -> None:
+        diag.event(
+            "exception",
+            where="cli",
+            type=type(exc).__name__,
+            command=(exc.ctx or ctx).command_path,
+        )
+
+    def _diagnostic_start(self, args: list[str]) -> None:
+        if not diag.enabled():
+            return
+
+        import platform
+
+        command: click.Command = self
+        subcommands: list[str] = []
+        options: set[str] = set()
+        skip = 0
+        for arg in args:
+            if skip:
+                skip -= 1
+                continue
+            if arg == "--":
+                break
+            name, equals, _ = arg.partition("=")
+            if name in {"--help", "-h"}:
+                options.add(name)
+                break
+            option = next(
+                (
+                    param
+                    for param in command.params
+                    if isinstance(param, click.Option)
+                    and name in (*param.opts, *param.secondary_opts)
+                ),
+                None,
+            )
+            if option is not None:
+                options.add(name)
+                if not option.is_flag and not option.count:
+                    skip = option.nargs - bool(equals)
+                continue
+            if isinstance(command, click.Group):
+                child = command.commands.get(arg)
+                if child is None:
+                    break
+                subcommands.append(arg)
+                command = child
+        diag.event(
+            "start",
+            version=__version__,
+            python=platform.python_version(),
+            system=f"{platform.system()} {platform.release()}",
+            command=" ".join(["desman", *(subcommands or ["chat"])]),
+            options=sorted(options),
+        )
+
+    def invoke(self, ctx: click.Context) -> Any:
+        try:
+            return super().invoke(ctx)
+        except click.UsageError as exc:
+            self._usage_error(ctx, exc)
+            raise
+        except (
+            click.exceptions.Exit,
+            click.Abort,
+            ui.Cancelled,
+            KeyboardInterrupt,
+            runs.ModuleWaiting,
+        ):
+            raise
+        except Exception as exc:
+            diag.exception("cli", exc)
+            raise
 
 
 def _print_version(ctx: click.Context, _param: click.Parameter, value: bool) -> None:
@@ -174,6 +260,8 @@ def cli(ctx: click.Context, resume: bool, temporary: bool, launcher: bool) -> No
     except (click.Abort, click.exceptions.Exit):
         raise
     except Exception as error:
+        if launcher and sys.stdin.isatty() and not isinstance(error, runs.ModuleWaiting):
+            diag.exception("cli", error)
         if not launcher or not sys.stdin.isatty():
             raise
         if isinstance(error, click.ClickException):
@@ -288,6 +376,8 @@ cli.add_command(usage)
 cli.add_command(language)
 cli.add_command(permissions)
 cli.add_command(personalize)
+cli.add_command(diagnostics)
+cli.add_command(report_group)
 cli.add_command(interface)
 cli.add_command(behaviour)
 cli.add_command(tuning)
@@ -669,6 +759,7 @@ def worker(
         runs.guard(store)  # before any model is asked
         manager = load_config()
         config = manager.load()
+        diag.configure(config.diagnostics, config)
         network_config = config
         models = _attach(
             source,
@@ -706,7 +797,6 @@ def worker(
             work=crew is not None,
             cluster_model=crew.planner if crew else None,
         )
-        network_config = config
 
         def network_poll(*, idle: bool = False) -> node.Event | None:
             nonlocal network_config
@@ -748,7 +838,15 @@ def worker(
             event = network_poll(idle=True)
             return event is not None and event.change is node.Change.WORK_TAKEN
 
+        diagnostic_config = config
+
         def before_step() -> None:
+            nonlocal diagnostic_config
+            with suppress(ConfigError):
+                current = manager.load()
+                if current != diagnostic_config:
+                    diag.configure(current.diagnostics, current)
+                    diagnostic_config = current
             # Refresh role choices before claiming resumed work, including the first call
             # after an operator's Pause → Change → Resume between polling intervals.
             network_poll()

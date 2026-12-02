@@ -307,6 +307,16 @@ class Store:
         ).fetchone()
         return None if row is None or row["cluster_code"] is None else bool(row["cluster_code"])
 
+    def task_session_is_temporary(self, task_id: str) -> bool:
+        return (
+            self.conn.execute(
+                """SELECT 1 FROM tasks JOIN sessions ON sessions.id = tasks.session_id
+               WHERE tasks.id = ? AND sessions.temporary = 1""",
+                (task_id,),
+            ).fetchone()
+            is not None
+        )
+
     def origin(self, task_id: str) -> Origin:
         row = self.conn.execute("SELECT origin FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if row is None:

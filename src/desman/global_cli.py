@@ -1544,9 +1544,9 @@ def _report_ready(config: Config) -> None:
 
 
 def _sign_report(
-    config: Config, report: protocol.BugReport | protocol.MemoryShare, key_path: Path | None
+    config: Config, report: protocol.Report, key_path: Path | None
 ) -> protocol.SignedReport:
-    _refuse_secrets(config, report)
+    _refuse_secrets(config, protocol.unpack(report) if report.kind == "diagnostic" else report)
     key = usable_node_key(key_path, create=False)
     if key is None:
         raise click.ClickException(t("This node has no usable key; nothing was sent."))
@@ -1555,9 +1555,8 @@ def _sign_report(
         signer=key.fingerprint,
         signature=base64.b64encode(key.sign(protocol.report_content(report))).decode("ascii"),
     )
-    if (
-        len(protocol.SubmitReport(signed=signed).model_dump_json().encode())
-        > protocol.MAX_REPORT_BYTES
+    if len(protocol.SubmitReport(signed=signed).model_dump_json().encode()) > protocol.report_limit(
+        report
     ):
         raise click.ClickException(t("This report is too large to send."))
     return signed
@@ -1590,6 +1589,24 @@ def _task_snapshot(conn: sqlite3.Connection, task_id: str) -> protocol.TaskSnaps
         )
 
 
+def report_commit() -> str | None:
+    try:
+        commit_result = subprocess.run(
+            ["git", "rev-parse", "--verify", "HEAD"],
+            cwd=Path(__file__).resolve().parents[2],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=2,
+            stdin=subprocess.DEVNULL,
+            encoding="utf-8",
+        )
+        commit = commit_result.stdout.strip() if commit_result.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired):
+        commit = None
+    return commit
+
+
 def report_upload(
     conn: sqlite3.Connection,
     config: Config,
@@ -1605,20 +1622,7 @@ def report_upload(
         raise click.ClickException(t("No task matches {id}.", id=task_id)) from e
     except ValueError as e:
         raise click.ClickException(t("This report cannot be sent: invalid contents.")) from e
-    try:
-        commit_result = subprocess.run(
-            ["git", "rev-parse", "--verify", "HEAD"],
-            cwd=Path(__file__).resolve().parents[2],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-            stdin=subprocess.DEVNULL,
-            encoding="utf-8",
-        )
-        commit = commit_result.stdout.strip() if commit_result.returncode == 0 else None
-    except (OSError, subprocess.TimeoutExpired):
-        commit = None
+    commit = report_commit()
     try:
         installed_version = version("desman-p")
     except PackageNotFoundError:
@@ -1686,7 +1690,10 @@ def send_report(
             raise click.ClickException(t("The registry changed after preview; nothing was sent."))
         if not config.network.enabled or address is None:
             raise click.ClickException(t("desman-global is off; nothing was sent."))
-        _refuse_secrets(config, signed.report)
+        payload = signed.report
+        _refuse_secrets(
+            config, protocol.unpack(payload) if payload.kind == "diagnostic" else payload
+        )
         key = usable_node_key(key_path, create=False)
         if key is None:
             raise click.ClickException(t("This node has no usable key; nothing was sent."))
@@ -1716,9 +1723,11 @@ def send_report(
     return received
 
 
-def report_warning(report: protocol.BugReport | protocol.MemoryShare) -> str:
+def report_warning(report: protocol.Report) -> str:
     if report.kind == "bug":
         return t("The operator of the registry will read this report.")
+    if report.kind == "diagnostic":
+        return t("The full chat text, task results and diagnostic journal leave this computer.")
     if report.failures is not None:
         return t("Failures quote your own tasks' goals and the reviewers' words.")
     return ""
@@ -1737,20 +1746,23 @@ def _report_command(
     preview = protocol.SubmitReport(signed=signed).model_dump(mode="json", exclude_none=True)
     digest = proposal_confirmation(address, preview)
     if confirm is None:
+        lines = []
+        output: dict[str, Any] = {
+            "sent": False,
+            "registry": address,
+            "confirmation": digest,
+            "submission": preview,
+        }
+        warning = report_warning(signed.report)
+        if signed.report.kind == "diagnostic":
+            from desman import diag_report
+
+            if as_json:
+                output.update(diag_report.preview_details(signed.report))
+            else:
+                lines = diag_report.preview(signed.report)
         if as_json:
-            click.echo(
-                json.dumps(
-                    {
-                        "sent": False,
-                        "registry": address,
-                        "confirmation": digest,
-                        "submission": preview,
-                    },
-                    ensure_ascii=False,
-                    indent=2,
-                    sort_keys=True,
-                )
-            )
+            click.echo(json.dumps(output, ensure_ascii=False, indent=2, sort_keys=True))
         else:
             ui.note(
                 t(
@@ -1759,8 +1771,11 @@ def _report_command(
                 )
             )
             ui.out(Text(t("Registry: {address}", address=address)))
-            ui.out(Text(json.dumps(preview, ensure_ascii=False, indent=2, sort_keys=True)))
-            ui.note(report_warning(signed.report))
+            if not lines:
+                lines = [json.dumps(preview, ensure_ascii=False, indent=2, sort_keys=True)]
+            for line in lines:
+                ui.out(Text(line))
+            ui.note(warning)
         return
     if digest != confirm.strip().casefold():
         raise click.ClickException(t("The preview changed; nothing was sent. Preview it again."))

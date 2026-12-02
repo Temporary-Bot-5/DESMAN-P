@@ -159,16 +159,10 @@ Se você descrever um problema com o DESMAN na conversa, ele vai sugerir um rela
 
 É preciso estar na rede para enviar um relato (seção 5).
 
-1. Clique em **Relatar um problema** no canto inferior esquerdo.
-2. Descreva o que fez, o que esperava e o que aconteceu. Por exemplo, “pedi uma carta e a tarefa
-   está parada há 20 minutos no passo 2 de 3”.
-3. A janela mostra o **texto exato** que o operador receberá, com a descrição e as versões do
-   programa e do sistema. Leia e clique em “Sim”.
-
-As chaves nunca vão no relato. Se o DESMAN encontrar uma chave sua no texto, cancela o envio.
-Conversas, perfil e arquivos da tarefa também não são enviados. Para anexar o histórico de uma
-tarefa, digite `/global report --task NÚMERO "descrição"`. A janela mostra exatamente o que será
-acrescentado.
+Clique em **Relatar um problema** ou digite `/report [TEXT]` para relatar o chat atual. Para uma
+tarefa, use `/report task ID [TEXT]`. A confirmação mostra o registro de destino, um resumo e o
+caminho do arquivo JSON. Confira o arquivo antes de autorizar o envio da conversa completa, dos
+resultados e do registro de diagnóstico. O diagnóstico vem ativado. Para desativá-lo, use `desman diagnostics off`.
 
 Se não conseguir enviar porque a rede não conecta ou o programa não abre, escreva ao proprietário
 pelo meio habitual e anexe uma captura de tela se puder.

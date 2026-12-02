@@ -163,16 +163,11 @@ Si describes un problema con DESMAN en el chat, te ofrecerá un informe para que
 
 Para enviar un informe debes estar conectado a la red (sección 5).
 
-1. Pulsa **Informar de un problema** abajo a la izquierda.
-2. Explica qué hiciste, qué esperabas y qué pasó. Por ejemplo, «pedí una carta y la tarea lleva 20
-   minutos atascada en el paso 2 de 3».
-3. Verás el **texto exacto** que recibirá el operador, con tu descripción y las versiones del
-   programa y el sistema. Léelo y pulsa «Sí».
-
-Las claves no se incluyen en los informes. Si DESMAN detecta una clave tuya en el texto, cancela
-el envío. Tampoco se envían chats, datos del perfil ni archivos. Para adjuntar el historial de una
-tarea concreta, escribe `/global report --task NÚMERO "descripción"`. La ventana muestra
-exactamente qué se añadirá.
+Pulsa **Informar de un problema** o escribe `/report [TEXT]` para informar sobre el chat actual.
+Para una tarea, usa `/report task ID [TEXT]`. La confirmación muestra el registro, un resumen y la
+ruta al archivo JSON que se enviará. Revisa el archivo antes de autorizar el envío del chat
+completo, los resultados y el registro de diagnóstico. El diagnóstico está activado de forma
+predeterminada. Desactívalo con `desman diagnostics off`.
 
 Si no puedes enviarlo porque la red no conecta o el programa no abre, escribe al propietario por
 el medio habitual y adjunta una captura de pantalla si puedes.

@@ -165,16 +165,11 @@ Si vous décrivez un problème avec DESMAN dans la conversation, il vous propose
 
 Il faut être connecté au réseau (section 5).
 
-1. Cliquez sur **Signaler un problème** en bas à gauche.
-2. Décrivez ce que vous avez fait, ce que vous attendiez et ce qui s’est passé. Par exemple : «
-   J’ai demandé une lettre et la tâche est bloquée depuis 20 minutes à l’étape 2 sur 3 ».
-3. Une fenêtre montre le **texte exact** destiné à l’opérateur, avec votre description et les
-   versions du programme et du système. Lisez-le et cliquez sur « Oui ».
-
-Les clés ne figurent jamais dans un signalement. Si DESMAN trouve une de vos clés dans le texte,
-il annule l’envoi. Les conversations, le profil et les fichiers ne sont pas envoyés non plus. Pour
-joindre l’historique d’une tâche, tapez `/global report --task NUMÉRO "description"`. La fenêtre
-montre exactement ce qui sera ajouté.
+Cliquez sur **Signaler un problème** ou tapez `/report [TEXT]` pour signaler la conversation en
+cours. Pour une tâche, utilisez `/report task ID [TEXT]`. La confirmation indique le registre, un
+résumé et le chemin du fichier JSON à vérifier. Consultez le fichier avant de confirmer l’envoi de
+la conversation complète, des résultats et du journal de diagnostic. Le diagnostic est activé par
+défaut. Pour le désactiver, utilisez `desman diagnostics off`.
 
 Si vous ne pouvez pas envoyer le signalement parce que le réseau ou le programme ne fonctionne
 pas, écrivez au propriétaire par le moyen habituel et joignez une capture d’écran si possible.

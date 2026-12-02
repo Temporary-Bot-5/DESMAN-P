@@ -620,7 +620,7 @@ class Registry:
         """Store the report body authenticated by this request's node signature."""
         asked = _body(protocol.SubmitReport, body, caller)
         self._active(conn, caller)
-        if len(body) > protocol.MAX_REPORT_BYTES:
+        if len(body) > protocol.report_limit(asked.signed.report):
             raise Refused(Reason.MALFORMED, "report is too large", signer=caller.fingerprint)
         if asked.signed.signer != caller.fingerprint:
             raise Refused(
@@ -636,10 +636,25 @@ class Registry:
         except (InvalidSignature, binascii.Error) as e:
             raise Refused(Reason.FORGED, "bad report signature", signer=caller.fingerprint) from e
         try:
+            if asked.signed.report.kind == "diagnostic":
+                if store.report_limit_reached(conn, caller.fingerprint, "diagnostic", now):
+                    # An already validated submission can still be retried at the limit.
+                    receipt = store.report_receipt(caller.fingerprint, asked.signed)
+                    if conn.execute("SELECT 1 FROM reports WHERE id = ?", (receipt.id,)).fetchone():
+                        return _ok(receipt)
+                    raise store.ReportLimit(caller.fingerprint)
+                try:
+                    protocol.unpack(asked.signed.report)
+                except ValueError as exc:
+                    raise Refused(
+                        Reason.MALFORMED, "invalid diagnostic report", signer=caller.fingerprint
+                    ) from exc
             found, _ = store.submit_report(conn, caller.fingerprint, asked.signed, now)
         except store.ReportLimit:
             self._refused(conn, caller.fingerprint, protocol.REPORT_LIMIT, "POST", protocol.REPORTS)
             return _problem(HTTPStatus.FORBIDDEN, protocol.REPORT_LIMIT)
+        except Refused:
+            raise
         except ValueError as e:
             raise Refused(Reason.CONFLICT, str(e), signer=caller.fingerprint) from e
         return _ok(found)

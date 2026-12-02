@@ -162,6 +162,9 @@ src/desman/
 ├── compaction.py  # A history over the interlocutor's budget: older messages summarised by an
 │                  #   ordinary task without tools (`runs.summarizer`), kept as a `summary`
 │                  #   message that `covers` them; failed → they fall out of view, with a note
+├── diagnostics_cli.py # Local journal status, switch and clear (ADR 0022)
+├── diag_report.py # Collect, redact and fit full chat and task reports for preview
+├── report_cli.py # Preview and confirm diagnostic reports
 ├── runs.py        # A run put together from the config (models: a lineup per role, the
 │                  #   executor's per subtask Kind, each model
 │                  #   paced, backed off, cached; executor access, web tools, coordinator),
@@ -172,6 +175,7 @@ src/desman/
 ├── live.py        # Live progress of a chat task: subtask bar, a line per module (role, calls,
 │                  #   tokens, limits left, state); redrawn on coordinator steps and calls
 └── core/
+    ├── diag.py    # Local, redacted diagnostic journal (ADR 0022)
     ├── states.py  # Subtask state machine: statuses, who may take which edge, transition()
     ├── scheduler.py # Urgency = priority aged by the wait in its queue (`queued_at`), up to
     │              #   CRITICAL − 1; claim and reviews follow it across every task (4.3)

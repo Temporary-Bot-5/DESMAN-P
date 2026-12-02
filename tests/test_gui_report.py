@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -33,29 +34,31 @@ def test_report_action(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
         "private-key-marker" if mode == "secret" else "" if mode == "empty" else "It crashes"
     )
     monkeypatch.setattr(ui, "text", lambda question: description)
-    previews: list[str] = []
+    previews: list[tuple[Path, dict[str, Any]]] = []
     sent: list[Any] = []
 
-    def confirmed(self: Chat, proposal: Any, *, in_prompt: bool = False) -> bool:
-        assert in_prompt
-        previews.append("\n".join(proposal.lines))
+    def confirmed(question: str, *, default: bool) -> bool:
+        assert not default
+        path = Path(question.split("Preview file: ", 1)[1].splitlines()[0])
+        previews.append((path, json.loads(path.read_text(encoding="utf-8"))))
         return mode == "send"
 
     def send(*args: Any, **kwargs: Any) -> protocol.ReportReceived:
         sent.append(args[2])
-        return protocol.ReportReceived(id="receipt", kind="bug")
+        return protocol.ReportReceived(id="receipt", kind="diagnostic")
 
-    monkeypatch.setattr(Chat, "_confirmed", confirmed)
+    monkeypatch.setattr(ui, "confirm", confirmed)
     monkeypatch.setattr(global_cli, "send_report", send)
     chat._action(ui.ACTIONS.validate_python({"type": "report_problem"}))
     assert chat.session_id == session and not chat.in_terminal
     assert len(sessions.messages(session)) == 1
     output = "\n".join(m.text for m in sessions.messages(sessions.terminal()))
     assert "private-key-marker" not in output
-    if mode in ("send", "decline"):
-        assert len(previews) == 1
-        payload = json.loads(previews[0].split("\n", 1)[1])
-        assert payload["signed"]["report"]["text"] == description
+    if mode in ("send", "decline", "secret"):
+        [(path, payload)] = previews
+        assert path.exists() is (mode == "send")
+        assert payload["meta"]["text"] == ("[key removed]" if mode == "secret" else description)
+        assert payload["session"]["messages"][0]["text"] == "open chat"
     else:
         assert not previews
     assert len(sent) == int(mode == "send")
@@ -71,7 +74,10 @@ def test_report_action_is_strict() -> None:
         ui.ACTIONS.validate_python({"type": "report_problem", "text": "untrusted"})
 
 
-def test_report_uses_page_text_and_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("temporary", [False, True])
+def test_report_uses_page_text_and_confirmation(
+    monkeypatch: pytest.MonkeyPatch, temporary: bool
+) -> None:
     import threading
 
     from desman.gui.front import WebFront
@@ -81,7 +87,10 @@ def test_report_uses_page_text_and_confirmation(monkeypatch: pytest.MonkeyPatch)
     open_config().save(config)
     sign.node_key(sign.default_node_key_path())
     conn = db.open_db(":memory:")
-    chat = Chat(Sessions(conn))
+    history = Sessions(conn)
+    session = history.add(None, Role.USER, "Open chat", temporary=temporary).session_id
+    chat = Chat(history, temporary=temporary)
+    chat.session_id = session
     front = WebFront()
     prompts: list[dict[str, Any]] = []
     sent: list[Any] = []
@@ -112,10 +121,19 @@ def test_report_uses_page_text_and_confirmation(monkeypatch: pytest.MonkeyPatch)
     thread.join(3)
     assert not thread.is_alive()
     assert [p["kind"] for p in prompts] == ["text", "confirm"]
-    assert "Page problem" in str(prompts[1])
-    assert "registry.test" in str(prompts[1])
+    question = prompts[1]["question"]
+    assert "registry.test" in question
+    terminal = chat.sessions.messages(chat.sessions.terminal())
     assert not sent
-    assert "Nothing changed" in chat.sessions.messages(chat.sessions.terminal())[-1].text
+    assert not list((db.data_dir() / "reports").glob("report-*.json"))
+    assert "Page problem" not in question
+    if temporary:
+        assert "Preview file" not in question
+        assert "Messages: 1." in question
+        assert not terminal
+    else:
+        assert "Preview file" in question
+        assert "Nothing changed" in terminal[-1].text
     conn.close()
 
 

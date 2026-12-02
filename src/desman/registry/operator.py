@@ -341,7 +341,10 @@ def report(ctx: Actions, asked: p.OperatorRef) -> tuple[p.OperatorReportDetail, 
     if len(rows) > 1:
         raise Refusal("ambiguous", 409)
     data = dict(rows[0])
-    data["report"] = p.SignedReport.model_validate_json(data.pop("report_json"))
+    signed = p.SignedReport.model_validate_json(data.pop("report_json"))
+    data["report"] = signed
+    if signed.report.kind == "diagnostic":
+        data["content"] = p.unpack(signed.report)
     return p.OperatorReportDetail.model_validate(data), rows[0]["id"]
 
 

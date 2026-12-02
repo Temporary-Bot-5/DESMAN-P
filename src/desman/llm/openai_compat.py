@@ -36,6 +36,7 @@ from typing import Any
 import httpx
 from pydantic import ValidationError
 
+from desman.core import diag
 from desman.llm.base import (
     Completion,
     GenerationFailed,
@@ -266,6 +267,16 @@ class OpenAICompatible:
             error: ProviderError | None,
             completion: Completion | None = None,
         ) -> None:
+            duration = max(0, round((self.monotonic() - started) * 1000))
+            if error is not None:
+                diag.event(
+                    "provider_error",
+                    provider=self.name,
+                    model=model,
+                    failure=error.kind.value,
+                    http_status=response.status_code if response is not None else None,
+                    duration_ms=duration,
+                )
             spent = (
                 _usage(response, native=self.name == "ollama")
                 if response is not None
@@ -283,7 +294,7 @@ class OpenAICompatible:
                         # still have cost tokens.
                         prompt_tokens=spent.prompt_tokens,
                         completion_tokens=spent.completion_tokens,
-                        latency_ms=max(0, round((self.monotonic() - started) * 1000)),
+                        latency_ms=duration,
                         http_status=response.status_code if response is not None else None,
                         error_kind=error.kind.value if error else None,
                         error_type=type(error).__name__ if error else None,

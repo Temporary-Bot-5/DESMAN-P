@@ -32,6 +32,7 @@ from desman.llm.openai_compat import key_id
 from desman.net.operator import has_key as has_operator_key
 from desman.settings_actions import (
     Behaviour,
+    Diagnostics,
     General,
     InterfaceChoice,
     Keys,
@@ -130,6 +131,7 @@ def data(conn: sqlite3.Connection | None, config: Config, front: WebFront) -> di
             {"name": n, "label": label, "on": getattr(config.permissions, n)}
             for n, label in wizard.permission_labels().items()
         ],
+        "diagnostics": config.diagnostics,
         "personalize": {
             "on": config.personalize,
             "consent": wizard.personalize_consent(),
@@ -210,6 +212,8 @@ def command(change: Setting, config: Config) -> tuple[commands.Entry, commands.A
             args["number"] = number
     elif isinstance(change, Permission):
         name, args = "permissions", {"grant" if change.on else "revoke": [change.name]}
+    elif isinstance(change, Diagnostics):
+        name, args = "diagnostics", {"action": "on" if change.on else "off"}
     elif isinstance(change, Personalize):
         name, args = "personalize", {"on": change.on}
     elif isinstance(change, Behaviour):

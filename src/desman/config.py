@@ -97,7 +97,7 @@ def adopt_config(old: Path, new: Path) -> None:
     click.echo(f"Moved the configuration from {old} to {new}.", err=True)
 
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 Interface = Literal["terminal", "gui"]
 
 # Renamed to the provider's own variable name (schema 0 -> 1).
@@ -318,7 +318,7 @@ class Config(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[15] = 15
+    schema_version: Literal[16] = 16
     configured: StrictBool = False
     language: Literal[
         "en", "ru", "zh", "es", "pt", "de", "fr", "ja", "ko", "pl", "tr", "uk", "hi"
@@ -332,6 +332,7 @@ class Config(BaseModel):
     # The person lets the interlocutor study the conversation and keep notes about them
     # (ROADMAP C.7); off unless they said yes: it neither sees nor keeps any.
     personalize: StrictBool = False
+    diagnostics: StrictBool = True
     behaviour: Behaviour = Field(default_factory=Behaviour)
     tuning: Tuning = Field(default_factory=Tuning)
     master: MasterChoices = Field(default_factory=MasterChoices)
@@ -455,6 +456,10 @@ def upgrade(data: dict[str, Any]) -> dict[str, Any]:
     if version == 14:
         version = 15  # code_rounds uses the workflow default unless set by the person
 
+    if version == 15:
+        data.setdefault("diagnostics", True)
+        version = 16
+
     data["schema_version"] = version
     return data
 
@@ -507,6 +512,13 @@ class ConfigManager:
         made private before it is replaced, so another hard link to it does not keep the
         previous keys readable by others.
         """
+        from desman.core import diag
+
+        personal = self.config_path.resolve() == default_config_path().resolve()
+        previous = None
+        if personal:
+            with suppress(ConfigError, OSError):
+                previous = self.load()
         text = config.model_dump_json(indent=2)
         target = self.config_path.resolve() if self.config_path.is_symlink() else self.config_path
         tmp = target.with_name(f".{target.name}.{secrets.token_hex(6)}.tmp")
@@ -522,6 +534,18 @@ class ConfigManager:
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
+        if personal and previous != config:
+            sections = sorted(
+                key
+                for key in type(config).model_fields
+                if previous is None or getattr(previous, key) != getattr(config, key)
+            )
+            if config.diagnostics:
+                diag.configure(True, config)
+                diag.event("config_changed", sections=sections)
+            else:
+                diag.event("config_changed", sections=sections)
+                diag.configure(False, config)
 
     def delete(self) -> bool:
         """Remove the config (keys included) and any temp file a crashed save left behind.

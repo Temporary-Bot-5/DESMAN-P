@@ -308,7 +308,7 @@ def test_shutdown_abandons_inflight_without_dropping_durable_reply(page: Harness
 
 def test_schema_seven_upgrade_and_all_chat_turn_bounds() -> None:
     config = Config.model_validate(upgrade({"schema_version": 7, "tuning": {"workers": 2}}))
-    assert config.schema_version == 15
+    assert config.schema_version == 16
     assert config.tuning.workers == 2 and config.tuning.chat_turns is None
     for n in (0, 9, True):
         with pytest.raises(ValueError):
@@ -545,6 +545,33 @@ def test_runner_reports_newer_database_before_opening_session_output(page: Harne
     assert any(
         "was created by a newer DESMAN" in event.get("html", "") for event in page.front.events
     )
+
+
+def test_runner_initialization_has_session_diagnostic_context(
+    page: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    from desman.actions import open_user_db
+    from desman.core import diag
+    from desman.gui import runners
+
+    def open_with_notice(db_path: Path | None = None) -> sqlite3.Connection:
+        diag.event("warning_shown", message="runner initialization")
+        return open_user_db(db_path)
+
+    monkeypatch.setattr(runners, "open_user_db", open_with_notice)
+    since = datetime.now(UTC)
+    diag.configure(True, None)
+    try:
+        session_id = page.send("A")
+        page.done(session_id)
+        assert any(
+            row.get("session") == session_id and row.get("message") == "runner initialization"
+            for row in diag.read(since, {session_id}, set())
+        )
+    finally:
+        diag.configure(False, None)
 
 
 def test_stop_reports_newer_database_on_the_page(page: Harness) -> None:
@@ -904,7 +931,7 @@ def test_a_turn_that_ends_without_a_reply_is_settled(
     from desman.chat import Chat
 
     # A command such as `resume` or `worker` returns no result and writes no reply.
-    monkeypatch.setattr(Chat, "_command", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(Chat, "_command", lambda *_args, **_kwargs: (False, "ok"))
     page.outcomes["go on"] = {"type": "command", "name": "help", "args": {}}
     session = page.send("go on")
     page.done(session)

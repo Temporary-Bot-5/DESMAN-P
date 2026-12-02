@@ -451,3 +451,41 @@ def test_several_worker_processes_share_one_database(tmp_path: Path) -> None:
         assert all(check_history(conn, i) == [] for i in ids)
     finally:
         conn.close()
+
+
+def test_worker_refreshes_diagnostics_with_network_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from desman.config import Config, open_config
+    from desman.core import diag
+    from desman.core.coordinator import WorkResult
+
+    manager = open_config()
+    manager.save(Config(diagnostics=True))
+    path = tmp_path / "desman.db"
+    tasks_in(path, 1)
+
+    def work(self: Coordinator, **kwargs: Any) -> WorkResult:
+        before_tick = kwargs["before_tick"]
+        for setting, expected in [(False, False), (None, False), (True, True)]:
+            if setting is None:
+                manager.config_path.write_text("{", encoding="utf-8")
+            else:
+                manager.config_path.write_text(
+                    Config(diagnostics=setting).model_dump_json(), encoding="utf-8"
+                )
+            before_tick()
+            assert diag.enabled() is expected
+        manager.config_path.write_text(
+            Config(diagnostics=False).model_dump_json(), encoding="utf-8"
+        )
+        kwargs["on_tick"](WorkResult())
+        assert diag.enabled()
+        before_tick()
+        assert not diag.enabled()
+        return WorkResult()
+
+    monkeypatch.setattr(Coordinator, "work", work)
+    args = ["worker", "--until-idle", "--fake-llm", str(fake_script(tmp_path)), "--db", str(path)]
+    result = CliRunner().invoke(cli, [*args, "--json"])
+    assert result.exit_code == 0, (result.output, result.exception)

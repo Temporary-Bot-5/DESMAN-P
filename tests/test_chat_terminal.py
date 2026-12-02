@@ -219,7 +219,16 @@ def test_in_place_commands_share_pending_files(
     terminal = sessions.terminal()
     files = task_files.PendingFiles()
 
-    def typed(runner: Chat, line: str, *, in_place: bool) -> None:
+    def typed(
+        runner: Chat,
+        line: str,
+        *,
+        in_place: bool,
+        report_session_id: str | None,
+        report_from_chat: bool,
+    ) -> None:
+        assert report_from_chat
+        assert report_session_id is None
         assert in_place and runner.session_id == terminal
         if line == "list":
             runner.pending_files[terminal] = files
@@ -242,7 +251,11 @@ def test_in_place_command_restores_chat_on_error(
     chat.models, chat._models_for = models, config
     chat._master_pending = True
 
-    def typed(line: str, *, in_place: bool) -> None:
+    def typed(
+        line: str, *, in_place: bool, report_session_id: str | None, report_from_chat: bool
+    ) -> None:
+        assert report_from_chat
+        assert report_session_id == normal
         assert in_place and chat.in_terminal and not chat.temporary
         chat.models, chat._models_for = None, None
         raise RuntimeError("command failed")

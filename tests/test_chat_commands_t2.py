@@ -564,6 +564,7 @@ def test_cli_confirmations_are_explicit_in_catalog() -> None:
         "config reset",
         "operator key remove",
         "global report",
+        "report chat",
         "global share",
         "global submit-proposal",
         "search setup",

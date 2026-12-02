@@ -65,6 +65,7 @@ def test_settings_snapshot_is_read_only_and_redacted(settings_app: Any) -> None:
         "roles",
         "permissions",
         "personalize",
+        "diagnostics",
         "behaviour",
         "limits",
         "network",

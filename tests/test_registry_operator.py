@@ -1217,3 +1217,30 @@ def test_operator_guide_lists_catalog_commands() -> None:
             assert name not in names
             names.add(name)
     assert names == {entry.name for entry in commands.CATALOG if entry.name.startswith("operator ")}
+
+
+def test_operator_diagnostic_report_content(
+    registry: Registry, key: sign.NodeKey, clock: FakeClock
+) -> None:
+    from desman import diag_report
+    from desman.config import Network
+    from desman.core.sessions import Role, Sessions
+
+    sender = Node(registry, clock, sign.node_key(sign.default_node_key_path()))
+    assert sender.register().status_code == 200
+    config = make_config(network=Network(enabled=True, registry=URL))
+    conn = db.open_db(":memory:")
+    try:
+        session_id = Sessions(conn).add(None, Role.USER, "Diagnostic conversation").session_id
+        signed, _ = diag_report.build(conn, config, "chat", session_id)
+    finally:
+        conn.close()
+    assert isinstance(signed.report, p.DiagnosticReport)
+    received = sender.call("POST", p.REPORTS, {"signed": signed.model_dump(mode="json")})
+    assert received.status_code == 200
+    remote = client(registry, key, clock)
+    [row] = remote.reports("diagnostic").reports
+    assert row.id == received.json()["id"]
+    shown = remote.report(row.id)
+    assert shown.content == p.unpack(signed.report)
+    assert shown.display()["report"]["session"]["messages"][0]["text"] == "Diagnostic conversation"

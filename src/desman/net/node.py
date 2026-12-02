@@ -356,7 +356,9 @@ def submit_report(
 ) -> protocol.ReportReceived:
     """Send the exact report approved by the person."""
     body = protocol.SubmitReport(signed=signed)
-    if len(body.model_dump_json(exclude_none=True).encode("utf-8")) > protocol.MAX_REPORT_BYTES:
+    if len(body.model_dump_json(exclude_none=True).encode("utf-8")) > protocol.report_limit(
+        signed.report
+    ):
         raise ReportSendError("report_too_large")
     try:
         with httpx.Client(transport=transport, timeout=TIMEOUT, follow_redirects=False) as client:

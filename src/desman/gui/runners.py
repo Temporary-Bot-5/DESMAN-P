@@ -21,6 +21,7 @@ from desman import commands, providers, runs, task_files, ui
 from desman.actions import open_user_db
 from desman.chat import Chat, run_turn
 from desman.config import ConfigError, open_config
+from desman.core import diag
 from desman.core.sessions import History, Kind, Message, Role, Sessions
 from desman.core.store import Clock
 from desman.gui.front import WebFront
@@ -332,6 +333,10 @@ class Runners:
             return runner.front if runner else None
 
     def _run(self, runner: Runner) -> None:
+        with diag.context(session=runner.session_id, temporary=runner.temporary):
+            self._run_session(runner)
+
+    def _run_session(self, runner: Runner) -> None:
         conn: sqlite3.Connection | None = None
         sink: SessionFront | None = None
         try:

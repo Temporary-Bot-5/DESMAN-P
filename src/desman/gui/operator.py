@@ -41,7 +41,11 @@ def snapshot(query: dict[str, list[str]]) -> dict[str, Any]:
             read, scope = read_view(view, ref, status)
             client = operator_cli.connect(open_config())
             reply = operator_cli.call(client, read, scope, show_assignment=False)
-            data.update(reply.model_dump(mode="json"))
+            data.update(
+                reply.display()
+                if isinstance(reply, p.OperatorReportDetail)
+                else reply.model_dump(mode="json")
+            )
     except (click.ClickException, ConfigError) as exc:
         data["error"] = exc.format_message() if isinstance(exc, click.ClickException) else str(exc)
     try:

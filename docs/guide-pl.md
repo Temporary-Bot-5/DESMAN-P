@@ -158,15 +158,10 @@ Jeśli opiszesz problem z DESMAN-em w rozmowie, program zaproponuje zgłoszenie 
 
 Do wysłania zgłoszenia potrzebne jest połączenie z siecią (rozdział 5).
 
-1. Kliknij **Zgłoś problem** w lewym dolnym rogu.
-2. Opisz, co zrobiono, jaki wynik miał się pojawić i co stało się naprawdę. Na przykład: „Po
-   prośbie o list zadanie od 20 minut stoi na kroku 2 z 3”.
-3. Okno pokaże **dokładną treść** dla operatora: opis oraz wersje programu i systemu. Przeczytaj
-   tekst i kliknij „Tak”.
-
-Klucze nie trafiają do zgłoszeń. Jeśli DESMAN znajdzie w tekście twój klucz, niczego nie wyśle.
-Nie wysyła też rozmów, profilu ani plików. Aby dołączyć historię konkretnego zadania, wpisz
-`/global report --task NUMER "opis"`. Okno pokaże dokładnie, co zostanie dodane.
+Kliknij **Zgłoś problem** lub wpisz `/report [TEXT]`, aby zgłosić bieżący czat. Aby zgłosić jedno
+zadanie, użyj `/report task ID [TEXT]`. Okno potwierdzenia podaje rejestr, podsumowanie i ścieżkę do
+pliku JSON. Sprawdź plik przed zezwoleniem na wysłanie pełnej treści czatu, wyników zadań i
+dziennika diagnostycznego. Diagnostyka jest domyślnie włączona. Wyłącza ją polecenie `desman diagnostics off`.
 
 Jeśli sieć lub program nie działa i nie można wysłać zgłoszenia, napisz do właściciela zwykłą
 drogą i w miarę możliwości dołącz zrzut ekranu.

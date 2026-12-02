@@ -71,6 +71,11 @@ class Permission(Fields):
     on: bool
 
 
+class Diagnostics(Fields):
+    section: Literal["diagnostics"]
+    on: bool
+
+
 class Personalize(Fields):
     section: Literal["personalize"]
     on: bool
@@ -186,6 +191,7 @@ Setting = Annotated[
     | ProviderSetting
     | Roles
     | Permission
+    | Diagnostics
     | Personalize
     | Forget
     | Node

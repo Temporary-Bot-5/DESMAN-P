@@ -176,16 +176,11 @@ Wenn Sie ein Problem mit DESMAN im Chat beschreiben, bietet er Ihnen eine Meldun
 
 Sie brauchen eine Verbindung zum Netzwerk (Abschnitt 5).
 
-1. Klicken Sie unten links auf **Problem melden**.
-2. Beschreiben Sie, was Sie getan und erwartet haben und was passiert ist. Zum Beispiel: „Ich habe
-   um einen Brief gebeten und die Aufgabe hängt seit 20 Minuten bei Schritt 2 von 3“.
-3. Im Fenster steht **genau der Text**, den der Betreiber erhält, mit Ihrer Beschreibung und den
-   Versionen von Programm und System. Lesen Sie ihn und klicken Sie auf „Ja“.
-
-Schlüssel gelangen nie in eine Meldung. Findet DESMAN einen Ihrer Schlüssel im Text, wird nichts
-abgeschickt. Chats, Profil und Aufgabendateien werden ebenfalls nicht verschickt. Mit
-`/global report --task NUMMER "Beschreibung"` fügen Sie den Verlauf einer bestimmten Aufgabe an.
-Das Fenster zeigt genau, was hinzukommt.
+Klicken Sie auf **Problem melden** oder geben Sie `/report [TEXT]` ein, um den aktuellen Chat zu
+melden. Für eine Aufgabe verwenden Sie `/report task ID [TEXT]`. Das Bestätigungsfenster zeigt die
+Registry, eine Zusammenfassung und den Pfad zur JSON-Vorschau. Prüfen Sie die Datei, bevor Sie den
+vollständigen Chattext, die Aufgabenergebnisse und das Diagnoseprotokoll senden. Die Diagnose ist
+standardmäßig eingeschaltet. Mit `desman diagnostics off` schalten Sie sie aus.
 
 Wenn Sie wegen eines Netzwerk- oder Startproblems nichts senden können, schreiben Sie dem
 Betreiber auf dem üblichen Weg und fügen Sie nach Möglichkeit einen Screenshot bei.

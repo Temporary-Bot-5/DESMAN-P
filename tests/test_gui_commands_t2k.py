@@ -171,7 +171,8 @@ def test_chat_context_and_clear_keep_history_without_model(tmp_path: Path) -> No
 def test_only_intentional_command_roots_are_shared() -> None:
     roots = {entry.name.split()[0] for entry in commands.CATALOG}
     # /master [on|off] is a chat command; its named subcommands use the CLI catalog.
-    assert roots & {name[1:] for name in _commands()} == {"help", "master"}
+    # /report accepts chat shorthand; the page also uses the catalog report commands.
+    assert roots & {name[1:] for name in _commands()} == {"help", "master", "report"}
     assert "/master list" in commands.completions()
     assert "/task pause" in commands.completions()
 

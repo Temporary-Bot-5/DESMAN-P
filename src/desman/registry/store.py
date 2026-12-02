@@ -469,6 +469,25 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     CREATE INDEX search_expiry ON search_requests (asked_at)
         WHERE state = 'waiting' OR payload IS NOT NULL;
     """,
+    # Diagnostic reports (T.8).
+    """
+    ALTER TABLE reports RENAME TO reports_old;
+    CREATE TABLE reports (
+        id TEXT PRIMARY KEY,
+        node TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('bug', 'memory', 'diagnostic')),
+        report_json TEXT NOT NULL CHECK (json_valid(report_json)),
+        created_at TEXT NOT NULL
+    ) STRICT;
+    INSERT INTO reports SELECT * FROM reports_old;
+    DROP TABLE reports_old;
+    CREATE INDEX reports_kind_created ON reports(kind, created_at);
+    CREATE INDEX reports_node_created ON reports(node, created_at);
+    CREATE TRIGGER reports_no_update BEFORE UPDATE ON reports
+        BEGIN SELECT RAISE(ABORT, 'reports are append-only'); END;
+    CREATE TRIGGER reports_no_delete BEFORE DELETE ON reports
+        BEGIN SELECT RAISE(ABORT, 'reports are append-only'); END;
+    """,
 )
 
 
@@ -914,21 +933,29 @@ class ReportLimit(Exception):
     """Five new reports per node and kind in a rolling day."""
 
 
+def report_receipt(node: str, signed: protocol.SignedReport) -> protocol.ReportReceived:
+    digest = hashlib.sha256(sign.canonical(signed.report.model_dump(mode="json"))).hexdigest()
+    id = hashlib.sha256(f"{node}:{digest}".encode()).hexdigest()
+    return protocol.ReportReceived(id=id, kind=signed.report.kind)
+
+
+def report_limit_reached(conn: sqlite3.Connection, node: str, kind: str, now: datetime) -> bool:
+    count = conn.execute(
+        "SELECT count(*) FROM reports WHERE node = ? AND kind = ? AND created_at > ?",
+        (node, kind, db.to_iso(now - timedelta(days=1))),
+    ).fetchone()[0]
+    return bool(count >= protocol.MAX_REPORTS_PER_DAY)
+
+
 def submit_report(
     conn: sqlite3.Connection, node: str, signed: protocol.SignedReport, now: datetime
 ) -> tuple[protocol.ReportReceived, bool]:
-    digest = hashlib.sha256(sign.canonical(signed.report.model_dump(mode="json"))).hexdigest()
-    id = hashlib.sha256(f"{node}:{digest}".encode()).hexdigest()
-    kind = signed.report.kind
-    received = protocol.ReportReceived(id=id, kind=kind)
+    received = report_receipt(node, signed)
+    id, kind = received.id, received.kind
     with db.transaction(conn):
         if conn.execute("SELECT 1 FROM reports WHERE id = ?", (id,)).fetchone():
             return received, False
-        count = conn.execute(
-            "SELECT count(*) FROM reports WHERE node = ? AND kind = ? AND created_at > ?",
-            (node, kind, db.to_iso(now - timedelta(days=1))),
-        ).fetchone()[0]
-        if count >= protocol.MAX_REPORTS_PER_DAY:
+        if report_limit_reached(conn, node, kind, now):
             raise ReportLimit(node)
         conn.execute(
             "INSERT INTO reports VALUES (?, ?, ?, ?, ?)",

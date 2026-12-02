@@ -95,7 +95,7 @@ def test_a_model_no_ready_provider_serves_is_kept_with_a_warning() -> None:
 
 def test_a_config_from_before_has_no_tuning() -> None:
     config = Config.model_validate(upgrade({"schema_version": 3, "language": "de"}))
-    assert config.schema_version == 15 and config.tuning == Tuning()
+    assert config.schema_version == 16 and config.tuning == Tuning()
 
 
 # ── Honoured ─────────────────────────────────────────────────────────────────
@@ -209,6 +209,6 @@ def test_code_rounds_show_set_and_reset() -> None:
 
 def test_upgrade_from_14_preserves_tuning_and_uses_the_default_for_code_rounds() -> None:
     config = Config.model_validate(upgrade({"schema_version": 14, "tuning": {"master_rounds": 30}}))
-    assert config.schema_version == 15
+    assert config.schema_version == 16
     assert config.tuning == Tuning(master_rounds=30)
     assert runs.tuned(config.tuning, "code_rounds") == 16
