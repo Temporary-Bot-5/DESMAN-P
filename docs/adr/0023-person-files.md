@@ -29,7 +29,7 @@ Two separate problems:
 
 ### 1. Honest outcomes (no new capability)
 
-- `run_command` results carry `"sandbox": "..."`, a fixed note written by code: paths
+- `run_command` results carry `"where": "..."` (last, so a cut result keeps its output), a fixed note written by code: paths
   outside `/workspace` (including `~`, the desktop and the person's folders) belong to the
   sandbox, not the person's computer, and are discarded after the run. Its description says
   the same. The note goes to the executor and, through the tool evidence, to the reviewer.

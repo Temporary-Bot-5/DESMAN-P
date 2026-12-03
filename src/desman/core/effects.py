@@ -172,14 +172,7 @@ def evidence(
     if subtask.inputs and not used_inputs:
         items.append(("inputs", subtask.inputs))
     items += [("dependency", d) for d in dependencies]
-    delegated = [
-        row
-        for number in (store.handover_executions(subtask.id, execution) if subtask.master else ())
-        if number < execution
-        for row in store.effects(subtask.id, number)
-        if row["tool"] in handover.TOOLS and row["state"] == "done"
-    ]
-    items += [("call", row) for row in [*delegated, *rows]]
+    items += [("call", row) for row in rows]
     items += [("earlier_call", row) for row in earlier_rows]
     files, used_attempt_start = _written_files([*rows, *earlier_rows], workspace, store, subtask)
     if used_attempt_start and files:

@@ -28,7 +28,7 @@
 "docker_cli.py" = "eceb31a3284e87efbdb7a24e4e6ff2d0755ad59f125d88ee8e7f1d7c81ce55f1"
 "sandbox_cli.py" = "f4b8b42b26172b9e7a9aa1d77f28ddc2b44732b5ab9bf9cd7aa834a1d30dc413"
 # Confirmed writes to the person's files and the window that authorizes them.
-"handover.py" = "8fd2020c18435d051db3e851bbcd650905ba0eb060ba686f6c0648cf2944cb16"
+"handover.py" = "e41c78664e0ffb9e2541fd93486a0aaf33edb479b299f6400cbca06f0756f18b"
 "handover_cli.py" = "ba1e895209e446ee6a4126d95a775e15a2525c15d803cdc94bd048c7d1eaff6e"
 # Approval rules: who may take which edge (the operator's decisions), and this check.
 "core/states.py" = "78f76f5b9da5ac1e6273a7d6752a64b8a6cd606b757033361f667e0cbffac03d"

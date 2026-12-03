@@ -2245,14 +2245,15 @@ class Chat:
             )
         self._files(task_id, ref, root)
         if failures:
-            self._event(
-                "\n".join(
-                    actions.handover_status(item)
-                    for item in report.handovers
-                    if item.last_failure is not None
-                ),
-                task_id,
-            )
+            with ui.chat_output(False):  # alias paths as they are, never rewritten as commands
+                self._event(
+                    "\n".join(
+                        actions.handover_status(item)
+                        for item in report.handovers
+                        if item.last_failure is not None
+                    ),
+                    task_id,
+                )
         if "handover_pending" in outcome:
             self._event(handover_cli.postponed(ref), task_id)
         elif report.handovers:

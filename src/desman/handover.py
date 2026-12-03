@@ -764,7 +764,9 @@ def decide(
                         fresh = fresh.model_copy(update={"refusal": "destination_changed"})
                     item = fresh
                 state: State
-                if not apply:
+                if not apply and item.refusal in PERMANENT_REFUSALS:
+                    state, reason = "refused", item.refusal  # code refused it, not the person
+                elif not apply:
                     state, reason = "declined", None
                 else:
                     state, reason = _apply(root, item, original)
