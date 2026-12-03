@@ -3731,7 +3731,7 @@ def for_model(about: bool = True, *, operator_access: bool = True) -> str:
     """The catalog as a model reads it: each command with its arguments and, unless `about` is
     False (the interlocutor's prompt, ADR 0009), what it does: that is in the knowledge tree.
     Without `about` the listing is compact (it is in every chat turn): argument names unquoted,
-    short type names, and neighbours of one group with the same arguments on one line
+    short type names, and the commands of one group with the same arguments on one line
     (`modules stop|continue {...}`). Without an operator key, keep only operator setup and
     status commands."""
     lines: list[str] = []
@@ -3752,9 +3752,9 @@ def for_model(about: bool = True, *, operator_access: bool = True) -> str:
             lines.append(f"- {shown}: {entry.about}")
             continue
         group, _, rest = entry.name.partition(" ")
-        last = merged[-1] if merged else None
-        if rest and last and last[0] == group and last[1] and last[2] == signature:
-            last[1].append(rest)
+        same = next((m for m in merged if m[0] == group and m[1] and m[2] == signature), None)
+        if rest and same:
+            same[1].append(rest)
         else:
             merged.append((group, [rest] if rest else [], signature))
     for group, rests, signature in merged:

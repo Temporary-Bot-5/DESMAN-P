@@ -16,8 +16,9 @@ from desman.llm import catalog, router
 from desman.llm.fake import FakeLLM
 
 ROOM_FOR_THE_CONVERSATION = 500
-"""Tokens of the smallest request limit left for the first messages (a longer conversation
-moves to a model with a larger limit). The operator's extra commands take part of it."""
+"""Tokens of the smallest request limit left for the first messages, profile notes and the
+person's nodes (more of them move the chat to a model with a larger limit, as a long
+conversation does). With an operator key, its commands take part of it: half is left."""
 
 
 @pytest.mark.parametrize("operator_access", [False, True])
@@ -35,7 +36,7 @@ def test_the_turn_prompt_leaves_room_for_the_conversation(
         for m in models
         if m.request_tokens is not None
     )
-    room = 0 if operator_access else ROOM_FOR_THE_CONVERSATION
+    room = ROOM_FOR_THE_CONVERSATION // (2 if operator_access else 1)
     assert router.estimated_tokens(request) + room <= smallest
 
 
@@ -67,3 +68,27 @@ def test_every_document_and_topic_listed_can_be_looked_up() -> None:
         name = doc.removesuffix(" [plan]")
         assert knowledge.resolve(tree, f"DESMAN/Docs/{name}") is not None, name
         assert knowledge.resolve(tree, f"DESMAN/Docs/{name}/") is not None, name
+
+
+def test_a_turn_naming_two_commands_at_once_is_repaired() -> None:
+    with pytest.raises(ValueError, match="name one of them"):
+        interlocutor.Command.model_validate(
+            {"type": "command", "name": "modules stop|continue", "args": {}}
+        )
+
+
+def test_a_long_documents_line_keeps_the_plans_and_points_to_the_rest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    extra = tuple(
+        knowledge.Node(f"DESMAN/Docs/extra-{n}", "an extra document", "text") for n in range(40)
+    )
+    whole = knowledge.release_tree() + extra
+    monkeypatch.setattr(knowledge, "release_tree", lambda: whole)
+    interlocutor.tree_contents.cache_clear()
+    try:
+        line = interlocutor.tree_contents().rsplit("\n", 1)[1]
+    finally:
+        interlocutor.tree_contents.cache_clear()
+    assert "ADR [plan]" in line and "ROADMAP [plan]" in line and "guide-en (also" in line
+    assert line.endswith("more: look up DESMAN/Docs/") and "extra-39" not in line

@@ -141,7 +141,8 @@ INTERLOCUTOR_SYSTEM = (
     "do or show something: settings, API keys, permissions, language, tasks and their state, "
     "decisions on them. Name and arguments come from this list (an argument with ? may be "
     "left out; GROUP a|b stands for the commands GROUP a and GROUP b, both with these "
-    "arguments: name one of them; what a command does is in its node Commands/GROUP):\n"
+    "arguments: name one of them; what a command does is in its node Commands/GROUP, GROUP "
+    "being its first word):\n"
     "{commands}\n"
     "In the chat, write a command as /COMMAND, even if a reference shows the command line. "
     'A command turn may carry "text": one or two sentences in the person’s '
@@ -388,6 +389,15 @@ class Command(Noting):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
     args: dict[str, JsonValue] = Field(default_factory=dict)
 
+    @field_validator("name")
+    @classmethod
+    def _one_name(cls, name: str) -> str:
+        """The prompt lists `GROUP a|b` for two commands: a model that copies the line gets
+        one repair request saying to name one of them."""
+        if "|" in name:
+            raise ValueError(f"{name!r} lists several commands: name one of them")
+        return name
+
 
 AnyTurn = Annotated[Reply | Clarify | NewTask | Command, Field(discriminator="type")]
 
@@ -454,7 +464,8 @@ def tree_contents() -> str:
     """What the interlocutor's prompt lists of the tree: the manual's topics by name, then
     the documents on one line by name (the commands are listed with their arguments
     elsewhere in the prompt). It is in every chat turn, so the documents keep to
-    `DOCS_TOKENS`."""
+    `DOCS_TOKENS`: over it, the guide's translations become one name, then documents that
+    are not plans are left to the section's own table of contents."""
     tree = knowledge.release_tree()
     topics = [
         f"  - {node.path[len(MANUAL) + 1 :]}: {node.about}"
@@ -465,15 +476,22 @@ def tree_contents() -> str:
     for node in knowledge.under(tree, DOCS):
         if node.path == DOCS:
             continue
-        name = node.path[len(DOCS) + 1 :].split("/", 1)[0]
+        name = _PART.sub("", node.path[len(DOCS) + 1 :].split("/", 1)[0])
         if node.path == f"{DOCS}/{name}" or name not in plans:
             plans[name] = node.plan  # the document's own node says what it is
     head = f"- {DOCS}/NAME: a document (NAME/ lists its sections), NAME one of: "
     names = [f"{name} [plan]" if plan else name for name, plan in plans.items()]
     docs = head + ", ".join(names)
-    while names and estimate_tokens(docs) > DOCS_TOKENS:
-        names.pop()
-        docs = head + ", ".join(names) + f", … and {len(plans) - len(names)} more"
+    if estimate_tokens(docs) > DOCS_TOKENS:
+        guides = [m[1] for name in names if (m := _GUIDE.fullmatch(name))]
+        if guides:
+            at = names.index(f"guide-{guides[0]}")
+            names = [n for n in names if not _GUIDE.fullmatch(n)]
+            names.insert(at, f"guide-en (also guide-XX for XX: {', '.join(guides)})")
+        docs = head + ", ".join(names)
+    while estimate_tokens(docs) > DOCS_TOKENS and any("[plan]" not in n for n in names):
+        names.remove(next(n for n in reversed(names) if "[plan]" not in n))
+        docs = head + ", ".join(names) + f"; more: look up {DOCS}/"
     listing = [f"- {MANUAL}/NAME: a topic of the manual, NAME one of:", *topics]
     return "\n".join(listing + ([docs] if plans else []))
 
@@ -482,6 +500,8 @@ MANUAL: Final = "DESMAN/Manual"
 DOCS: Final = "DESMAN/Docs"
 DOCS_TOKENS: Final = 150
 """The documents' line of the interlocutor's table of contents."""
+_PART = re.compile(r" \(part \d+ of \d+\)$")
+_GUIDE = re.compile(r"guide-([a-z]{2})")
 PERSONAL_TOKENS: Final = 400
 """The person's nodes' part of it (K.4): beyond it, their sections, to be opened."""
 
