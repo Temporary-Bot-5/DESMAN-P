@@ -569,7 +569,7 @@ def test_tag_installer_on_apply_and_revert(
     monkeypatch.setattr(applying, "_reinstall", real_reinstall)
     monkeypatch.setattr(shutil, "which", lambda name: uv if name == "uv" else None)
     # No uv from the real ~/.local/bin either.
-    monkeypatch.setattr(applying.Path, "home", lambda: repo / "no-home")
+    monkeypatch.setattr(Path, "home", lambda: repo / "no-home")
     expected = (
         [uv, "pip", "install", "--python", sys.executable]
         if uv
