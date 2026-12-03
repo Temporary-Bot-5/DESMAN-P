@@ -1671,7 +1671,11 @@ def _global_update(ctx: Context, args: UpdateArgs) -> Outcome | Proposal:
         raise click.ClickException(t("Choose a release number or a version tag."))
     if args.action == "revert" and args.release is not None:
         raise click.ClickException(t("Revert takes no target."))
-    plan = global_cli.update_plan(ctx.store.conn, args.action, args.release)
+    try:
+        plan = global_cli.update_plan(ctx.store.conn, args.action, args.release)
+    except applying.UpToDate as e:
+        ui.ok(str(e))
+        return Outcome({"up_to_date": True, "tag": e.tag})
     if args.action == "show":
         global_cli.print_update(plan)
         return Outcome(global_cli.update_data(plan))

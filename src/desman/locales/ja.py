@@ -2319,5 +2319,8 @@ MESSAGES.update(
         'Put text with spaces in double quotes, e.g. "like this".': '空白を含むテキストは二重引用符で囲んでください。例 "この ように"。',
         "DESMAN is thinking… {seconds} s": "DESMAN が考えています… {seconds} 秒",
         "The note has control or text-direction characters; remove them.": "メモに制御文字またはテキスト方向文字が含まれています。削除してください。",
+        "DESMAN is up to date ({tag}).": "DESMAN は最新です（{tag}）。",
+        "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "リリース {tag} はインストール済みと記録されていますが、チェックアウトが手動で戻されました。インストーラーをもう一度実行してください。",
+        "More files: {count}": "残りのファイル数: {count}",
     }
 )

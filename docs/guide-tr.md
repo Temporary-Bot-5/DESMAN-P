@@ -173,11 +173,12 @@ yazın. Mümkünse ekran görüntüsü ekleyin.
 
 ## 7. Güncellemeler
 
-Güncellemeler kendiliğinden kurulmaz. Sahip yeni sürümü duyurunca ağa bağlanın (5. bölüm). Sürümü
-görmek için `/global update --show`, kurmak için `/global update --apply NUMARA` kullanın. DESMAN
-değişiklikleri gösterip onay ister. Kurulumdan sonra programı kapatıp yeniden açın. “Korunan
-dosyalar” bildirimi çıkarsa `/protected approve` yazıp pencerede onaylayarak yeni kuralları kabul
-edin. Önceki sürüme dönmek için `/global update --revert` kullanın.
+Güncellemeler kendiliğinden kurulmaz. Sahip yeni sürümü duyurunca `/global update` yazın: DESMAN
+sahibin imzaladığı en yeni sürümü (örneğin `v0.2.0-test10`) ve neyin değişeceğini gösterir. Bunun
+için ağa bağlanmak gerekmez. Kurmak için `/global update --apply SÜRÜM` (gösterilen ad) kullanın;
+DESMAN onay ister. Kurulumdan sonra programı kapatıp yeniden açın. “Korunan dosyalar” bildirimi
+çıkarsa `/protected approve` yazıp pencerede onaylayarak yeni kuralları kabul edin. Önceki sürüme
+dönmek için `/global update --revert` kullanın.
 
 ## 8. Kaldırma
 

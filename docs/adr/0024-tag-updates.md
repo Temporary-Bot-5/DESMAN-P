@@ -18,9 +18,12 @@ releases this commit"; the node now trusts it the same way the registry updater 
    without hooks or replacement objects (as `registry/update.py`). The verification and the
    signed message move into `net/sign.py` (protected); the registry updater uses them from there.
    `--release N` keeps installing a registry release as before.
-2. **No Global needed.** Fetching the tags is the person's own command, like the installer: it
-   talks only to the checkout's git origin and sends nothing else. Nothing checks in the
-   background; the browser page checks when the person opens the update window.
+2. **No Global needed.** Fetching the tags happens when the person asks (a command, the page,
+   or the chat asked about a new version), like the installer: it talks only to the checkout's
+   git origin and sends nothing else. Nothing checks in the background. With no target and the
+   newest tag already installed, the answer is "up to date", not an error. A tag recorded as
+   installed whose checkout was moved back by hand is refused before anything moves (re-run
+   the installer). Long file lists are checked in portions (Windows command-line limit).
 3. **Install.** The same plan and window as G.8: the checkout must be on a branch and clean in
    the changed files, HEAD an ancestor of the tag's commit (`merge --ff-only`); a checkout with
    its own commits is refused ("update it with git by hand"). The window shows tag, commits,
@@ -28,10 +31,13 @@ releases this commit"; the node now trusts it the same way the registry updater 
    `--apply TAG` installs only the commit an earlier `--show` saw (kept as the local ref
    `refs/desman/update-preview/TAG`); a moved tag is refused. Before moving, the tag is fetched
    and verified again.
-4. **Dependencies.** When `pyproject.toml` changed, code reinstalls the package into the running
-   interpreter's environment after the fast-forward (`uv pip install --python sys.executable -e
-   REPO` if `uv` is found, else `sys.executable -m pip install -e REPO`), never a shell. A
-   failure is reported with the advice to re-run the installer; the code update stays.
+4. **Dependencies.** When `pyproject.toml` changed, code installs the new dependencies into the
+   running interpreter's environment after the move is recorded: `uv pip install --python
+   sys.executable -r REPO/pyproject.toml` (uv from PATH or the installer's `~/.local/bin`). Only
+   the dependencies: the editable package stays, so its launcher — a running `desman.exe` on
+   Windows cannot be replaced — is not rewritten. Without uv: `python -m pip install -e REPO`
+   on Linux; nothing on Windows. A failure is journaled (`operator_update_dependencies_failed`)
+   and the person is told to re-run the installer; the code update stays recorded.
 5. **Record and revert.** Each install or revert is a row of `applications` with the tag
    (new migration: column `tag`; a row names exactly one of proposal, release, tag).
    `--revert` returns to the recorded base with `reset --keep`, only if HEAD and the database

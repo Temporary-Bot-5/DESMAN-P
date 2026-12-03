@@ -2473,5 +2473,8 @@ MESSAGES.update(
         'Put text with spaces in double quotes, e.g. "like this".': 'Mettez le texte contenant des espaces entre guillemets doubles, par exemple "comme ceci".',
         "DESMAN is thinking… {seconds} s": "DESMAN réfléchit… {seconds} s",
         "The note has control or text-direction characters; remove them.": "La note contient des caractères de contrôle ou de direction du texte ; supprimez-les.",
+        "DESMAN is up to date ({tag}).": "DESMAN est à jour ({tag}).",
+        "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "La version {tag} est enregistrée comme installée, mais la copie a été ramenée en arrière à la main. Relancez l’installateur.",
+        "More files: {count}": "Autres fichiers : {count}",
     }
 )

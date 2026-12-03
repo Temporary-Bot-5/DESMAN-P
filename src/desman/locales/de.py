@@ -2466,5 +2466,8 @@ MESSAGES.update(
         'Put text with spaces in double quotes, e.g. "like this".': 'Setzen Sie Text mit Leerzeichen in doppelte Anführungszeichen, z. B. "wie hier".',
         "DESMAN is thinking… {seconds} s": "DESMAN denkt nach… {seconds} s",
         "The note has control or text-direction characters; remove them.": "Die Notiz enthält Steuer- oder Textrichtungszeichen; entfernen Sie sie.",
+        "DESMAN is up to date ({tag}).": "DESMAN ist aktuell ({tag}).",
+        "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "Release {tag} ist als installiert vermerkt, aber der Checkout wurde von Hand zurückgesetzt. Führen Sie das Installationsprogramm erneut aus.",
+        "More files: {count}": "Weitere Dateien: {count}",
     }
 )

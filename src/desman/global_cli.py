@@ -1410,8 +1410,13 @@ def update_plan(
             if action == "revert"
             else applying.plan_update(conn, release)
         )
+    except applying.UpToDate:
+        raise
     except applying.ApplyError as e:
         raise click.ClickException(str(e)) from e
+
+
+UPDATE_FILES_SHOWN = 40
 
 
 def update_lines(plan: applying.UpdatePlan) -> list[str]:
@@ -1438,8 +1443,10 @@ def update_lines(plan: applying.UpdatePlan) -> list[str]:
         ),
         t("Commits: {count}", count=plan.commit_count),
         *plan.commits,
-        t("Files: {files}", files=", ".join(plan.files)),
+        t("Files: {files}", files=", ".join(plan.files[:UPDATE_FILES_SHOWN])),
     ]
+    if len(plan.files) > UPDATE_FILES_SHOWN:
+        lines.append(t("More files: {count}", count=len(plan.files) - UPDATE_FILES_SHOWN))
     if plan.commit_count > len(plan.commits) and plan.action == "applied":
         lines.append(t("More commits: {count}", count=plan.commit_count - len(plan.commits)))
     if plan.protected:
@@ -1544,7 +1551,14 @@ def update_command(
     if action == "apply" and target is None:
         raise click.UsageError(t("Choose a release number or a version tag."))
     with journal(None) as conn:
-        plan = update_plan(conn, action, target)
+        try:
+            plan = update_plan(conn, action, target)
+        except applying.UpToDate as e:
+            if as_json:
+                click.echo(json.dumps({"up_to_date": True, "tag": e.tag}, ensure_ascii=False))
+            else:
+                ui.ok(str(e))
+            return
         if plan.tag is not None:
             try:
                 if action == "show":

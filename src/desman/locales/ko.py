@@ -2331,5 +2331,8 @@ MESSAGES.update(
         'Put text with spaces in double quotes, e.g. "like this".': '공백이 있는 텍스트는 큰따옴표로 감싸세요. 예 "이렇게 입력".',
         "DESMAN is thinking… {seconds} s": "DESMAN이 생각 중… {seconds}초",
         "The note has control or text-direction characters; remove them.": "메모에 제어 문자나 텍스트 방향 문자가 있습니다. 제거하세요.",
+        "DESMAN is up to date ({tag}).": "DESMAN이 최신 버전입니다({tag}).",
+        "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "릴리스 {tag}이(가) 설치된 것으로 기록되어 있지만 체크아웃이 수동으로 되돌려졌습니다. 설치 프로그램을 다시 실행하세요.",
+        "More files: {count}": "추가 파일 수: {count}",
     }
 )

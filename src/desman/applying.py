@@ -44,7 +44,7 @@ from pydantic import ValidationError
 
 from desman import evaluation, improve
 from desman.config import ConfigError, ConfigManager, Tuning
-from desman.core import db, proposals
+from desman.core import db, operator, proposals
 from desman.core.proposals import Application, Proposal, Status
 from desman.i18n import t
 from desman.net import sign
@@ -59,6 +59,14 @@ TRAILER = "Desman-Proposal"
 
 class ApplyError(Exception):
     """The proposal cannot be applied or reverted now (nothing changed): why, for the person."""
+
+
+class UpToDate(ApplyError):
+    """No target was named and the newest signed version tag is already installed."""
+
+    def __init__(self, tag: str) -> None:
+        super().__init__(t("DESMAN is up to date ({tag}).", tag=tag))
+        self.tag = tag
 
 
 @dataclass(frozen=True)
@@ -189,20 +197,27 @@ def checkout(repo: Path | None) -> tuple[Path, str, str | None]:
     return repo, head, branch
 
 
+CLEAN_BATCH = 100
+
+
 def clean(repo: Path, files: list[str]) -> None:
     """The person has nothing uncommitted (staged or not) in `files`: a commit over them
     would be refused by git, or would mix their work into DESMAN's."""
     if not files:
         return
-    status = _git(
-        repo,
-        "--literal-pathspecs",
-        "status",
-        "--porcelain",
-        "--untracked-files=all",
-        "--ignored=matching",
-        "--",
-        *files,
+    # In portions: a tag update may name more paths than a Windows command line holds.
+    status = "".join(
+        _git(
+            repo,
+            "--literal-pathspecs",
+            "status",
+            "--porcelain",
+            "--untracked-files=all",
+            "--ignored=matching",
+            "--",
+            *files[i : i + CLEAN_BATCH],
+        )
+        for i in range(0, len(files), CLEAN_BATCH)
     )
     if status.strip():
         raise ApplyError(
@@ -623,7 +638,18 @@ def plan_update(
     assert source is not None
     commit = source.commit
     if _ancestor(repo, commit, head):
+        if tag is not None and number is None:
+            raise UpToDate(tag.name)
         raise ApplyError(t("This release is already installed."))
+    if tag is not None and last is not None and (last.tag, last.commit) == (tag.name, tag.commit):
+        # Recorded as installed, yet HEAD is behind it: the checkout was moved by hand
+        # (an installer run with an older tag). Recording it again would be refused.
+        raise ApplyError(
+            t(
+                "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.",
+                tag=tag.name,
+            )
+        )
     if not _ancestor(repo, head, commit):
         raise ApplyError(
             t(
@@ -745,18 +771,24 @@ def _reinstall(repo: Path, runner: Callable[..., subprocess.CompletedProcess[byt
         # A desktop launcher may not have the installer's ~/.local/bin on PATH.
         local = Path.home() / ".local" / "bin" / ("uv.exe" if os.name == "nt" else "uv")
         uv = str(local) if local.is_file() else None
-    args = (
-        [uv, "pip", "install", "--python", sys.executable]
-        if uv
-        else [
-            sys.executable,
-            "-m",
+    if uv:
+        # Only the dependencies: the editable package itself stays, so its launcher (a running
+        # desman.exe on Windows cannot be replaced) is not rewritten.
+        args = [
+            uv,
             "pip",
             "install",
+            "--python",
+            sys.executable,
+            "-r",
+            str(repo / "pyproject.toml"),
         ]
-    )
+    elif os.name == "nt":
+        return False
+    else:
+        args = [sys.executable, "-m", "pip", "install", "-e", str(repo)]
     try:
-        done = runner([*args, "-e", str(repo)], capture_output=True, timeout=300, check=False)
+        done = runner(args, capture_output=True, timeout=300, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return False
     return done.returncode == 0
@@ -769,8 +801,8 @@ def carry_out_update(
     session_id: str | None = None,
     runner: Callable[..., subprocess.CompletedProcess[bytes]] | None = None,
 ) -> proposals.Update:
-    """Move then record. A crash between them requires the person to restore the old HEAD
-    with git before trying again. Revert uses reset --keep: release commits remain in the
+    """Move, record, then reinstall changed dependencies. A crash between moving and recording
+    requires the person to restore the old HEAD with git before trying again. Revert uses reset --keep: release commits remain in the
     remote and no release history is lost. Running workers/chats must be restarted."""
     from desman.net import updates
 
@@ -808,8 +840,7 @@ def carry_out_update(
         _git(plan.repo, "reset", "--keep", plan.target)
     source = plan.tag if plan.tag is not None else plan.release
     assert source is not None
-    dependencies_failed = plan.dependencies and not _reinstall(plan.repo, runner or subprocess.run)
-    return proposals.record_update(
+    done = proposals.record_update(
         conn,
         plan.release.number if plan.release is not None else None,
         plan.action,
@@ -822,7 +853,16 @@ def carry_out_update(
             "commit_count": plan.commit_count,
             "protected": plan.protected,
             "schema": plan.schema,
-            "dependencies_failed": dependencies_failed,
         },
         session_id=session_id,
     )
+    # After the record: a slow or interrupted install never leaves a moved, unrecorded checkout.
+    if plan.dependencies and not _reinstall(plan.repo, runner or subprocess.run):
+        operator.record(
+            conn,
+            "operator_update_dependencies_failed",
+            {"application": done.id, "commit": done.commit},
+            session_id=session_id,
+        )
+        done = done.model_copy(update={"details": {**done.details, "dependencies_failed": True}})
+    return done

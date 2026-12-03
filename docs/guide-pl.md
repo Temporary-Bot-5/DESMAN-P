@@ -174,9 +174,10 @@ drogą i w miarę możliwości dołącz zrzut ekranu.
 
 ## 7. Aktualizacje
 
-Aktualizacje wymagają twojej zgody. Gdy właściciel zgłosi nową wersję, połącz się z siecią
-(rozdział 5). Użyj `/global update --show`, aby ją zobaczyć, i `/global update --apply NUMER`, aby
-ją zainstalować. DESMAN pokaże zmiany i poprosi o potwierdzenie. Po instalacji zamknij DESMAN i
+Aktualizacje wymagają twojej zgody. Gdy właściciel zgłosi nową wersję, wpisz `/global update`:
+DESMAN pokaże najnowszą wersję podpisaną przez właściciela (na przykład `v0.2.0-test10`) i to, co
+się zmieni. Połączenie z siecią nie jest do tego potrzebne. `/global update --apply WERSJA`
+(pokazana nazwa) ją instaluje; DESMAN poprosi o potwierdzenie. Po instalacji zamknij DESMAN i
 otwórz ponownie. Jeśli pojawi się komunikat o „chronionych plikach”, wpisz `/protected approve` i
 potwierdź w oknie, aby przyjąć nowe zasady. Poprzednią wersję przywraca `/global update --revert`.
 

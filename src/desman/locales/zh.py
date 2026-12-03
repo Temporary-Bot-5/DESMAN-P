@@ -2288,5 +2288,8 @@ MESSAGES.update(
         'Put text with spaces in double quotes, e.g. "like this".': '请将含空格的文本放在双引号内，例如 "像 这样"。',
         "DESMAN is thinking… {seconds} s": "DESMAN 正在思考… {seconds} 秒",
         "The note has control or text-direction characters; remove them.": "备注中含有控制字符或文本方向字符，请删除它们。",
+        "DESMAN is up to date ({tag}).": "DESMAN 已是最新版本（{tag}）。",
+        "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "版本 {tag} 已记录为已安装，但检出被手动退回。请重新运行安装程序。",
+        "More files: {count}": "更多文件：{count}",
     }
 )

@@ -184,8 +184,9 @@ pas, écrivez au propriétaire par le moyen habituel et joignez une capture d’
 ## 7. Mises à jour
 
 Les mises à jour demandent votre accord. Quand le propriétaire annonce une nouvelle version,
-connectez-vous au réseau (section 5). Tapez `/global update --show` pour la voir et
-`/global update --apply NUMÉRO` pour l’installer. DESMAN affiche les changements et demande
+tapez `/global update` : DESMAN affiche la version la plus récente signée par le propriétaire
+(par exemple `v0.2.0-test10`) et ce qui va changer. La connexion au réseau n’est pas nécessaire.
+Tapez `/global update --apply VERSION` (le nom affiché) pour l’installer ; DESMAN demande
 confirmation. Ensuite, fermez et rouvrez DESMAN. S’il signale des « fichiers protégés », tapez
 `/protected approve` et confirmez pour accepter les nouvelles règles. Pour revenir à la version
 précédente, tapez `/global update --revert`.

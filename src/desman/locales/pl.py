@@ -2514,5 +2514,8 @@ MESSAGES.update(
         'Put text with spaces in double quotes, e.g. "like this".': 'Tekst ze spacjami ujmij w podwójny cudzysłów, np. "tak jak tu".',
         "DESMAN is thinking… {seconds} s": "DESMAN myśli… {seconds} s",
         "The note has control or text-direction characters; remove them.": "Notatka zawiera znaki sterujące lub znaki kierunku tekstu; usuń je.",
+        "DESMAN is up to date ({tag}).": "DESMAN jest aktualny ({tag}).",
+        "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "Wydanie {tag} jest zapisane jako zainstalowane, ale kopię cofnięto ręcznie. Uruchom instalator ponownie.",
+        "More files: {count}": "Dalsze pliki: {count}",
     }
 )

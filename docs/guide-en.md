@@ -182,12 +182,13 @@ owner as usual and, if you can, attach a screenshot.
 
 ## 7. Updates
 
-Updates are never installed by themselves. When the owner writes that a new version is out
-(this needs the network connection, section 5): to see it, `/global update --show`; to
-install it, `/global update --apply NUMBER` (DESMAN shows what will change and asks you to
-confirm). After installing, close DESMAN and open it again. If after an update DESMAN talks
-about "protected files", type `/protected approve` and confirm in the window — that's how
-you accept the new version of the rules. To roll back: `/global update --revert`.
+Updates are never installed by themselves. When the owner writes that a new version is out,
+type `/global update`: DESMAN shows the newest version signed by the owner (for example
+`v0.2.0-test10`) and what will change. The network connection is not needed. To install it,
+`/global update --apply VERSION` (the name it showed; DESMAN asks you to confirm). After
+installing, close DESMAN and open it again. If after an update DESMAN talks about "protected
+files", type `/protected approve` and confirm in the window — that's how you accept the new
+version of the rules. To roll back: `/global update --revert`.
 
 ## 8. Removal
 

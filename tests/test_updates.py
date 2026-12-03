@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -494,8 +495,14 @@ def test_tag_cli_and_revert(
     assert report["application"]["tag"] == "v1.10.0"
     assert report["warning"] == "Dependency installation failed. Re-run the installer."
     assert git(repo, "rev-parse", "HEAD").strip() == commit
-    with pytest.raises(applying.ApplyError, match="already installed"):
+    with pytest.raises(applying.UpToDate, match=r"up to date \(v1\.10\.0\)"):
         applying.plan_update(conn)
+    current = runner.invoke(cli, ["global", "update", "--json"])
+    assert current.exit_code == 0, current.output
+    assert json.loads(current.output) == {"up_to_date": True, "tag": "v1.10.0"}
+    with pytest.raises(applying.ApplyError, match="already installed") as named:
+        applying.plan_update(conn, "v1.10.0")
+    assert not isinstance(named.value, applying.UpToDate)
     conn.execute(f"PRAGMA user_version = {db.SCHEMA_VERSION + 1}")
     with pytest.raises(applying.ApplyError, match="schema grew"):
         applying.plan_update_revert(conn)
@@ -556,13 +563,17 @@ def test_tag_refusals(
     assert proposals.updates(conn) == []
 
 
-@pytest.mark.parametrize(("uv", "status"), [("/bin/uv", 0), (None, 1)])
-def test_tag_installer_on_apply_and_revert(
+@pytest.mark.parametrize(
+    ("uv", "status", "nt"),
+    [("/bin/uv", 0, False), ("/bin/uv", 1, True), (None, 0, False), (None, 1, True)],
+)
+def test_tag_installer_after_record_on_apply_and_revert(
     conn: sqlite3.Connection,
     tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
     monkeypatch: pytest.MonkeyPatch,
     uv: str | None,
     status: int,
+    nt: bool,
 ) -> None:
     repo, _, _, commit, pub, _ = tag_repo
     base = git(repo, "rev-parse", "HEAD").strip()
@@ -570,35 +581,68 @@ def test_tag_installer_on_apply_and_revert(
     monkeypatch.setattr(shutil, "which", lambda name: uv if name == "uv" else None)
     # No uv from the real ~/.local/bin either.
     monkeypatch.setattr(Path, "home", lambda: repo / "no-home")
+    if nt:
+        monkeypatch.setattr(os, "name", "nt")
+    # uv installs only the dependencies, never the running package's launcher.
     expected = (
-        [uv, "pip", "install", "--python", sys.executable]
+        [uv, "pip", "install", "--python", sys.executable, "-r", str(repo / "pyproject.toml")]
         if uv
-        else [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-        ]
+        else [sys.executable, "-m", "pip", "install", "-e", str(repo)]
     )
-    heads = []
+    seen: list[tuple[str, int]] = []
 
     def runner(
         args: list[str], *, capture_output: bool, timeout: int, check: bool
     ) -> subprocess.CompletedProcess[bytes]:
         assert capture_output and timeout > 0 and not check
-        assert args == [*expected, "-e", str(repo)]
-        heads.append(git(repo, "rev-parse", "HEAD").strip())
+        assert args == expected
+        # The move is recorded before the slow install starts.
+        seen.append((git(repo, "rev-parse", "HEAD").strip(), len(proposals.updates(conn))))
         return subprocess.CompletedProcess(args, status)
 
     plan = applying.plan_update(conn, repo=repo, root=pub)
     done = applying.carry_out_update(conn, plan, runner=runner)
     revert = applying.plan_update_revert(conn, repo=repo)
     undone = applying.carry_out_update(conn, revert, runner=runner)
-    assert heads == [commit, base]
-    assert proposals.updates(conn) == [undone, done]
+    # Windows without uv: pip would replace the running desman.exe, so nothing runs.
+    assert seen == ([] if nt and uv is None else [(commit, 1), (base, 2)])
+    failed = bool(status) or (nt and uv is None)
+    assert [u.id for u in proposals.updates(conn)] == [undone.id, done.id]
     for entry in (done, undone):
-        assert entry.details["dependencies_failed"] is bool(status)
-        assert bool(global_cli.update_warning(entry)) is bool(status)
+        assert entry.details.get("dependencies_failed", False) is failed
+        assert bool(global_cli.update_warning(entry)) is failed
+    journaled = [
+        e for e in operator.entries(conn) if e.action == "operator_update_dependencies_failed"
+    ]
+    assert [e.details["application"] for e in journaled] == ([done.id, undone.id] if failed else [])
+
+
+def test_tag_reapply_after_manual_reset_is_refused_before_moving(
+    conn: sqlite3.Connection,
+    tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
+) -> None:
+    repo, _, _, commit, pub, _ = tag_repo
+    base = git(repo, "rev-parse", "HEAD").strip()
+    applying.carry_out_update(conn, applying.plan_update(conn, repo=repo, root=pub))
+    git(repo, "reset", "--hard", base)  # an installer run with an older tag
+    with pytest.raises(applying.ApplyError, match="moved back by hand"):
+        applying.plan_update(conn, repo=repo, root=pub)
+    assert git(repo, "rev-parse", "HEAD").strip() == base
+    assert len(proposals.updates(conn)) == 1
+
+
+def test_update_window_caps_files(
+    conn: sqlite3.Connection,
+    tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
+) -> None:
+    from dataclasses import replace
+
+    repo, _, _, _, pub, _ = tag_repo
+    plan = applying.plan_update(conn, repo=repo, root=pub)
+    many = replace(plan, files=[f"f{i}" for i in range(global_cli.UPDATE_FILES_SHOWN + 7)])
+    lines = global_cli.update_lines(many)
+    assert "More files: 7" in lines
+    assert f"f{global_cli.UPDATE_FILES_SHOWN}" not in " ".join(lines)
 
 
 def test_application_history_survives_tag_migration(tmp_path: Path) -> None:
@@ -658,3 +702,37 @@ def test_application_history_survives_tag_migration(tmp_path: Path) -> None:
             with pytest.raises(sqlite3.IntegrityError):
                 upgraded.execute(sql)
     upgraded.close()
+
+
+def test_clean_checks_paths_in_portions(
+    tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = tag_repo[0]
+    monkeypatch.setattr(applying, "CLEAN_BATCH", 2)
+    files = ["a", "b", "c", "src/desman/agents.py", "e"]
+    applying.clean(repo, files)
+    (repo / "src/desman/agents.py").write_text("mine", encoding="utf-8")
+    with pytest.raises(applying.ApplyError, match="uncommitted changes"):
+        applying.clean(repo, files)
+
+
+def test_chat_says_up_to_date(
+    tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from desman.config import open_config
+    from helpers import make_config
+    from test_commands import chat
+
+    repo, _, _, commit, pub, _ = tag_repo
+    git(repo, "fetch", "origin")
+    git(repo, "reset", "--hard", commit)
+    original = applying.plan_update
+    monkeypatch.setattr(
+        applying, "plan_update", lambda c, number=None: original(c, number, repo=repo, root=pub)
+    )
+    open_config().save(make_config(language="en", configured=True))
+    result = chat("/global update")
+    assert "DESMAN is up to date (v1.10.0)." in result.output
+    assert "✗" not in result.output

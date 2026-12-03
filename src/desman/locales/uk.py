@@ -2510,5 +2510,8 @@ MESSAGES.update(
         'Put text with spaces in double quotes, e.g. "like this".': 'Текст із пробілами беріть у подвійні лапки, наприклад "ось так".',
         "DESMAN is thinking… {seconds} s": "DESMAN думає… {seconds} с",
         "The note has control or text-direction characters; remove them.": "У примітці є керівні символи або символи напрямку тексту; приберіть їх.",
+        "DESMAN is up to date ({tag}).": "У DESMAN остання версія ({tag}).",
+        "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "Реліз {tag} записано як встановлений, але копію повернули назад вручну. Запустіть інсталятор ще раз.",
+        "More files: {count}": "Ще файлів: {count}",
     }
 )

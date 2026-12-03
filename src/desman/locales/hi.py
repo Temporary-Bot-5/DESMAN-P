@@ -2454,5 +2454,8 @@ MESSAGES.update(
         'Put text with spaces in double quotes, e.g. "like this".': 'रिक्त स्थान वाले पाठ को दोहरे उद्धरण चिह्नों में रखें, जैसे "इस तरह"।',
         "DESMAN is thinking… {seconds} s": "DESMAN सोच रहा है… {seconds} से",
         "The note has control or text-direction characters; remove them.": "नोट में नियंत्रण या पाठ-दिशा वर्ण हैं; उन्हें हटाएँ।",
+        "DESMAN is up to date ({tag}).": "DESMAN नवीनतम है ({tag})।",
+        "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "रिलीज़ {tag} इंस्टॉल के रूप में दर्ज है, लेकिन चेकआउट हाथ से पीछे किया गया। इंस्टॉलर फिर से चलाएँ।",
+        "More files: {count}": "अन्य फ़ाइलें: {count}",
     }
 )

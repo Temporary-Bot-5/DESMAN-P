@@ -2747,5 +2747,8 @@ MESSAGES.update(
         'Put text with spaces in double quotes, e.g. "like this".': 'Текст с пробелами заключите в двойные кавычки, например "вот так".',
         "DESMAN is thinking… {seconds} s": "DESMAN думает… {seconds} с",
         "The note has control or text-direction characters; remove them.": "В примечании есть управляющие символы или символы направления текста; уберите их.",
+        "DESMAN is up to date ({tag}).": "У DESMAN последняя версия ({tag}).",
+        "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "Релиз {tag} записан как установленный, но копию вернули назад вручную. Запустите установщик ещё раз.",
+        "More files: {count}": "Ещё файлов: {count}",
     }
 )

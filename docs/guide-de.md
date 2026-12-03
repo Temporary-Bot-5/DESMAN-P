@@ -195,8 +195,9 @@ Betreiber auf dem üblichen Weg und fügen Sie nach Möglichkeit einen Screensho
 ## 7. Updates
 
 Updates werden nur mit Ihrer Zustimmung installiert. Meldet der Betreiber eine neue Version,
-verbinden Sie sich mit dem Netzwerk (Abschnitt 5). `/global update --show` zeigt die Version an,
-`/global update --apply NUMMER` installiert sie. DESMAN zeigt die Änderungen und fragt nach.
+geben Sie `/global update` ein: DESMAN zeigt die neueste vom Betreiber signierte Version (zum
+Beispiel `v0.2.0-test10`) und was sich ändert. Eine Verbindung mit dem Netzwerk ist dafür nicht
+nötig. `/global update --apply VERSION` (der angezeigte Name) installiert sie; DESMAN fragt nach.
 Schließen Sie DESMAN danach und öffnen Sie es erneut. Weist das Programm auf „geschützte Dateien“
 hin, geben Sie `/protected approve` ein und bestätigen Sie, um die neuen Regeln anzunehmen. Mit
 `/global update --revert` kehren Sie zur vorigen Version zurück.

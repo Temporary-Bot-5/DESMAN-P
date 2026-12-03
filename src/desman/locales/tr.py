@@ -2363,5 +2363,8 @@ MESSAGES.update(
         'Put text with spaces in double quotes, e.g. "like this".': 'Boşluk içeren metni çift tırnak içine alın, örneğin "bunun gibi".',
         "DESMAN is thinking… {seconds} s": "DESMAN düşünüyor… {seconds} sn",
         "The note has control or text-direction characters; remove them.": "Notta kontrol veya metin yönü karakterleri var; bunları kaldırın.",
+        "DESMAN is up to date ({tag}).": "DESMAN güncel ({tag}).",
+        "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "{tag} sürümü kurulu olarak kayıtlı, ancak kopya elle geri alınmış. Kurulum programını yeniden çalıştırın.",
+        "More files: {count}": "Diğer dosya sayısı: {count}",
     }
 )
