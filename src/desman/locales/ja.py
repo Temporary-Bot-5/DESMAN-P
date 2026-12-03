@@ -39,7 +39,7 @@ MESSAGES: dict[str, Forms] = {
     "Failed handover to {path}: {reason}": "{path} への引き渡しに失敗しました: {reason}",
     "No handovers await your decision.": "判断を待っている引き渡しはありません。",
     "Later": "後で",
-    "Apply these handovers? (No declines them. Enter = later)": "これらの引き渡しを実行しますか？（いいえで却下。Enter で後で決定）",
+    "Apply these handovers? (No declines them)": "これらの引き渡しを実行しますか？（いいえで却下）",
     "Apply these handovers? (No keeps them waiting)": "これらの引き渡しを実行しますか？（いいえで保留）",
     "A newer handover to the same destination was decided.": "同じ宛先への新しい引き渡しリクエストについて判断が下されました。",
     "Decline these handovers?": "これらの引き渡しを辞退しますか？",

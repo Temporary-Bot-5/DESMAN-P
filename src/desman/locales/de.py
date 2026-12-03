@@ -39,7 +39,7 @@ MESSAGES: dict[str, Forms] = {
     "Failed handover to {path}: {reason}": "Dateiübergabe nach {path} fehlgeschlagen: {reason}",
     "No handovers await your decision.": "Es warten keine Dateiübergaben auf Ihre Entscheidung.",
     "Later": "Später",
-    "Apply these handovers? (No declines them. Enter = later)": "Diese Dateiübergaben ausführen? (Nein lehnt sie ab. Eingabe = später)",
+    "Apply these handovers? (No declines them)": "Diese Dateiübergaben ausführen? (Nein lehnt sie ab)",
     "Apply these handovers? (No keeps them waiting)": "Diese Dateiübergaben ausführen? (Bei Nein bleiben sie offen)",
     "A newer handover to the same destination was decided.": "Über eine neuere Dateiübergabe an dasselbe Ziel wurde entschieden.",
     "Decline these handovers?": "Diese Dateiübergaben ablehnen?",

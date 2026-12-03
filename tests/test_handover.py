@@ -715,7 +715,7 @@ def test_chat_handover(
         assert not windows
     else:
         [window] = windows
-        assert "Apply these handovers? (No declines them. Enter = later)" in window
+        assert "Apply these handovers? (No declines them)" in window
         if page:
             assert str(dest) in window and "Script or program" in window
             assert sha256(b"echo hello").hexdigest() in window
@@ -793,7 +793,7 @@ def test_run_result_and_honest_prompts(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setattr(Sandbox, "run", lambda *_, **__: outcome)
     tool = run_command_tool(Sandbox())
     assert (
-        tool.run(RunCommandArgs(command=["python", "-V"]), Workspace(tmp_path, "id"))["sandbox"]
+        tool.run(RunCommandArgs(command=["python", "-V"]), Workspace(tmp_path, "id"))["where"]
         == SANDBOX_NOTE
     )
     assert SANDBOX_NOTE in tool.description
@@ -1537,7 +1537,7 @@ def test_pending_without_home(store: Store, home: Path, monkeypatch: pytest.Monk
 
 
 @pytest.mark.parametrize("retry", [False, True])
-def test_master_delegation_carries_handover_within_attempt(
+def test_master_requests_before_a_delegation_are_void(
     store: Store,
     home: Path,
     retry: bool,
@@ -1579,9 +1579,8 @@ def test_master_delegation_carries_handover_within_attempt(
         return store.submit(resumed.id, resumed.lease_token, {"text": "Pending confirmation"})
 
     reviewed = submit_master()
-    [call] = effects.evidence(store, reviewed)["tool_results"]
-    assert call["tool"] == "place_file"
-    assert "void" not in call["result"]["output"]
+    # The resumed master never saw its earlier request, so it does not count (ADR 0023).
+    assert not effects.evidence(store, reviewed)["tool_results"]
     if retry:
         store.record_failure(
             reviewed.id, S.REVIEW, Actor.REVIEWER, FailureKind.QUALITY, reason="retry"
@@ -1589,7 +1588,7 @@ def test_master_delegation_carries_handover_within_attempt(
         reviewed = submit_master()
         assert not effects.evidence(store, reviewed)["tool_results"]
     _accept(store, reviewed)
-    assert [item.path for item in handover.pending(store, task)] == ([] if retry else ["~/note"])
+    assert handover.pending(store, task) == []
 
 
 @pytest.mark.parametrize("op", ["make_folder", "place_file"])

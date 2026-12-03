@@ -39,7 +39,7 @@ MESSAGES: dict[str, Forms] = {
     "Failed handover to {path}: {reason}": "Falha ao entregar em {path}: {reason}",
     "No handovers await your decision.": "Nenhuma entrega aguarda sua decisão.",
     "Later": "Mais tarde",
-    "Apply these handovers? (No declines them. Enter = later)": "Realizar estas entregas? (Escolher «Não» recusa as entregas. Enter = mais tarde)",
+    "Apply these handovers? (No declines them)": "Realizar estas entregas? (Escolher «Não» recusa as entregas)",
     "Apply these handovers? (No keeps them waiting)": "Realizar estas entregas? (Com Não, ficam pendentes)",
     "A newer handover to the same destination was decided.": "Foi tomada uma decisão sobre uma entrega mais recente para o mesmo destino.",
     "Decline these handovers?": "Recusar estas entregas?",

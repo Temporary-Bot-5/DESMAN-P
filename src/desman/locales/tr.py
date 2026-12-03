@@ -39,7 +39,7 @@ MESSAGES: dict[str, Forms] = {
     "Failed handover to {path}: {reason}": "{path} konumuna teslim başarısız oldu: {reason}",
     "No handovers await your decision.": "Kararınızı bekleyen teslim yok.",
     "Later": "Daha sonra",
-    "Apply these handovers? (No declines them. Enter = later)": "Bu teslimler uygulansın mı? (Hayır bu istekleri reddeder. Enter = sonra)",
+    "Apply these handovers? (No declines them)": "Bu teslimler uygulansın mı? (Hayır bu istekleri reddeder)",
     "Apply these handovers? (No keeps them waiting)": "Bu teslimler uygulansın mı? (Hayır bu istekleri beklemede bırakır)",
     "A newer handover to the same destination was decided.": "Aynı hedefe yönelik daha yeni bir teslim isteği karara bağlandı.",
     "Decline these handovers?": "Bu teslimler reddedilsin mi?",

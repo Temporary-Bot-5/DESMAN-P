@@ -573,7 +573,6 @@ def run_command_tool(sandbox: Sandbox) -> Tool[RunCommandArgs]:
     def run(args: RunCommandArgs, workspace: Workspace) -> dict[str, Any]:
         outcome = sandbox.run(args.command, workspace.root, stdin=args.stdin, timeout=args.timeout)
         result: dict[str, Any] = {
-            "sandbox": SANDBOX_NOTE,
             "exit_code": outcome.exit_code,
             "stdout": outcome.stdout,
             "stderr": outcome.stderr,
@@ -587,6 +586,8 @@ def run_command_tool(sandbox: Sandbox) -> Tool[RunCommandArgs]:
             result["disk_low"] = True
         if outcome.workspace_full:
             result["workspace_full"] = outcome.workspace_full
+        # Last: a cut share of the result keeps the exit code and the output first.
+        result["where"] = SANDBOX_NOTE
         return result
 
     return Tool(
@@ -596,7 +597,7 @@ def run_command_tool(sandbox: Sandbox) -> Tool[RunCommandArgs]:
         "with no network or access to host files outside the sandbox's mounts. "
         "Time and memory are limited, and file size is limited. The WebAssembly backend runs "
         "only python FILE.py, python -c CODE, python -m pytest, or python -m unittest, without "
-        "packages requiring C extensions. Returns {sandbox, exit_code, stdout, stderr}; timed_out: true "
+        "packages requiring C extensions. Returns {exit_code, stdout, stderr, where}; timed_out: true "
         "when it was killed (exit_code null). Output retains the tail; stdout_cut / "
         "stderr_cut when the respective stream was cut. "
         "An exit code of 128+N means killed by signal N. The workspace has a quota of files "

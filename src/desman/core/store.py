@@ -1513,21 +1513,11 @@ class Store:
         return None
 
     def handover_executions(self, subtask_id: str, execution: int) -> range:
-        """Include preceding delegated executions, stopping at an attempt boundary."""
-        if execution < 0:
-            return range(0)
-        rows = self.conn.execute(
-            f"SELECT action FROM (SELECT action, seq FROM audit_log "
-            f"WHERE subtask_id = ? AND {_EXECUTION_ENDED} ORDER BY seq LIMIT ?) "
-            "ORDER BY seq DESC",
-            (subtask_id, execution),
-        )
-        first = execution
-        for (action,) in rows:
-            if action != "delegated":
-                break
-            first -= 1
-        return range(first, execution + 1)
+        """The executions whose hand-over requests count (ADR 0023): only the one that handed in
+        the accepted result. A master resumed after a delegation does not see its earlier
+        requests (continuations leave them out) and is told to make them again, so they are void
+        too."""
+        return range(0) if execution < 0 else range(execution, execution + 1)
 
     def execution_starts(self, subtask_id: str, execution: int) -> int:
         """Number of recorded starts for this execution, including interrupted invocations."""
