@@ -9,15 +9,15 @@
 # Relative to the package (src/desman).
 [package]
 # The tool policy and the code that enforces it.
-"policy.toml" = "66fec891ef3ca3e439210d175336b936a09989489e347e7ad9d02b3043902126"
-"core/policy.py" = "5a848ffb1aa647c19f1e46d067be807e42fe4093076c79e59c0502b8d09c93ca"
-"core/tools.py" = "b9387a17b9790bee51bfd5f335ad375dd3efacc99c8140d9b7ed6c0daae92f05"
-"core/coordinator.py" = "3d16027cd95de6bad9410d32568bd372b97a8fdd0416c261a688b9b92e9fcad6"
+"policy.toml" = "4c1301e03ca77b3379cad20da03c3e4541644a8e1ad687a4a98931b7e3e1e81f"
+"core/policy.py" = "6f9927f51af923ac80ab38840a8fa3e9cbfcbefc4bf9fe03584958e0c4f3118f"
+"core/tools.py" = "03a070841126a96563fe8e0a281afdd0dbdac30bec4e7ccdf22c4826da2c617d"
+"core/coordinator.py" = "222fdef5cd7fa54ab0c177d09b15d38c7c41de19e7698e3acecf0bc17836a1fc"
 "runs.py" = "9488928a1c6fec0dc52d124ca13303192eb57ac0189fa532da3e0bb723119998"
 "core/web.py" = "21dc980b5b2122d387a8b72ed28227eedd6db684a2ebb32790c469ff94a30f9c"
 "core/webguard.py" = "ac1ad60cdfb9f9bcd23949c9ec767c34438e4cb4c04840bd6b6afb7e4125474a"
 # The reviewer (and the executor it judges).
-"agents.py" = "bb7712de397cfa42b44233610fa4ae6b8b7f4dd6c22cf4d52544570c690036b0"
+"agents.py" = "f63ca87603f8d31e80fcb40639a56a18c3275dda06fdd21c570dbf5e398e1efd"
 # Security rules: the sandbox for generated code, the workspace guard for files.
 "core/sandbox.py" = "151ad217d57c4018796596c1b46ecadc4773b8eda2af547389ab5a7aaa45af20"
 "core/seccomp.py" = "ad8bdca57118b7f2af27ad445525f8182d6ae7918c6e4ed79ec7aa9c0e3ef93a"
@@ -27,6 +27,9 @@
 # Code that builds commands run with administrator/root rights and the text the person confirms.
 "docker_cli.py" = "eceb31a3284e87efbdb7a24e4e6ff2d0755ad59f125d88ee8e7f1d7c81ce55f1"
 "sandbox_cli.py" = "f4b8b42b26172b9e7a9aa1d77f28ddc2b44732b5ab9bf9cd7aa834a1d30dc413"
+# Confirmed writes to the person's files and the window that authorizes them.
+"handover.py" = "e41c78664e0ffb9e2541fd93486a0aaf33edb479b299f6400cbca06f0756f18b"
+"handover_cli.py" = "ba1e895209e446ee6a4126d95a775e15a2525c15d803cdc94bd048c7d1eaff6e"
 # Approval rules: who may take which edge (the operator's decisions), and this check.
 "core/states.py" = "78f76f5b9da5ac1e6273a7d6752a64b8a6cd606b757033361f667e0cbffac03d"
 "core/protected.py" = "0a1043255bd1cb64bf5b7ca5b568b5a13e01ae654e436e2fab145576bb43fdac"

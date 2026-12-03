@@ -332,6 +332,7 @@ def strings() -> dict[str, str]:
         "wait": t("Available when the chat is ready for your next message."),
         "unavailable": t("This session is no longer available."),
         "cancel": t("Cancel"),
+        "later": t("Later"),
         "yes": t("yes"),
         "no": t("no"),
         "ok": t("OK"),

@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from desman import handover
 from desman.core import db
 from desman.core.effects import last_review_tests
 from desman.core.models import Kind, Subtask
@@ -102,6 +103,7 @@ class TaskReport(BaseModel):
     pinned: bool = False
     hidden_at: str | None = None
     paused_at: str | None = None
+    handovers: list[handover.Pending] = Field(default_factory=list)
     suggestions: list[ModelSuggestion] = Field(default_factory=list)
     """Models suggested while it ran, one per model and server (the latest); filled by
     `task_report`."""
@@ -141,7 +143,12 @@ def task_report(store: Store, task_id: str) -> TaskReport:
                 )
             )
         report = _report(row, [s.status for s in subtasks], reports)
-        return report.model_copy(update={"suggestions": suggestions(store, row["id"], seq_of)})
+        return report.model_copy(
+            update={
+                "suggestions": suggestions(store, row["id"], seq_of),
+                "handovers": handover.pending(store, row["id"]),
+            }
+        )
 
 
 def suggestions(store: Store, task_id: str, seq_of: dict[str, int]) -> list[ModelSuggestion]:

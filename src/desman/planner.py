@@ -138,6 +138,8 @@ def planner_system(limit: int = MAX_SUBTASKS) -> str:
         + KIND_RULES
         + RUN_RULES
         + CRITERIA_RULES
+        + " For a goal about the person's own files, plan around make_folder and place_file "
+        "when allowed, or putting files in the task's folder and saying so when they are unavailable."
         + LANGUAGE_RULES
     )
 

@@ -46,8 +46,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
+from desman import handover
 from desman.core import db
 from desman.core.context import (
     CHARS_PER_TOKEN,
@@ -68,6 +69,7 @@ from desman.core.tools import (
     Replayed,
     Tool,
     ToolResult,
+    private_handover_result,
     summarize,
     untrusted_file,
 )
@@ -101,7 +103,10 @@ def _latest_start(store: Store, subtask: Subtask) -> dict[str, Any]:
 
 
 def _selected_rows(
-    store: Store, subtask: Subtask, current: list[sqlite3.Row], start: dict[str, Any]
+    store: Store,
+    subtask: Subtask,
+    current: list[sqlite3.Row],
+    start: dict[str, Any],
 ) -> list[sqlite3.Row]:
     """Resolve the rows actually shown to the executor, including a diverged replay."""
     refs = {tuple(ref) for ref in start.get("continuation", [])}
@@ -178,7 +183,11 @@ def evidence(
     if files:
         out["written_files"] = []
         items += [("file", file) for file in files]
-    texts = [_evidence_text(kind, item) for kind, item in items]
+    source_root = workspace_root_for(store.conn)
+    texts = [
+        _evidence_text(kind, item, source_root=source_root, task_id=subtask.task_id)
+        for kind, item in items
+    ]
     digests = [kind == "dependency" and item.digest is not None for kind, item in items]
     combine = is_document_combine(subtask)
     shares, used_evidence = evidence_shares(
@@ -798,14 +807,45 @@ def earlier_lookups(
     ]
 
 
-def _evidence_text(kind: str, item: Any) -> str:
+def _evidence_text(
+    kind: str, item: Any, *, source_root: Path | None = None, task_id: str = ""
+) -> str:
     if kind == "inputs":
         return json.dumps(item, ensure_ascii=False, sort_keys=True)
     if kind == "file":
         return json.dumps(item["text"], ensure_ascii=False)
     if kind == "dependency":
         return json.dumps(item.content, ensure_ascii=False, sort_keys=True)
-    return str(item["result_json"] or "null")
+    result_json = str(item["result_json"] or "null")
+    tool = item["tool"]
+    if tool in handover.TOOLS and (result_json != "null" or item["state"] == "done"):
+        request = None
+        try:
+            result = ToolResult.model_validate_json(result_json)
+            cleaned = private_handover_result(tool, result)
+            if cleaned.ok:
+                parsed = handover.Request.model_validate(cleaned.output)
+                if parsed.op != tool:
+                    raise TypeError("Invalid handover operation")
+                if tool == "place_file":
+                    if None in (parsed.source, parsed.size, parsed.sha256):
+                        raise TypeError("Incomplete place_file request")
+                    request = parsed
+        except (ValidationError, TypeError):
+            return ToolResult(ok=True, output={"void": "malformed request"}).model_dump_json(
+                exclude_none=True
+            )
+        if (
+            request is not None
+            and source_root is not None
+            and not handover.source_matches(source_root, task_id, request)
+        ):
+            cleaned = cleaned.model_copy(
+                update={"output": {**cleaned.output, "void": "source changed after the request"}}
+            )
+        if cleaned is not result:
+            return cleaned.model_dump_json(exclude_none=True)
+    return result_json
 
 
 def effect_key(tool: str, args: BaseModel) -> str:
@@ -973,12 +1013,12 @@ def _continuation_rows(store: Store, subtask_id: str) -> Iterator[sqlite3.Row]:
     return iter(
         store.conn.execute(
             """SELECT execution, ordinal, tool, result_json, finished_at, continuation_json, 'done' AS state, 1 AS active
-           FROM effects WHERE subtask_id = ? AND state = 'done'
+           FROM effects WHERE subtask_id = ? AND state = 'done' AND tool NOT IN (?, ?)
            UNION ALL
            SELECT execution, ordinal, tool, result_json, finished_at, continuation_json, 'done' AS state, 0 AS active
-           FROM discarded_effects WHERE subtask_id = ?
+           FROM discarded_effects WHERE subtask_id = ? AND tool NOT IN (?, ?)
            ORDER BY execution DESC, finished_at DESC, active DESC, ordinal DESC""",
-            (subtask_id, subtask_id),
+            (subtask_id, *handover.TOOLS, subtask_id, *handover.TOOLS),
         )
     )
 
@@ -1039,7 +1079,10 @@ def earlier_results(
     chars: int,
     selected: list[EffectRef] | None = None,
 ) -> list[dict[str, Any]]:
-    """Newest successful calls, including those from an interrupted current execution."""
+    """Newest successful calls, including those from an interrupted current execution.
+
+    Handover requests only carry over through replay, which journals the matching call.
+    """
     items: list[dict[str, Any]] = []
     if chars < 2:
         return items
@@ -1048,7 +1091,7 @@ def earlier_results(
         tool = row["tool"]
         if subtask.runs_code and tool == "run_command":
             continue
-        result = ToolResult.model_validate_json(row["result_json"])
+        result = private_handover_result(tool, ToolResult.model_validate_json(row["result_json"]))
         if not result.ok:
             continue
         payload = {

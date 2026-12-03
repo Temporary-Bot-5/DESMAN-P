@@ -45,11 +45,13 @@ def write(
     details: dict[str, Any] | None = None,
     *,
     session_id: str | None = None,
+    handover_request_key: str | None = None,
 ) -> None:
     """`record` inside the caller's transaction: the entry and its change commit together."""
     conn.execute(
-        "INSERT INTO operator_log (session_id, action, details_json) VALUES (?, ?, ?)",
-        (session_id, action, json.dumps(details or {}, ensure_ascii=False)),
+        "INSERT INTO operator_log (session_id, action, details_json, handover_request_key) "
+        "VALUES (?, ?, ?, ?)",
+        (session_id, action, json.dumps(details or {}, ensure_ascii=False), handover_request_key),
     )
 
 

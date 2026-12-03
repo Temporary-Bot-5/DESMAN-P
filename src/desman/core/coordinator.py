@@ -880,7 +880,9 @@ class Coordinator:
                     raise ValueError("this master was already split")
                 if len(delegations) >= MAX_DELEGATIONS:
                     raise ValueError("this master has reached its delegation limit")
-                created = self.store.delegate(subtask.id, lease, outcome.parts, outcome.note)
+                created = self.store.delegate(
+                    subtask.id, lease, outcome.parts, outcome.note, effect_position=journal.position
+                )
                 events.append(f"delegated {subtask.id} into {len(created)}")
                 return
             except StaleStateError:
@@ -939,7 +941,9 @@ class Coordinator:
             return
         try:
             if isinstance(outcome, Success):
-                self.store.submit(subtask.id, lease, outcome.content)
+                self.store.submit(
+                    subtask.id, lease, outcome.content, effect_position=journal.position
+                )
                 events.append(f"submitted {subtask.id}")
             else:
                 moved = self.store.record_failure(

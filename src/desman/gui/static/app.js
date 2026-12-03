@@ -547,11 +547,16 @@ function showPrompt(p, pending = false) {
       $("settings-dialog").focus({preventScroll: true});
     } else input.focus();
   }
-  if (p.kind !== "line") button(form, words.cancel, () => {
+  if (p.kind !== "line") button(form, p.kind === "confirm" && p.later ? words.later : words.cancel, () => {
     if (input && p.kind === "secret") input.value = "";
     answer(p, null, true);
   });
-  if (p.kind !== "line" && !input) form.querySelector("button")?.focus({preventScroll: true});
+  // Enter on the handover window means "later", as its question says: focus that button.
+  if (p.kind !== "line" && !input) {
+    const buttons = form.querySelectorAll("button");
+    (p.kind === "confirm" && p.later ? buttons[buttons.length - 1] : buttons[0])
+      ?.focus({preventScroll: true});
+  }
 }
 
 function removeGreeting() {

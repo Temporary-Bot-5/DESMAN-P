@@ -129,6 +129,13 @@ También puedes preguntar directamente a DESMAN cómo se hace algo.
 
 Anota o recuerda todo lo que te parezca raro, confuso o lento. Eso también cuenta como problema.
 
+Para guardar algo en el Escritorio u otra carpeta de tu directorio personal, activa
+`fs_outside_access` en los permisos. Al finalizar la tarea, revisa los destinos y los avisos
+sobre scripts en la ventana de confirmación del chat. Las copias y las carpetas nuevas se crean
+solo cuando confirmas. Para las tareas fuera del chat, usa `desman handover list` y decide con
+`desman handover apply TASK` o `desman handover decline TASK`.
+El comando apply muestra una vista previa. Añade `--yes` para aplicar las entregas.
+
 ## 5. La red desman-global
 
 Usa `desman global donate searxng --calls N` para prestar búsquedas de SearXNG gestionado y `desman global search on|off` para habilitar o deshabilitar el préstamo cuando no tienes un buscador web.

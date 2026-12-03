@@ -69,6 +69,8 @@ def test_the_shipped_policy_gives_tools_to_the_executor_only() -> None:
         "web_search",
         "web_fetch",
         "suggest_model",
+        "make_folder",
+        "place_file",
         "read_node",
     }
     assert policy.tools_for(Role.EXECUTOR) == executor

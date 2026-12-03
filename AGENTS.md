@@ -333,6 +333,8 @@ Database: `~/.local/share/desman/desman.db`, task workspaces in `workspaces/` ne
 (override the directory with `DESMAN_DATA_DIR`). Never touch files on an agent's behalf except
 through `Workspace`, and let executors act only through tool calls (`Work.tools`): a new
 capability is a new `Tool` with the permission it needs, never a direct call in an agent.
+Confirmed handovers (ADR 0023, `handover.py`) can create folders and new files on the person's
+computer only after the person confirms the window. They never replace anything.
 A commit that changes a file listed in `src/desman/protected.toml` updates its hash there
 (`tests/test_protected.py` prints the line); agents never touch that list or its approvals. Every tool call is journaled (`core/effects.py`); a tool safe to run twice declares `repeatable`. Generated code runs only through `Sandbox` (the `run_command` tool), never with `subprocess` directly.
 For L.5 (ADR 0019), `runs.py` creates and removes its own disposable scratch directory under the

@@ -125,6 +125,12 @@ Używaj programu tak, jak ci wygodnie. Na początek:
 
 Zapamiętaj lub zanotuj wszystko, co było dziwne, niejasne lub powolne. To też są problemy.
 
+Aby umieścić coś na pulpicie lub w innym folderze katalogu domowego, włącz `fs_outside_access` w
+uprawnieniach. Po zakończeniu zadania sprawdź miejsca docelowe i ostrzeżenia o skryptach w oknie
+potwierdzenia na czacie. Kopie i nowe foldery powstaną po Twoim potwierdzeniu. Dla zadań
+uruchomionych poza czatem użyj `desman handover list` i zdecyduj przez `desman handover apply TASK` albo `desman handover decline TASK`.
+Polecenie apply pokazuje podgląd. Dodaj `--yes`, aby wykonać przekazania.
+
 ## 5. Sieć desman-global
 
 Polecenie `desman global donate searxng --calls N` udostępnia wyszukiwanie przez zarządzany SearXNG. Bez własnej wyszukiwarki użyj `desman global search on|off`, aby włączyć lub wyłączyć pożyczanie.

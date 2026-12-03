@@ -150,6 +150,8 @@ class Access:
                 self._current_tools = self._read_policy().tools_for(self.role)
         if tool.name not in self._allowed or tool.name not in self._current_tools:
             return f"the tool policy does not give {tool.name!r} to the {self.role.value}"
+        if tool.permission is Permission.FS_OUTSIDE and self.role is not Role.EXECUTOR:
+            return f"{tool.name!r} is available only to the person's own executor"
         if tool.permission is not Permission.WORKSPACE and tool.permission not in self.switches:
             return (
                 f"{tool.name!r} needs the permission {tool.permission.value!r}, "

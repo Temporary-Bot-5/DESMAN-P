@@ -124,6 +124,9 @@ DESMAN はインターネット上のモデルを使います。モデルを使�
 不自然、分かりにくい、遅いと感じたことは覚えておくか、メモしてください。
 それも問題として報告できます。
 
+デスクトップやホーム内のフォルダーにファイルやフォルダーを配置するには、権限で `fs_outside_access` を有効にします。タスクが終わったら、チャットの確認画面で配置先とスクリプトの警告を確認してください。承認するとコピーや新しいフォルダーが作成されます。チャット外で実行したタスクは `desman handover list` で確認し、`desman handover apply TASK` または `desman handover decline TASK` で判断します。
+apply コマンドはプレビューを表示します。引き渡しを実行するには `--yes` を追加してください。
+
 ## 5. desman-global ネットワーク
 
 `desman global donate searxng --calls N` で管理下の SearXNG 検索を貸し出せます。ウェブ検索エンジンがなければ `desman global search on|off` で借り入れを切り替えられます。

@@ -54,6 +54,8 @@ from desman import (
     compaction,
     config_cli,
     documents,
+    handover,
+    handover_cli,
     i18n,
     knowledge,
     messenger_cli,
@@ -1092,6 +1094,7 @@ class Chat:
             return False, "failed"
 
         task_started = False
+        postponed_handover = False
         run_attempted = False
         start_failure: str | None = None
         run_urls: list[str] | None = None
@@ -1192,7 +1195,8 @@ class Chat:
                     made,
                     in_prompt=isinstance(args, commands.FullReportArgs)
                     or self.background_tasks
-                    and isinstance(args, commands.RunArgs),
+                    and (isinstance(args, commands.RunArgs) or entry.name.startswith("handover ")),
+                    **({"explicit": True} if entry.name == "handover apply" else {}),
                 ):
                     shared = False
                     made = (
@@ -1244,7 +1248,11 @@ class Chat:
             )
             return False, "failed"
         except (ui.Cancelled, click.Abort):
-            ui.out("")
+            postponed_handover = entry.name == "handover apply" and isinstance(
+                args, commands.TaskArgs
+            )
+            if not postponed_handover:
+                ui.out("")
             if run_attempted:
                 return False, "cancelled"
             made = commands.Outcome({"declined": True}, done=False)
@@ -1254,6 +1262,12 @@ class Chat:
         if made.done and made.exit_message is not None:
             self.exit_requested = True
             ui.out(Text(made.exit_message))
+        if postponed_handover and isinstance(args, commands.TaskArgs):
+            # Nothing was decided: the requests still wait (no "declined" in the journal).
+            later = handover_cli.postponed(args.task)
+            ui.note(later)
+            self._result(later, None, config)
+            return False, "cancelled"
         if not run_attempted and (typed or kind is not commands.Kind.READ):
             self._journal(entry, args, made.done, before, typed=typed)
         if not made.done:
@@ -1368,34 +1382,40 @@ class Chat:
             report_from_chat=report_from_chat,
         )
 
-    def _confirmed(self, proposal: commands.Proposal, *, in_prompt: bool = False) -> bool:
+    def _confirmed(
+        self, proposal: commands.Proposal, *, in_prompt: bool = False, explicit: bool = False
+    ) -> bool:
         """Show the code's lines as plain text and wait for the person's answer.
 
         Model-supplied task titles and goals appear only as labelled data.
         """
         accepted = False
         try:
-            if in_prompt:
-                accepted = ui.confirm(
-                    "\n".join(
-                        [
-                            *proposal.lines,
-                            *proposal.warnings,
-                            proposal.question or t("Apply this change?"),
-                        ]
-                    ),
-                    default=False,
-                )
-            else:
-                ui.section(t("Confirm"))
-                for line in proposal.lines:
-                    ui.out(Text("  " + line))
-                for warning in proposal.warnings:
-                    ui.warn(warning)
-                accepted = ui.confirm(proposal.question or t("Apply this change?"), default=False)
-            return accepted
+            with ui.chat_output(False) if proposal.literal_text else nullcontext():
+                if in_prompt:
+                    accepted = ui.confirm(
+                        "\n".join(
+                            [
+                                *proposal.lines,
+                                *proposal.warnings,
+                                proposal.question or t("Apply this change?"),
+                            ]
+                        ),
+                        default=None if explicit else False,
+                    )
+                else:
+                    ui.section(t("Confirm"))
+                    for line in proposal.lines:
+                        ui.out(Text("  " + line))
+                    for warning in proposal.warnings:
+                        ui.warn(warning)
+                    accepted = ui.confirm(
+                        proposal.question or t("Apply this change?"),
+                        default=None if explicit else False,
+                    )
+                return accepted
         except click.Abort as e:
-            if not in_prompt and isinstance(e.__context__, EOFError):
+            if not explicit and not in_prompt and isinstance(e.__context__, EOFError):
                 return False
             raise
         finally:
@@ -2129,6 +2149,28 @@ class Chat:
                 for i in waiting
             ],
         }
+        if unattempted := [item for item in report.handovers if item.last_failure is None]:
+            config = self._config()
+            if config is not None and config.permissions.fs_outside_access:
+                outcome["waiting_for_your_confirmation"] = [
+                    {"op": item.op, "path": ui.confirmation_text(item.path)} for item in unattempted
+                ]
+            elif config is not None:
+                outcome["handover_needs_permission"] = [
+                    {"op": item.op, "alias": ui.confirmation_text(item.path)}
+                    for item in unattempted
+                ]
+            else:
+                outcome["handover_pending"] = [
+                    {"op": item.op, "path": ui.confirmation_text(item.path)} for item in unattempted
+                ]
+        failures = [
+            {"op": item.op, "path": ui.confirmation_text(item.path), "reason": item.last_failure}
+            for item in report.handovers
+            if item.last_failure is not None
+        ]
+        if failures:
+            outcome["failed_handovers"] = failures
         if files:
             outcome["files"] = files
         if report.suggestions:  # the person may ask for one: `models add`, with the window
@@ -2202,10 +2244,73 @@ class Chat:
                 task_id,
             )
         self._files(task_id, ref, root)
+        if failures:
+            with ui.chat_output(False):  # alias paths as they are, never rewritten as commands
+                self._event(
+                    "\n".join(
+                        actions.handover_status(item)
+                        for item in report.handovers
+                        if item.last_failure is not None
+                    ),
+                    task_id,
+                )
+        if "handover_pending" in outcome:
+            self._event(handover_cli.postponed(ref), task_id)
+        elif report.handovers:
+            self._confirm_handovers(task_id, ref, handover.pending(self.store, task_id))
         if report.status is TaskStatus.DONE and remember is not None:
             self._remember(task_id, remember, interlocutor)
         if report.status is TaskStatus.DONE and proposal:
             self._propose_continuation(task_id, ref, proposal, interlocutor)
+
+    def _confirm_handovers(self, task_id: str, ref: str, pending: list[handover.Pending]) -> None:
+        if not pending:
+            return
+        config = self._config()
+        if config is None:
+            self._event(handover_cli.postponed(ref), task_id)
+            return
+        if not config.permissions.fs_outside_access:
+            with ui.chat_output(False):
+                self._event(handover_cli.permission_hint(ref, chat=True), task_id)
+            return
+        unattempted = [item for item in pending if item.last_failure is None]
+        if not unattempted:
+            return
+        requests = handover.prepare(self.store, unattempted)
+        lines, warnings = handover_cli.preview(requests)
+        proposal_window = commands.Proposal(
+            lines,
+            lambda: commands.Outcome(None),
+            warnings,
+            t("Apply these handovers? (No declines them)"),
+            literal_text=True,
+        )
+        confirmed = None
+        with suppress(ui.Cancelled, click.Abort, EOFError):
+            confirmed = self._confirmed(
+                proposal_window, in_prompt=self.background_tasks, explicit=True
+            )
+        if confirmed is None:
+            self._event(handover_cli.postponed(ref), task_id)
+            return
+        with ui.chat_output(False):
+            try:
+                decided = handover_cli.settle(
+                    self.store,
+                    requests,
+                    apply=confirmed,
+                    manager=open_config() if confirmed else None,
+                    session_id=self.session_id,
+                )
+            except click.ClickException as e:
+                self._event(e.format_message(), task_id)
+            except ConfigError as e:
+                ui.error(str(e))
+            else:
+                self._event(
+                    "\n".join(handover_cli.decision_lines(decided, aliases_only=True)), task_id
+                )
 
     def _propose_continuation(
         self, task_id: str, ref: str, ask: str, interlocutor: Interlocutor

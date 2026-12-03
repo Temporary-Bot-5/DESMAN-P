@@ -123,6 +123,12 @@ Programı istediğiniz gibi kullanın. Başlangıç için:
 
 Tuhaf, anlaşılmaz veya yavaş gelen şeyleri hatırlayın ya da not alın. Bunlar da sorun sayılır.
 
+Masaüstüne veya ev dizininizdeki başka bir klasöre bir şey koymak için izinlerde
+`fs_outside_access` seçeneğini açın. Görev bitince sohbetin onay penceresindeki hedefleri ve
+betik uyarılarını inceleyin. Kopyalar ve yeni klasörler onayınızdan sonra oluşturulur. Sohbet
+dışında çalışan görevler için `desman handover list` komutunu kullanın ve `desman handover apply TASK` veya `desman handover decline TASK` ile karar verin.
+apply komutu bir önizleme gösterir. Teslimleri uygulamak için `--yes` ekleyin.
+
 ## 5. desman-global ağı
 
 `desman global donate searxng --calls N` ile yönetilen SearXNG aramasını ödünç verin. Kendi web arama motorunuz yoksa `desman global search on|off` ile ödünç almayı açın veya kapatın.

@@ -130,6 +130,13 @@ You don't need to do anything special — use it as you like. To start with:
 
 Remember or write down anything that seemed strange, unclear or slow: that's a problem too.
 
+To put something in your Desktop or another home folder, enable `fs_outside_access` in
+permissions. At the end of the task, review the destinations and any script warnings in the
+chat's confirmation window. Copies and new folders are created only after you confirm. For work
+run outside the chat, use `desman handover list` and decide with `desman handover apply TASK` or
+`desman handover decline TASK`.
+The apply command shows a preview. Add `--yes` to apply the requests.
+
 ## 5. The desman-global network
 
 Use `desman global donate searxng --calls N` to lend managed SearXNG searches. If you have no whole-web engine, use `desman global search on|off` to control borrowing.

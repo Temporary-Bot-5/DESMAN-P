@@ -598,9 +598,10 @@ class WebFront(ui.Front):
         )
         return {choices[i].value for i in indexes}
 
-    def confirm(self, question: str, default: bool = False) -> bool:
+    def confirm(self, question: str, default: bool | None = False) -> bool:
         """Wait for an explicit boolean decision from the person."""
-        return bool(self._ask("confirm", question, default=default))
+        options = {"later": True} if default is None else {}
+        return bool(self._ask("confirm", question, default=default, **options))
 
     def text(self, question: str, default: str = "") -> str:
         """Read trimmed text through a browser prompt window."""
