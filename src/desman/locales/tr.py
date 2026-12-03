@@ -2366,5 +2366,6 @@ MESSAGES.update(
         "DESMAN is up to date ({tag}).": "DESMAN güncel ({tag}).",
         "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "{tag} sürümü kurulu olarak kayıtlı, ancak kopya elle geri alınmış. Kurulum programını yeniden çalıştırın.",
         "More files: {count}": "Diğer dosya sayısı: {count}",
+        "Could not read release tag {tag}.": "{tag} sürüm etiketi okunamadı.",
     }
 )

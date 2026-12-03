@@ -599,15 +599,16 @@ def test_tag_installer_after_record_on_apply_and_revert(
     if found is not None:
         found.write_text("", encoding="utf-8")
     # uv installs only the dependencies, never the running package's launcher.
-    expected = [str(found), "pip", "install", "--python", sys.executable, "-r"]
+    expected = [str(found), "pip", "install", "--no-config", "--python", sys.executable, "-r"]
     expected.append(str(repo / "pyproject.toml"))
     seen: list[tuple[str, int]] = []
 
     def runner(
-        args: list[str], *, capture_output: bool, timeout: int, check: bool
+        args: list[str], *, cwd: Path, capture_output: bool, timeout: int, check: bool
     ) -> subprocess.CompletedProcess[bytes]:
         assert capture_output and timeout > 0 and not check
         assert args == expected
+        assert cwd == repo  # never the person's current directory's uv config
         # The move is recorded before the slow install starts.
         seen.append((git(repo, "rev-parse", "HEAD").strip(), len(proposals.updates(conn))))
         return subprocess.CompletedProcess(args, status)
@@ -776,6 +777,12 @@ def test_dirty_message_names_only_what_git_reported(
         applying.clean(repo, ["a", "b", "src/desman/agents.py"])
     assert "src/desman/agents.py" in str(refused.value)
     assert "a, b" not in str(refused.value)
+    git(repo, "checkout", "--", "src/desman/agents.py")
+    git(repo, "mv", "src/desman/agents.py", "moved.py")
+    with pytest.raises(applying.ApplyError) as renamed:
+        applying.clean(repo, ["src/desman/agents.py", "moved.py"])
+    assert "uncommitted changes in moved.py, src/desman/agents.py:" in str(renamed.value)
+    assert "->" not in str(renamed.value)
 
 
 def test_update_target_messages() -> None:
@@ -785,3 +792,26 @@ def test_update_target_messages() -> None:
         global_cli.update_target("0")
     with pytest.raises(click.BadParameter, match="number or a version tag"):
         global_cli.update_target("9999999999999999999")
+
+
+def test_missing_local_tag_is_not_called_a_forgery(
+    tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
+) -> None:
+    repo, _, _, _, pub, _ = tag_repo
+    with pytest.raises(applying.ApplyError, match=r"Could not read release tag v9\.9\.9\."):
+        applying._read_release_tag(repo, "v9.9.9", pub)
+
+
+def test_tag_updates_stay_out_of_the_network_log(
+    conn: sqlite3.Connection,
+    tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
+) -> None:
+    repo, _, _, _, pub, _ = tag_repo
+    applying.carry_out_update(conn, applying.plan_update(conn, repo=repo, root=pub))
+    assert not [e for e in netlog.entries(conn) if e.action.startswith("update_")]
+    assert [e.action for e in operator.entries(conn)][-1] == "operator_update_applied"
+
+
+def test_command_hints_with_tag_placeholders_parse() -> None:
+    for line in ("global update --apply TAG", "global update --show N|TAG"):
+        assert commands.parse_line(line, None, dry_run=True) is not None

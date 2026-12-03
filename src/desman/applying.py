@@ -214,14 +214,21 @@ def clean(repo: Path, files: list[str]) -> None:
             "--porcelain",
             "--untracked-files=all",
             "--ignored=matching",
+            "-z",
             "--",
             *files[i : i + CLEAN_BATCH],
         )
         for i in range(0, len(files), CLEAN_BATCH)
     )
-    if status.strip():
+    if status.strip("\0"):
         # Name what git reported (a tag update may touch hundreds of files), at most 40.
-        dirty = [line[3:] for line in status.splitlines() if line.strip()]
+        dirty: list[str] = []
+        entries = iter(status.split("\0"))
+        for entry in entries:
+            if entry:
+                dirty.append(entry[3:])
+                if entry[0] in "RC":  # a rename's or copy's source path follows
+                    dirty.append(next(entries, ""))
         shown = ", ".join(dirty[:40]) + (", …" if len(dirty) > 40 else "")
         raise ApplyError(
             t(
@@ -426,7 +433,13 @@ HOOKS_OFF = ("-c", f"core.hooksPath={os.devnull}")
 checked."""
 
 
+# Git never asks the person anything (a fetch from an origin that wants credentials fails).
+_GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+
+
 def _git(where: Path, *args: str, stdin: str | None = None) -> str:
+    # The subcommand, for messages: global options such as --literal-pathspecs come first.
+    name = next((a for a in args if not a.startswith("-")), args[0])
     try:
         done = subprocess.run(
             [
@@ -439,16 +452,17 @@ def _git(where: Path, *args: str, stdin: str | None = None) -> str:
                 *HOOKS_OFF,
                 *args,
             ],
-            input=None if stdin is None else stdin.encode("utf-8"),
+            input=b"" if stdin is None else stdin.encode("utf-8"),
             capture_output=True,
             timeout=evaluation.GIT_TIMEOUT,
             check=False,
+            env={**os.environ, **_GIT_ENV},
         )
     except (OSError, subprocess.TimeoutExpired) as e:
-        raise ApplyError(f"git {args[0]}: {e}") from e
+        raise ApplyError(f"git {name}: {e}") from e
     if done.returncode != 0:
         raise ApplyError(
-            f"git {args[0]}: {done.stderr.decode('utf-8', errors='replace').strip() or done.returncode}"
+            f"git {name}: {done.stderr.decode('utf-8', errors='replace').strip() or done.returncode}"
         )
     return done.stdout.decode("utf-8", errors="replace")
 
@@ -568,17 +582,22 @@ def _release_tag(repo: Path, name: str | None, root: Path | None) -> ReleaseTag:
 
 
 def _read_release_tag(repo: Path, name: str, root: Path | None) -> ReleaseTag:
+    if not re.fullmatch(r"v[0-9A-Za-z._+-]+", name):
+        raise ApplyError(t("Choose a release number or a version tag."))
     try:
-        if not re.fullmatch(r"v[0-9A-Za-z._+-]+", name):
-            raise ValueError("invalid tag name")
         # Pin the tag object so peeling and reading the message use the same object.
         obj = _git(repo, "rev-parse", "--verify", f"refs/tags/{name}").strip()
         commit = _git(repo, "rev-parse", "--verify", f"{obj}^{{commit}}").strip()
-        _, _, signature = _git(repo, "cat-file", "tag", obj).partition("\n\n")
-        sign.verify_release_tag(
-            sign.load_root(root or sign.ROOT_PUB), name, commit, signature.strip()
-        )
+        # A lightweight tag has no message, so no signature.
+        annotated = _git(repo, "cat-file", "-t", obj).strip() == "tag"
+        signature = _git(repo, "cat-file", "tag", obj).partition("\n\n")[2] if annotated else ""
+        key = sign.load_root(root or sign.ROOT_PUB)
     except (ApplyError, ValueError, OSError) as e:
+        # A local problem (tag missing here, git failing), never reported as a forgery.
+        raise ApplyError(t("Could not read release tag {tag}.", tag=name)) from e
+    try:
+        sign.verify_release_tag(key, name, commit, signature.strip())
+    except ValueError as e:
         raise ApplyError(t("The release tag has no valid registry root signature.")) from e
     return ReleaseTag(name, commit)
 
@@ -811,9 +830,20 @@ def _reinstall(repo: Path, runner: Callable[..., subprocess.CompletedProcess[byt
     # desman.exe on Windows cannot be replaced) is not rewritten. A changed compiled
     # dependency loaded by this process may still be locked on Windows: then it fails, and
     # the person is told to re-run the installer.
-    args = [uv, "pip", "install", "--python", sys.executable, "-r", str(repo / "pyproject.toml")]
+    # --no-config and the checkout as the working directory: no uv.toml or [tool.uv] of wherever
+    # the person started DESMAN decides where the packages come from.
+    args = [
+        uv,
+        "pip",
+        "install",
+        "--no-config",
+        "--python",
+        sys.executable,
+        "-r",
+        str(repo / "pyproject.toml"),
+    ]
     try:
-        done = runner(args, capture_output=True, timeout=300, check=False)
+        done = runner(args, cwd=repo, capture_output=True, timeout=300, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return False
     return done.returncode == 0

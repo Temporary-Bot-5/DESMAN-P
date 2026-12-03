@@ -2469,5 +2469,6 @@ MESSAGES.update(
         "DESMAN is up to date ({tag}).": "DESMAN ist aktuell ({tag}).",
         "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "Release {tag} ist als installiert vermerkt, aber der Checkout wurde von Hand zurückgesetzt. Führen Sie das Installationsprogramm erneut aus.",
         "More files: {count}": "Weitere Dateien: {count}",
+        "Could not read release tag {tag}.": "Release-Tag {tag} konnte nicht gelesen werden.",
     }
 )

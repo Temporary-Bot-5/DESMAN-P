@@ -2322,5 +2322,6 @@ MESSAGES.update(
         "DESMAN is up to date ({tag}).": "DESMAN は最新です（{tag}）。",
         "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "リリース {tag} はインストール済みと記録されていますが、チェックアウトが手動で戻されました。インストーラーをもう一度実行してください。",
         "More files: {count}": "残りのファイル数: {count}",
+        "Could not read release tag {tag}.": "リリースタグ {tag} を読み取れませんでした。",
     }
 )

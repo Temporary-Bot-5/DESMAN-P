@@ -494,7 +494,8 @@ def record_update(
             else {"release": release, "commit": commit}
         )
         operator.write(conn, f"operator_update_{action}", entry, session_id=session_id)
-        netlog.write(conn, f"update_{action}", entry)
+        if release is not None:  # a tag comes from git origin, not from desman-global
+            netlog.write(conn, f"update_{action}", entry)
     found = last_update(conn)
     assert found is not None and found.id == cursor.lastrowid
     return found

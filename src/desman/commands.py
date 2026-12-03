@@ -4042,6 +4042,8 @@ def parse_line(
             "PORT": "1234",
             "PROVIDER/MODEL": "provider/model",
             "URL": "https://example.org",
+            "TAG": "v0.1.0",
+            "N|TAG": "v0.1.0",
         }
         words = [examples.get(word, word) for word in words]
     if words and words[0] == "desman":

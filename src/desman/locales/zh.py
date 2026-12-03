@@ -2291,5 +2291,6 @@ MESSAGES.update(
         "DESMAN is up to date ({tag}).": "DESMAN 已是最新版本（{tag}）。",
         "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "版本 {tag} 已记录为已安装，但检出被手动退回。请重新运行安装程序。",
         "More files: {count}": "更多文件：{count}",
+        "Could not read release tag {tag}.": "无法读取版本标签 {tag}。",
     }
 )
