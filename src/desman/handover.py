@@ -47,6 +47,7 @@ Reason = Literal[
     "bad_name",
     "io_error",
     "destination_changed",
+    "superseded",
 ]
 PERMANENT_REFUSALS = frozenset(
     {"bad_name", "outside_home", "hidden", "desman_dir", "link", "source_changed"}
@@ -132,6 +133,7 @@ def reason_text(reason: Reason | None) -> str:
             "bad_name": t("The handover path has an invalid name."),
             "io_error": t("A file operation failed."),
             "destination_changed": t("The destination changed after confirmation."),
+            "superseded": t("A newer handover to the same destination was decided."),
         }.get(reason, "")
         if reason is not None
         else ""
@@ -442,14 +444,14 @@ def request(op: Operation, path: str, workspace: Workspace, source: str | None =
     )
 
 
-def pending(store: Store, task_id: str) -> list[Pending]:
+def _pending_groups(store: Store, task_id: str) -> dict[tuple[str, Path], list[Pending]]:
     """Only live, successful effects of a submitted execution count."""
     with db.read_snapshot(store.conn):
         if (
             store.task_status(task_id) is not TaskStatus.DONE
             or store.origin(task_id) is Origin.NETWORK
         ):
-            return []
+            return {}
         order = {
             key: seq
             for seq, key in store.conn.execute(
@@ -459,7 +461,7 @@ def pending(store: Store, task_id: str) -> list[Pending]:
             )
         }
         if not order:
-            return []
+            return {}
         rows: list[sqlite3.Row] = []
         for sub in store.list_subtasks(task_id):
             execution = store.accepted_execution(sub)
@@ -496,7 +498,7 @@ def pending(store: Store, task_id: str) -> list[Pending]:
                 continue
             if item.request_id in order and item.request_id not in decided:
                 accepted.append(item)
-        found: dict[tuple[str, Path], Pending] = {}
+        found: dict[tuple[str, Path], list[Pending]] = {}
         home = None
         with suppress(RuntimeError):
             home = Path.home()
@@ -506,13 +508,17 @@ def pending(store: Store, task_id: str) -> list[Pending]:
             except Refused:
                 destination = Path(item.path)
             key = (item.op, destination)
-            found.pop(key, None)
-            found[key] = Pending(
-                **item.model_dump(),
-                task_id=task_id,
-            )
+            group = found.pop(key, [])
+            group.append(Pending(**item.model_dump(), task_id=task_id))
+            found[key] = group
+        return found
+
+
+def pending(store: Store, task_id: str) -> list[Pending]:
+    with db.read_snapshot(store.conn):
         pending_items = []
-        for item in found.values():
+        for group in _pending_groups(store, task_id).values():
+            item = group[-1]
             last = store.conn.execute(
                 "SELECT json_extract(details_json, '$.reason') FROM operator_log "
                 "WHERE handover_request_key = ? AND action = 'handover_decided' "
@@ -716,11 +722,16 @@ def decide(
         try:
             if apply and callable(allowed) and not allowed():
                 return []
-            current = {item.request_id: item for item in pending(store, task_id)}
+            current = {
+                group[-1].request_id: group for group in _pending_groups(store, task_id).values()
+            }
             temporary = store.task_session_is_temporary(task_id)
             for item in requests:
-                original = current.pop(item.request_id, None)
-                if original is None or (item.task_id, item.op, item.path, item.source) != (
+                group = current.pop(item.request_id, None)
+                if group is None:
+                    continue
+                original = group[-1]
+                if (item.task_id, item.op, item.path, item.source) != (
                     original.task_id,
                     original.op,
                     original.path,
@@ -735,6 +746,7 @@ def decide(
                 else:
                     state, reason = _apply(root, item, original)
                 result = Decision(**item.model_dump(), state=state, reason=reason)
+                decisions = [result]
                 with db.transaction(store.conn):
                     if reason is None or reason in PERMANENT_REFUSALS:
                         inserted = store.conn.execute(
@@ -754,20 +766,43 @@ def decide(
                         )
                         if not inserted.rowcount:
                             continue
-                    details = decision_details(result)
-                    details.pop("resolved")
-                    operator.write(
-                        store.conn,
-                        "handover_decided",
-                        result.model_dump(include={"op", "state", "reason"})
-                        if temporary
-                        else details,
-                        session_id=session_id,
-                        handover_request_key=item.request_id,
-                    )
-                results.append(result)
+                        for earlier in group[:-1]:
+                            # Migration 54 requires NULL here for declines. The operator
+                            # journal records the reason alongside the durable decision.
+                            store.conn.execute(
+                                "INSERT INTO handovers (task_id, request_key, op, path, "
+                                "state, decided_at) VALUES (?, ?, ?, ?, 'declined', ?)",
+                                (
+                                    task_id,
+                                    earlier.request_id,
+                                    earlier.op,
+                                    earlier.path,
+                                    db.to_iso(store.clock()),
+                                ),
+                            )
+                            decisions.append(
+                                Decision(
+                                    **earlier.model_dump(), state="declined", reason="superseded"
+                                )
+                            )
+                    for decision in decisions:
+                        details = decision_details(decision)
+                        details.pop("resolved")
+                        operator.write(
+                            store.conn,
+                            "handover_decided",
+                            decision.model_dump(include={"op", "state", "reason"})
+                            if temporary
+                            else details,
+                            session_id=session_id,
+                            handover_request_key=decision.request_id,
+                        )
+                results.extend(decisions)
                 if not temporary:
-                    diag.event("handover_decided", **details)
+                    for decision in decisions:
+                        details = decision_details(decision)
+                        details.pop("resolved")
+                        diag.event("handover_decided", **details)
         finally:
             filelock.unlock(lock.fileno())
     return results

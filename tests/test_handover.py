@@ -713,7 +713,7 @@ def test_chat_handover(
         assert not windows
     else:
         [window] = windows
-        assert "Apply these handovers?" in window
+        assert "Apply these handovers? (No declines them. Enter = later)" in window
         if page:
             assert str(dest) in window and "Script or program" in window
             assert sha256(b"echo hello").hexdigest() in window
@@ -901,14 +901,31 @@ def test_latest_undecided_request_for_destination_wins(
     assert item.source == "corrected.txt"
     if decision == "refuse":
         workspace.write("corrected.txt", "changed after review")
-    [result] = handover.decide(store, requests, apply=decision != "decline", allowed=True)
+    result, older = handover.decide(store, requests, apply=decision != "decline", allowed=True)
+    assert (older.state, older.reason) == ("declined", "superseded")
+    assert (
+        "A newer handover to the same destination was decided."
+        in (handover_cli.decision_lines([older])[0])
+    )
     assert (
         result.state == {"apply": "applied", "decline": "declined", "refuse": "refused"}[decision]
     )
     if decision == "apply":
         assert (home / "RedirectedDesktop/result.txt").read_text(encoding="utf-8") == "new"
-    [earlier] = handover.pending(store, task)
-    assert earlier.source == "draft.txt"
+    assert not handover.pending(store, task)
+    assert (
+        store.conn.execute(
+            "SELECT state FROM handovers WHERE path = 'Desktop/result.txt'"
+        ).fetchone()[0]
+        == "declined"
+    )
+    [superseded] = [
+        entry.details
+        for entry in operator.entries(store.conn)
+        if entry.details["reason"] == "superseded"
+    ]
+    assert superseded["path"] == "Desktop/result.txt"
+    assert superseded["state"] == "declined"
 
 
 def test_decisions_survive_interruption_without_holding_db_lock(
@@ -985,6 +1002,7 @@ def test_catalog_preserves_literal_handover_paths(
         assert ui.chat_hint(target) != target
         listed = commands._handover_list(ctx, commands.NoArgs())
         proposal = commands._handover_apply(ctx, commands.TaskArgs(task=task))
+        assert proposal.question == "Apply these handovers? (No keeps them waiting)"
         outcome = proposal.apply()
     assert sum(target in line for line in rendered) == 2
     assert target not in str(listed.data)
@@ -1473,6 +1491,20 @@ def test_reviewer_marks_changed_source_void(store: Store, home: Path) -> None:
         assert row["result"]["output"]["void"] == "source changed after the request"
 
 
+@pytest.mark.parametrize("output", [{}, [], None, {"op": "place_file"}])
+def test_reviewer_marks_malformed_place_file_void(store: Store, home: Path, output: object) -> None:
+    task = _task(store)
+    workspace = Workspace(workspace_root_for(store.conn), task)
+    workspace.write("note", "hello")
+    sub = _request(store, task, "~/note", "note")
+    store.conn.execute(
+        "UPDATE effects SET result_json = ? WHERE subtask_id = ? AND tool = 'place_file'",
+        (json.dumps({"ok": True, "output": output}), sub.id),
+    )
+    [call] = effects.evidence(store, sub)["tool_results"]
+    assert call["result"]["output"] == {"void": "malformed request"}
+
+
 def test_pending_without_home(store: Store, home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     task = _task(store)
     _accept(store, _request(store, task, "Desktop/new"))
@@ -1579,25 +1611,63 @@ def test_parent_fallback_refuses_file(
         pytest.fail("A file cannot be used as a parent")
 
 
-def test_resume_shows_handover_requests_from_current_execution(store: Store) -> None:
+@pytest.mark.parametrize("repeat", [False, True])
+@pytest.mark.parametrize("tool", handover.TOOLS)
+def test_diverged_resume_excludes_discarded_handovers(
+    store: Store, repeat: bool, tool: str
+) -> None:
     task = _task(store)
-    first = _request(store, task, "~/previous")
-    store.record_failure(first.id, S.REVIEW, Actor.REVIEWER, FailureKind.QUALITY, reason="retry")
     claimed = store.claim("worker", task_id=task)
     assert claimed and claimed.lease_token
     workspace = Workspace(workspace_root_for(store.conn), task)
-    toolbox = Toolbox(
-        workspace,
-        access=executor_access(frozenset({Permission.FS_OUTSIDE})),
-        journal=effects.Effects(store, claimed.id, claimed.lease_token),
-    )
-    assert toolbox.call(ToolCall(tool="make_folder", args={"path": "~/current"})).ok
+    workspace.write("note", "hello")
+    args = {"path": "~/current"}
+    if tool == "place_file":
+        args["source"] = "note"
+    request = ToolCall(tool=tool, args=args)
+
+    def toolbox(sub: Subtask, journal: effects.Effects) -> Toolbox:
+        return Toolbox(
+            workspace,
+            access=executor_access(frozenset({Permission.FS_OUTSIDE})),
+            journal=journal,
+            record=lambda action, details: store.note(sub.id, Actor.EXECUTOR, action, details),
+        )
+
+    journal = effects.Effects(store, claimed.id, claimed.lease_token)
+    original = toolbox(claimed, journal).call(request)
+    assert original.ok
+    [ref] = [effects._effect_ref(row) for row in store.effects(claimed.id, journal.execution)]
     store.recover_expired(abandoned=lambda _: True)
     resumed = store.claim("worker", task_id=task)
     assert resumed and resumed.lease_token
     journal = effects.Effects(store, resumed.id, resumed.lease_token)
-    [result] = effects.earlier_results(journal, resumed, workspace, 10000)
-    assert result["tool"] == "make_folder" and "~/current" in result["args"]
+    assert not effects.earlier_results(journal, resumed, workspace, 10000)
+    # A continuation written by an older version could refer to the discarded call.
+    store.note(resumed.id, Actor.EXECUTOR, "attempt_started", {"continuation": [ref]})
+    tools = toolbox(resumed, journal)
+    assert tools.call(
+        ToolCall(tool="write_file", args={"path": "other", "content": "first call"})
+    ).ok
+    assert store.conn.execute("SELECT tool FROM discarded_effects").fetchone()[0] == tool
+    assert all(
+        item["tool"] != tool for item in effects.earlier_results(journal, resumed, workspace, 10000)
+    )
+    if repeat:
+        assert tools.call(request).ok
+    submitted = store.submit(resumed.id, resumed.lease_token, {"summary": "Finished"})
+    calls = [
+        call for call in effects.evidence(store, submitted)["tool_results"] if call["tool"] == tool
+    ]
+    _accept(store, submitted)
+    requests = handover.pending(store, task)
+    if repeat:
+        [call] = calls
+        [pending] = requests
+        assert pending.request_id == call["result"]["output"]["request_id"]
+        assert pending.request_id != original.output["request_id"]
+    else:
+        assert not calls and not requests
 
 
 @pytest.mark.parametrize("entry", ["cli", "catalog", "chat"])

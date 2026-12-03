@@ -2274,7 +2274,7 @@ class Chat:
             lines,
             lambda: commands.Outcome(None),
             warnings,
-            t("Apply these handovers?"),
+            t("Apply these handovers? (No declines them. Enter = later)"),
             literal_text=True,
         )
         confirmed = None

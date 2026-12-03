@@ -90,7 +90,8 @@ def decision_lines(results: list[handover.Decision], *, aliases_only: bool = Fal
         if result.state == "applied":
             lines.append(t("Applied handover: {path}", path=path))
         elif result.state == "declined":
-            lines.append(t("Declined handover: {path}", path=path))
+            line = t("Declined handover: {path}", path=path)
+            lines.append(f"{line} ({reason})" if reason else line)
         elif result.state == "refused":
             lines.append(t("Refused handover to {path}: {reason}", path=path, reason=reason))
         else:
@@ -211,7 +212,7 @@ def _decide(
         else:
             for line in decision_lines(results):
                 ui.out(Text(line))
-        if apply and yes and any(item.state != "applied" for item in results):
+        if apply and yes and any(item.state in {"failed", "refused"} for item in results):
             raise click.exceptions.Exit(1)
 
 

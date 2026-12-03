@@ -1927,7 +1927,11 @@ def _handover_change(ctx: Context, args: TaskArgs, *, apply: bool) -> Proposal:
             [{"op": item.op, "path": item.path, "state": item.state} for item in decided]
         )
 
-    question = t("Apply these handovers?") if apply else t("Decline these handovers?")
+    question = (
+        t("Apply these handovers? (No keeps them waiting)")
+        if apply
+        else t("Decline these handovers?")
+    )
     return Proposal(lines, settle, warnings, question, literal_text=True)
 
 
