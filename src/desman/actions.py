@@ -18,7 +18,7 @@ from typing import Any
 import click
 from rich.text import Text
 
-from desman import knowledge, providers, task_files, ui
+from desman import handover, knowledge, providers, task_files, ui
 from desman.config import ConfigError, open_config
 from desman.core import db, operator
 from desman.core.audit import AuditEntry, check_history, history
@@ -293,7 +293,7 @@ def _result_lines(value: Any, indent: str = "") -> str:
     return indent + text.replace("\n", "\n" + indent)
 
 
-def print_report(report: TaskReport, store: Store | None = None) -> None:
+def print_report(report: TaskReport, store: Store | None = None, *, chat: bool = False) -> None:
     click.echo(
         t(
             "Task {id}  {status}  ({done}/{total} done)",
@@ -417,8 +417,29 @@ def print_report(report: TaskReport, store: Store | None = None) -> None:
             click.echo(t("Files in {folder}:", folder=output["folder"]))
             for file in output["files"]:
                 click.echo(f"  {file['path']}")
+    for item in report.handovers:
+        click.echo(handover_status(item))
+    if report.handovers and store is not None:
+        command = "/handover" if chat else "desman handover"
+        click.echo(
+            t(
+                "Review pending handovers with {command}.",
+                command=f"{command} apply {store.short_id(report.id)}",
+            )
+        )
     for text in suggestion_lines(report.suggestions):
         click.echo(text)
+
+
+def handover_status(item: handover.Pending) -> str:
+    path = ui.confirmation_text(item.path)
+    if item.last_failure is not None:
+        return t(
+            "Handover to {path} (last attempt failed: {reason})",
+            path=path,
+            reason=handover.reason_text(item.last_failure),
+        )
+    return t("Waiting for handover confirmation: {path}", path=path)
 
 
 def suggestion_lines(suggestions: list[ModelSuggestion]) -> list[str]:

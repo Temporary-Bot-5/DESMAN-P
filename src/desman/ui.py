@@ -247,8 +247,8 @@ def _terminal_checkbox(question: str, choices: Sequence[Choice], checked: set[An
     return {c.value for c in choices if confirm(f"  {c.label}", default=c.value in checked)}
 
 
-def _terminal_confirm(question: str, default: bool = False) -> bool:
-    if interactive():
+def _terminal_confirm(question: str, default: bool | None = False) -> bool:
+    if default is not None and interactive():
         import questionary
 
         answer = questionary.confirm(
@@ -257,10 +257,13 @@ def _terminal_confirm(question: str, default: bool = False) -> bool:
         if answer is None:
             raise Cancelled
         return bool(answer)
-    while True:  # Enter keeps the default
-        raw = click.prompt(f"{question} {t('(Y/N)')}", default="", show_default=False)
+    instruction = t("(Y/N, Enter = later)") if default is None else t("(Y/N)")
+    while True:
+        raw = click.prompt(f"{question} {instruction}", default="", show_default=False)
         raw = _fold(raw.strip())
         if not raw:
+            if default is None:
+                raise Cancelled
             return default
         if raw in _answers("y", "yes", t("yes")) or raw in _every_language("yes"):
             return True
@@ -467,6 +470,17 @@ def _style() -> Any:
     )
 
 
+def confirmation_text(text: str, *, multiline: bool = False) -> str:
+    """Make control and invisible format characters in confirmation data visible."""
+    return "".join(
+        "\ufffd"
+        if unicodedata.category(char) in {"Cc", "Cf", "Cs", "Zl", "Zp"}
+        and not (multiline and char in "\n\t")
+        else char
+        for char in text
+    )
+
+
 def clean(text: str) -> str:
     """Treat even a compromised registry's output as plain terminal text."""
     text = re.sub(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])", "", text)
@@ -609,7 +623,7 @@ class Front(Protocol):
         self, question: str, items: Sequence[Choice | Heading], default: Any = None
     ) -> Any: ...
     def checkbox(self, question: str, choices: Sequence[Choice], checked: set[Any]) -> set[Any]: ...
-    def confirm(self, question: str, default: bool = False) -> bool: ...
+    def confirm(self, question: str, default: bool | None = False) -> bool: ...
     def text(self, question: str, default: str = "") -> str: ...
     def line(self, commands: Mapping[str, str] | None = None) -> str | Action | None: ...
     def secret(self, question: str) -> str: ...
@@ -686,7 +700,7 @@ class TerminalFront:
     def checkbox(self, question: str, choices: Sequence[Choice], checked: set[Any]) -> set[Any]:
         return _terminal_checkbox(question, choices, checked)
 
-    def confirm(self, question: str, default: bool = False) -> bool:
+    def confirm(self, question: str, default: bool | None = False) -> bool:
         return _terminal_confirm(question, default)
 
     def text(self, question: str, default: str = "") -> str:
@@ -924,9 +938,9 @@ def in_chat_output() -> bool:
 
 
 @contextmanager
-def chat_output() -> Iterator[None]:
+def chat_output(enabled: bool = True) -> Iterator[None]:
     """Use chat command syntax on this front and in its recordings."""
-    token = _chat_output.set(True)
+    token = _chat_output.set(enabled)
     try:
         yield
     finally:
@@ -1064,7 +1078,7 @@ def checkbox(question: str, choices: Sequence[Choice], checked: set[Any]) -> set
     return _front.checkbox(chat_hint(question), choices, checked)
 
 
-def confirm(question: str, default: bool = False) -> bool:
+def confirm(question: str, default: bool | None = False) -> bool:
     return _front.confirm(chat_hint(question), default)
 
 

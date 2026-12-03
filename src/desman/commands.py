@@ -44,6 +44,8 @@ from desman import (
     diag_report,
     diagnostics_cli,
     global_cli,
+    handover,
+    handover_cli,
     i18n,
     improve,
     local_models,
@@ -126,6 +128,8 @@ class Proposal:
     """Ask even after the person submits a settings form."""
     discard: Callable[[], None] | None = None
     """Release preview resources when confirmation does not complete."""
+    literal_text: bool = False
+    """Show paths verbatim, without expanding command hints."""
 
 
 @dataclass
@@ -722,7 +726,7 @@ STATUS_RESULT_CHARS = 2000
 
 def _status(ctx: Context, args: TaskArgs) -> Outcome:
     report = task_report(ctx.store, actions.find_task(ctx.store, args.task))
-    actions.print_report(report, ctx.store)
+    actions.print_report(report, ctx.store, chat=True)
     extra = actions.report_output(ctx.store, report)
     if extra.get("result") is not None:  # the model sees its start; the person saw it printed
         text = actions.result_text(extra["result"])
@@ -1887,11 +1891,54 @@ def _apply_or_revert(ctx: Context, proposal: int, action: applying.Action) -> Pr
     return Proposal(proposals_cli.plan_lines(plan), apply, proposals_cli.cautions(ctx.store, plan))
 
 
-# Control and invisible format characters (escapes, bidi overrides, zero-width), never \t or \n.
-_CONTROL: Final = re.compile(
-    r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e"
-    r"\u2060-\u206f\ufeff\ufff9-\ufffb]"
-)
+def _handover_list(ctx: Context, args: NoArgs) -> Outcome:
+    with ui.chat_output(False):
+        listed = handover_cli.list_output(ctx.store)
+    return Outcome(
+        {
+            ref: [
+                {k: v for k, v in item.items() if k not in {"resolved", "refusal"}}
+                for item in items
+            ]
+            for ref, items in listed.items()
+        }
+    )
+
+
+def _handover_change(ctx: Context, args: TaskArgs, *, apply: bool) -> Proposal:
+    requests = handover.pending(ctx.store, actions.find_task(ctx.store, args.task))
+    if not requests:
+        raise click.ClickException(t("No handovers await your decision."))
+    if apply:
+        handover_cli.require_permission(
+            ctx.manager, ctx.store.short_id(requests[0].task_id), chat=True
+        )
+    requests = handover.prepare(ctx.store, requests)
+    lines, warnings = handover_cli.preview(requests)
+
+    def settle() -> Outcome:
+        decided = handover_cli.settle(
+            ctx.store, requests, apply=apply, manager=ctx.manager, session_id=ctx.session_id()
+        )
+        with ui.chat_output(False):
+            for line in handover_cli.decision_lines(decided):
+                ui.out(Text(line))
+        return Outcome(
+            [{"op": item.op, "path": item.path, "state": item.state} for item in decided]
+        )
+
+    question = t("Apply these handovers?") if apply else t("Decline these handovers?")
+    return Proposal(lines, settle, warnings, question, literal_text=True)
+
+
+def _handover_apply(ctx: Context, args: TaskArgs) -> Proposal:
+    return _handover_change(ctx, args, apply=True)
+
+
+def _handover_decline(ctx: Context, args: TaskArgs) -> Proposal:
+    return _handover_change(ctx, args, apply=False)
+
+
 PREVIEW_WIDTH: Final = 72
 
 
@@ -1899,14 +1946,14 @@ def task_preview(title: str, goal: str) -> list[str]:
     """A model's title and goal as labelled data: the whole goal, cut into short lines each
     indented under its label, with control characters (terminal escapes) made visible, so no
     part of it can pass for one of the window's own lines."""
-    clean = _CONTROL.sub("\ufffd", goal.replace("\r\n", "\n").replace("\r", "\n"))
+    clean = ui.confirmation_text(goal.replace("\r\n", "\n").replace("\r", "\n"), multiline=True)
     lines = [
         part
         for line in clean.split("\n")
         for part in (textwrap.wrap(line, PREVIEW_WIDTH, replace_whitespace=False) or [""])
     ]
     return [
-        t("Title: {title}", title=_CONTROL.sub("\ufffd", actions.one_line(title, 120))),
+        t("Title: {title}", title=ui.confirmation_text(actions.one_line(title, 120))),
         t("Goal: {goal}", goal=lines[0]),
         *("    │ " + line for line in lines[1:]),
     ]
@@ -3334,6 +3381,29 @@ CATALOG: tuple[Entry, ...] = (
         ProposalShowArgs,
         Kind.CHANGE,
         _proposals_revert,
+    ),
+    Entry(
+        "handover list",
+        "Requests to put files on the person's computer awaiting a decision.",
+        NoArgs,
+        Kind.READ,
+        _handover_list,
+        aliases=("handover",),
+    ),
+    Entry(
+        "handover apply",
+        "Apply a task's pending file requests; the person confirms.",
+        TaskArgs,
+        Kind.CHANGE,
+        _handover_apply,
+        typed_confirm=True,
+    ),
+    Entry(
+        "handover decline",
+        "Decline a task's pending file requests; the person confirms.",
+        TaskArgs,
+        Kind.CHANGE,
+        _handover_decline,
     ),
     Entry(
         "global update",

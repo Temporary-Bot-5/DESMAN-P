@@ -116,6 +116,9 @@ DESMAN이 단계를 계획하고 실행하고 확인한 뒤 채팅에서 결과�
 
 이상하거나 이해하기 어렵거나 느린 부분도 문제입니다. 기억해 두거나 적어 두세요.
 
+바탕 화면이나 홈의 다른 폴더에 파일이나 폴더를 두려면 권한에서 `fs_outside_access`를 켜세요. 작업이 끝나면 채팅의 확인 창에서 대상 경로와 스크립트 경고를 확인하세요. 확인을 마치면 복사본과 새 폴더를 만듭니다. 채팅 밖에서 실행한 작업은 `desman handover list`로 확인하고 `desman handover apply TASK` 또는 `desman handover decline TASK`로 결정하세요.
+apply 명령은 미리보기를 표시합니다. 전달을 적용하려면 `--yes`를 추가하세요.
+
 ## 5. desman-global 네트워크
 
 `desman global donate searxng --calls N`으로 관리형 SearXNG 검색을 빌려줍니다. 자체 웹 검색 엔진이 없으면 `desman global search on|off`로 검색 빌리기를 켜거나 끕니다.

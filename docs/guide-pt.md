@@ -126,6 +126,13 @@ Use o programa como quiser. Para começar:
 
 Anote ou lembre-se de tudo que parecer estranho, confuso ou lento. Isso também é um problema.
 
+Para colocar algo na Área de Trabalho ou em outra pasta pessoal, ative `fs_outside_access` nas
+permissões. No fim da tarefa, confira os destinos e os avisos sobre scripts na janela de
+confirmação do chat. As cópias e novas pastas são criadas após a sua confirmação. Para tarefas
+executadas fora do chat, use `desman handover list` e decida com `desman handover apply TASK` ou
+`desman handover decline TASK`.
+O comando apply mostra uma prévia. Adicione `--yes` para aplicar as entregas.
+
 ## 5. A rede desman-global
 
 Use `desman global donate searxng --calls N` para emprestar pesquisas do SearXNG gerenciado e `desman global search on|off` para ativar ou desativar o empréstimo se você não tiver um buscador web.

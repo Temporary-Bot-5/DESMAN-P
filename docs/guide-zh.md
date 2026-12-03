@@ -106,6 +106,9 @@ DESMAN 通过互联网使用模型。你需要一把免费的密钥，它相当�
 
 把觉得奇怪、难懂或太慢的地方记下来。这些也算问题。
 
+要将文件或文件夹放到桌面或主目录中的其他位置，请在权限设置中启用 `fs_outside_access`。任务结束后，请在聊天确认窗口中查看目标路径和脚本警告。确认后才会创建副本和新文件夹。对于在聊天之外运行的任务，使用 `desman handover list` 查看请求，并使用 `desman handover apply TASK` 或 `desman handover decline TASK` 作出决定。
+apply 命令会显示预览。添加 `--yes` 以执行交付。
+
 ## 5. desman-global 网络
 
 使用 `desman global donate searxng --calls N` 出借托管的 SearXNG 搜索。没有网页搜索引擎时，可用 `desman global search on|off` 开启或关闭借用。

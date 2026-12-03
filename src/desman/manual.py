@@ -175,11 +175,23 @@ _TOPICS = (
         "downloads it after confirmation. Settings lists installed Ollama and HF GGUF models. Remove one installed model there or with `/models remove NAME`; confirmation shows size, saved choices stay, and missing references are reported. Ollama context starts at 16384, capped by the model maximum and reduced for free memory after weights and KV cache, down to 8192. Calls still run if memory is insufficient; fallback notes warn. OLLAMA_CONTEXT overrides it. llama.cpp keeps its server context. Agents only suggest models.\n",
     ),
     Topic(
+        "handover",
+        "putting a task's files or folders on the person's computer",
+        "Tasks normally work in their own folder. With fs_outside_access on, make_folder and "
+        "place_file can request a folder or a copy of a workspace file on your computer. "
+        "A sandbox run cannot do that. After an accepted task, the chat shows a window with "
+        "each destination and warnings for programs and scripts. The requests wait for your "
+        "confirmation. Use `/handover list`, `/handover apply TASK` or `/handover decline TASK` "
+        "in chat. In the CLI, desman handover apply TASK shows a preview. Add --yes to apply. "
+        "Existing files are kept. Generated files stay in the task's folder when handover is off.",
+    ),
+    Topic(
         "permissions",
         "what agents may do, their tools, the sandbox and the web",
         "Tools need policy and user permission. "
         "network_access, shell_execution, fs_outside_access and admin_rights default to off. "
-        "Set via `/permissions`, Settings or setup. Confirm grants from Settings or models.\n"
+        "Set via `/permissions`, Settings or setup. Confirm grants in a window. "
+        "fs_outside_access permits handover requests.\n"
         "Executors use task files without following symlinks. "
         "run_command needs shell_execution and a "
         "sandbox with a cleared environment, a system-call filter and time, memory and workspace limits. python3 -m pytest works in the sandbox. No network, so nothing can be pip-installed. Linux uses "
@@ -198,7 +210,7 @@ _TOPICS = (
         "`/global search STATE`. Missing search setup pauses the subtask without spending a "
         "retry. "
         "suggest_model records suggestions for the person. read_node reads the knowledge tree "
-        "and is always allowed. Tool calls and refusals are logged. "
+        "and is always allowed. Calls and refusals are logged. "
         "Planner, reviewer and interlocutor have no tools. admin_rights is for "
         "test machines and warns each run.",
     ),

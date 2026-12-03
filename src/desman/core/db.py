@@ -839,6 +839,29 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     UPDATE network_work SET cluster_code = 0
         WHERE json_extract(task_json, '$.record.kind') = 'cluster_job';
     """,
+    # 54: decisions on hand-over requests (ADR 0023).
+    """
+    CREATE TABLE handovers (
+        task_id TEXT NOT NULL REFERENCES tasks(id),
+        request_key TEXT NOT NULL,
+        op TEXT NOT NULL CHECK (op IN ('make_folder', 'place_file')),
+        path TEXT NOT NULL,
+        resolved TEXT,
+        state TEXT NOT NULL CHECK (state IN ('applied', 'refused', 'declined')),
+        reason TEXT,
+        decided_at TEXT NOT NULL,
+        CHECK (
+            (state IN ('applied', 'declined') AND reason IS NULL)
+            OR (state = 'refused' AND reason IS NOT NULL AND reason IN (
+                'bad_name', 'outside_home', 'hidden', 'desman_dir', 'link', 'source_changed'
+            ))
+        ),
+        PRIMARY KEY (task_id, request_key)
+    ) STRICT, WITHOUT ROWID;
+    ALTER TABLE operator_log ADD COLUMN handover_request_key TEXT;
+    CREATE INDEX operator_handover_request ON operator_log (handover_request_key, seq DESC)
+        WHERE handover_request_key IS NOT NULL;
+    """,
 )
 
 SCHEMA_VERSION: Final = len(MIGRATIONS)

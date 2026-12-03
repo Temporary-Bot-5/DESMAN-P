@@ -562,6 +562,7 @@ def test_cli_confirmations_are_explicit_in_catalog() -> None:
     # CLI reset asks; uploads preview and require --confirm SHA256 to send.
     confirming = {
         "config reset",
+        "handover apply",
         "operator key remove",
         "global report",
         "report chat",

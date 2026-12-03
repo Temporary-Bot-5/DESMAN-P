@@ -65,6 +65,7 @@ from desman.core.workspace import PathEscapeError, workspace_root_for
 from desman.diagnostics_cli import diagnostics
 from desman.docker_cli import docker
 from desman.global_cli import global_group
+from desman.handover_cli import handover_group
 from desman.i18n import t, tn
 from desman.info import print_project_info
 from desman.llm import router
@@ -390,6 +391,7 @@ cli.add_command(docker)
 cli.add_command(uninstall)
 cli.add_command(protected_group, name="protected")
 cli.add_command(nodes_group, name="nodes")
+cli.add_command(handover_group)
 cli.add_command(proposals_group, name="proposals")
 register_commands(global_group)
 cli.add_command(global_group, name="global")

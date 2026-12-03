@@ -31,7 +31,7 @@ from desman.core.policy import Permission, executor_access
 from desman.core.sandbox import Limits, Outcome, Sandbox, SandboxUnavailable, _Tail
 from desman.core.states import TaskStatus
 from desman.core.store import Store
-from desman.core.tools import MAX_RUN_SECONDS, Toolbox, ToolCall, builtin_registry
+from desman.core.tools import MAX_RUN_SECONDS, SANDBOX_NOTE, Toolbox, ToolCall, builtin_registry
 from desman.core.workspace import PathEscapeError, Workspace
 from desman.llm.fake import FakeLLM
 from helpers import make_config
@@ -535,6 +535,7 @@ def test_the_result_the_model_gets_and_the_audit(ws: Workspace) -> None:
     args = {"command": ["python3", "main.py"], "stdin": "secret input", "timeout": 5}
     result = toolbox.call(ToolCall(tool="run_command", args=args))
     assert result.ok and result.output == {
+        "sandbox": SANDBOX_NOTE,
         "exit_code": None,
         "stdout": "partial",
         "stderr": "",
@@ -608,7 +609,12 @@ def test_an_executor_runs_code_it_wrote(store: Store, clock: FakeClock, tmp_path
     )
     assert coordinator.run(task_id).status is TaskStatus.DONE
     results = json.loads(llm.calls[1].prompt.split("\n", 1)[1])
-    assert results[1]["output"] == {"exit_code": 0, "stdout": "45\n", "stderr": ""}
+    assert results[1]["output"] == {
+        "sandbox": SANDBOX_NOTE,
+        "exit_code": 0,
+        "stdout": "45\n",
+        "stderr": "",
+    }
     assert check_history(store.conn, task_id) == []
 
 

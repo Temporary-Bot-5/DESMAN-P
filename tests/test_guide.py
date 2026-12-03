@@ -74,7 +74,13 @@ def test_every_guide_has_the_same_sections_and_commands(language: str) -> None:
         spans = re.findall(r"`([^`]*)`", text)
         return {PLACEHOLDER.sub(r"\1 1", span) for span in spans if not span.startswith("/")}
 
-    assert literal("en") <= literal(language)
+    commands = literal(language)
+    assert literal("en") <= commands
+    assert {span for span in commands if span.startswith("desman handover ")} == {
+        "desman handover list",
+        "desman handover apply TASK",
+        "desman handover decline TASK",
+    }
 
 
 @pytest.mark.parametrize("language", LANGUAGES)

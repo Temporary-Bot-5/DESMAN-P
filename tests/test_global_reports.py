@@ -1524,3 +1524,21 @@ def test_diagnostic_confirm_rejects_corrupt_pending_payload(
     assert result.exit_code == 1
     assert "The preview changed; nothing was sent." in result.output
     assert sent == []
+
+
+def test_diagnostic_omits_legacy_handover_destination(
+    conn: sqlite3.Connection, joined: Config
+) -> None:
+    from desman import diag_report
+    from desman.core import operator
+
+    session = sessions.Sessions(conn).add(None, sessions.Role.USER, "handover").session_id
+    target = "/private/home/note.txt"
+    details = {"op": "place_file", "state": "applied", "path": "~/note.txt"}
+    operator.record(conn, "handover_decided", {**details, "resolved": target}, session_id=session)
+    signed, _ = diag_report.build(conn, joined, "chat", session)
+    assert isinstance(signed.report, protocol.DiagnosticReport)
+    data = protocol.unpack(signed.report)
+    [entry] = data.operator_log
+    assert entry["details"] == details
+    assert target not in data.model_dump_json()

@@ -141,6 +141,13 @@ Nutzen Sie das Programm, wie Sie möchten. Ein paar Ideen:
 
 Merken oder notieren Sie sich alles, was seltsam, unklar oder langsam war. Auch das sind Probleme.
 
+Aktivieren Sie in den Berechtigungen `fs_outside_access`, um etwas auf Ihrem Desktop oder in
+einem anderen Ordner Ihres Benutzerverzeichnisses abzulegen. Prüfen Sie nach der Aufgabe im
+Chatfenster die Zielpfade und Hinweise zu Skripten. Erst nach Ihrer Bestätigung erstellt DESMAN
+Kopien und neue Ordner. Für Aufgaben außerhalb des Chats zeigt `desman handover list` die
+Anfragen. Entscheiden Sie mit `desman handover apply TASK` oder `desman handover decline TASK`.
+Der Befehl apply zeigt eine Vorschau. Fügen Sie `--yes` hinzu, um die Übergaben auszuführen.
+
 ## 5. Das Netzwerk desman-global
 
 Mit `desman global donate searxng --calls N` verleihen Sie die verwaltete SearXNG-Suche. Ohne eigene Websuche schaltet `desman global search on|off` das Ausleihen ein oder aus.

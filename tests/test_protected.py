@@ -63,6 +63,8 @@ def test_manifest_covers_the_minimum_protected_set() -> None:
         "bench.py",
         "evaluation.py",
         "applying.py",
+        "handover.py",
+        "handover_cli.py",
         "net/root.pub",
         "net/sign.py",
         "net/request.py",

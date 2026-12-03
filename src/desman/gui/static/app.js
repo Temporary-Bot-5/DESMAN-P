@@ -547,7 +547,7 @@ function showPrompt(p, pending = false) {
       $("settings-dialog").focus({preventScroll: true});
     } else input.focus();
   }
-  if (p.kind !== "line") button(form, words.cancel, () => {
+  if (p.kind !== "line") button(form, p.kind === "confirm" && p.later ? words.later : words.cancel, () => {
     if (input && p.kind === "secret") input.value = "";
     answer(p, null, true);
   });

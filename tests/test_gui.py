@@ -312,7 +312,11 @@ def test_prompt_roundtrips_and_validation() -> None:
     )
     result, prompt = roundtrip(f, lambda: f.line({"/help": "Help"}), "hello\nthere")
     assert result == "hello\nthere" and prompt["commands"] == {"/help": "Help"}
-    assert roundtrip(f, lambda: f.confirm("Sure?"), cancel=True)[0].__class__ is ui.Cancelled
+    result, prompt = roundtrip(f, lambda: f.confirm("Sure?"), cancel=True)
+    assert isinstance(result, ui.Cancelled) and "later" not in prompt
+    result, prompt = roundtrip(f, lambda: f.confirm("Apply these handovers?", None), cancel=True)
+    assert isinstance(result, ui.Cancelled) and prompt["later"]
+    assert prompt["default"] is None and strings()["later"] == "Later"
     assert roundtrip(f, f.line, cancel=True)[0] is None
 
 

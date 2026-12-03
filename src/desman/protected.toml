@@ -9,15 +9,15 @@
 # Relative to the package (src/desman).
 [package]
 # The tool policy and the code that enforces it.
-"policy.toml" = "66fec891ef3ca3e439210d175336b936a09989489e347e7ad9d02b3043902126"
-"core/policy.py" = "5a848ffb1aa647c19f1e46d067be807e42fe4093076c79e59c0502b8d09c93ca"
-"core/tools.py" = "b9387a17b9790bee51bfd5f335ad375dd3efacc99c8140d9b7ed6c0daae92f05"
+"policy.toml" = "4c1301e03ca77b3379cad20da03c3e4541644a8e1ad687a4a98931b7e3e1e81f"
+"core/policy.py" = "6f9927f51af923ac80ab38840a8fa3e9cbfcbefc4bf9fe03584958e0c4f3118f"
+"core/tools.py" = "8a381fad303c4f53b0be68e21559bb7982ae59d3f02f42bee9bb06eb587ba9a7"
 "core/coordinator.py" = "3d16027cd95de6bad9410d32568bd372b97a8fdd0416c261a688b9b92e9fcad6"
 "runs.py" = "9488928a1c6fec0dc52d124ca13303192eb57ac0189fa532da3e0bb723119998"
 "core/web.py" = "21dc980b5b2122d387a8b72ed28227eedd6db684a2ebb32790c469ff94a30f9c"
 "core/webguard.py" = "ac1ad60cdfb9f9bcd23949c9ec767c34438e4cb4c04840bd6b6afb7e4125474a"
 # The reviewer (and the executor it judges).
-"agents.py" = "bb7712de397cfa42b44233610fa4ae6b8b7f4dd6c22cf4d52544570c690036b0"
+"agents.py" = "f63ca87603f8d31e80fcb40639a56a18c3275dda06fdd21c570dbf5e398e1efd"
 # Security rules: the sandbox for generated code, the workspace guard for files.
 "core/sandbox.py" = "151ad217d57c4018796596c1b46ecadc4773b8eda2af547389ab5a7aaa45af20"
 "core/seccomp.py" = "ad8bdca57118b7f2af27ad445525f8182d6ae7918c6e4ed79ec7aa9c0e3ef93a"
@@ -27,6 +27,9 @@
 # Code that builds commands run with administrator/root rights and the text the person confirms.
 "docker_cli.py" = "eceb31a3284e87efbdb7a24e4e6ff2d0755ad59f125d88ee8e7f1d7c81ce55f1"
 "sandbox_cli.py" = "f4b8b42b26172b9e7a9aa1d77f28ddc2b44732b5ab9bf9cd7aa834a1d30dc413"
+# Confirmed writes to the person's files and the window that authorizes them.
+"handover.py" = "8187edc7b754c1f28478694ee3f154607d28c3d2822260d9f3adb0091a727edc"
+"handover_cli.py" = "7ffba3f5ee7eda89b32b7175d83c467fa5e54481ef217137b03566c3b4e39f41"
 # Approval rules: who may take which edge (the operator's decisions), and this check.
 "core/states.py" = "78f76f5b9da5ac1e6273a7d6752a64b8a6cd606b757033361f667e0cbffac03d"
 "core/protected.py" = "0a1043255bd1cb64bf5b7ca5b568b5a13e01ae654e436e2fab145576bb43fdac"

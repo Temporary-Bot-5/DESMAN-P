@@ -5,6 +5,7 @@
 # network, a shell, files outside the workspace or admin rights stays refused while its switch
 # is off, whatever this file says. A tool not listed for a role is refused to that role.
 
+# make_folder and place_file record requests only, with fs_outside_access.
 [roles.executor]
 # run_command also needs the human's shell_execution switch, and runs only in the sandbox
 # (src/desman/core/sandbox.py); without a working sandbox it is never offered.
@@ -15,7 +16,7 @@
 # read_node reads the knowledge tree (ADR 0009): DESMAN's documentation, read only.
 tools = [
     "read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch",
-    "suggest_model", "read_node",
+    "suggest_model", "read_node", "make_folder", "place_file",
 ]
 
 # The planner and the reviewer use no tools yet.

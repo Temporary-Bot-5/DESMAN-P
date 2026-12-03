@@ -225,6 +225,8 @@ def build(
             if entry["session_id"] is None:
                 details = entry["details"]
                 entry["details"] = {"command": details["command"]} if "command" in details else {}
+            elif entry["action"] == "handover_decided":
+                entry["details"].pop("resolved", None)
         data = {
             "meta": {
                 "version": __version__,

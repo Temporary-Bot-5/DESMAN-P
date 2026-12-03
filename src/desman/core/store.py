@@ -1469,6 +1469,40 @@ class Store:
         count: int = row[0]
         return count
 
+    def accepted_execution(self, subtask: Subtask) -> int | None:
+        """Map the accepted artifact's attempt back to its zero-based tool execution."""
+        if subtask.status is not S.DONE or subtask.accepted_attempt is None:
+            return None
+        rows = self.conn.execute(
+            f"SELECT action, details_json FROM audit_log "
+            f"WHERE subtask_id = ? AND {_EXECUTION_ENDED} ORDER BY seq",
+            (subtask.id,),
+        )
+        for execution, (action, details) in enumerate(rows):
+            if (
+                action == "submit"
+                and json.loads(details).get("artifact_attempt") == subtask.accepted_attempt
+            ):
+                return execution
+        return None
+
+    def handover_executions(self, subtask_id: str, execution: int) -> range:
+        """Include preceding delegated executions, stopping at an attempt boundary."""
+        if execution < 0:
+            return range(0)
+        rows = self.conn.execute(
+            f"SELECT action FROM (SELECT action, seq FROM audit_log "
+            f"WHERE subtask_id = ? AND {_EXECUTION_ENDED} ORDER BY seq LIMIT ?) "
+            "ORDER BY seq DESC",
+            (subtask_id, execution),
+        )
+        first = execution
+        for (action,) in rows:
+            if action != "delegated":
+                break
+            first -= 1
+        return range(first, execution + 1)
+
     def execution_starts(self, subtask_id: str, execution: int) -> int:
         """Number of recorded starts for this execution, including interrupted invocations."""
         row = self.conn.execute(

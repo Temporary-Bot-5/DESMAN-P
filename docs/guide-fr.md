@@ -130,6 +130,13 @@ Utilisez DESMAN comme vous voulez. Pour commencer :
 Notez ou retenez tout ce qui vous a semblé étrange, confus ou lent. Cela compte aussi comme un
 problème.
 
+Pour déposer un fichier ou un dossier sur le Bureau ou dans un autre dossier personnel, activez
+`fs_outside_access` dans les autorisations. À la fin de la tâche, vérifiez les destinations et
+les avertissements concernant les scripts dans la fenêtre de confirmation du chat. Les copies et
+les nouveaux dossiers sont créés après votre confirmation. Pour les tâches lancées hors du chat,
+utilisez `desman handover list`, puis décidez avec `desman handover apply TASK` ou `desman handover decline TASK`.
+La commande apply affiche un aperçu. Ajoutez `--yes` pour effectuer les transferts.
+
 ## 5. Le réseau desman-global
 
 Utilisez `desman global donate searxng --calls N` pour prêter le moteur SearXNG géré et `desman global search on|off` pour activer ou désactiver l’emprunt si vous n’avez pas de moteur web.

@@ -48,6 +48,7 @@ from pydantic import (
     ValidationError,
 )
 
+from desman import handover
 from desman.core.context import Knowledge
 from desman.core.policy import Access, Permission, executor_access
 from desman.core.sandbox import Limits, Sandbox
@@ -183,6 +184,17 @@ Record = Callable[[str, dict[str, Any]], None]
 """Writes an audit entry for the subtask: (action, details)."""
 
 
+def private_handover_result(tool: str, result: ToolResult) -> ToolResult:
+    """Remove host paths from handover results journaled by older releases."""
+    if tool in handover.TOOLS and isinstance(result.output, dict) and "resolved" in result.output:
+        return result.model_copy(
+            update={
+                "output": {key: value for key, value in result.output.items() if key != "resolved"}
+            }
+        )
+    return result
+
+
 @dataclass(frozen=True)
 class Replayed:
     result: ToolResult
@@ -288,12 +300,18 @@ class Toolbox:
             args = tool.args.model_validate(call.args)
         except ValidationError as e:
             return self._failed(summary, f"bad arguments for {call.tool!r}: {_problems(e)}")
-        used = self._calls.get(tool.name, 0)
+        counter = handover.REQUESTED if tool.name in handover.TOOLS else tool.name
+        used = self._calls.get(counter, 0)
         if tool.max_calls is not None and used >= tool.max_calls:
-            return self._failed(
-                summary, f"{tool.name!r} may be called {tool.max_calls} times per subtask"
+            names = (
+                "make_folder and place_file together"
+                if counter == handover.REQUESTED
+                else repr(tool.name)
             )
-        self._calls[tool.name] = used + 1
+            return self._failed(
+                summary, f"{names} may be called {tool.max_calls} times per subtask"
+            )
+        self._calls[counter] = used + 1
         self.guard()
         if self.screen is not None and (journal := self.journal) is not None:
             replayed_call = journal.replays(tool, args)
@@ -302,7 +320,7 @@ class Toolbox:
         if self.screen is not None and not replayed_call:
             refused = self.screen(tool, args)
             if refused is not None:
-                self._calls[tool.name] = used  # nothing ran: the call is not counted
+                self._calls[counter] = used  # nothing ran: the call is not counted
                 refused = refused[:MAX_ERROR_CHARS]
                 self.record("web_refused", {**summary, "reason": refused})
                 return ToolResult(ok=False, error=f"refused: {refused}")
@@ -317,7 +335,7 @@ class Toolbox:
                 if replayed.result.missing is not None:
                     summary["missing"] = replayed.result.missing
                 self.record("tool_replayed", {**summary, "ok": replayed.result.ok})
-                return replayed.result
+                return private_handover_result(tool.name, replayed.result)
         try:
             output = tool.run(args, self.workspace)
         except (
@@ -344,7 +362,8 @@ class Toolbox:
                 # and work whose lease was lost must leave nothing that looks valid). The
                 # heartbeat renews it, so it still holds for the entry written next.
                 self.guard()
-                self.record(tool.records, summarize(output))
+                details = output if tool.records == handover.REQUESTED else summarize(output)
+                self.record(tool.records, details)
             result = ToolResult(ok=True, output=output)
         if journal is not None:
             result = journal.finish(result)
@@ -543,10 +562,18 @@ class RunCommandArgs(_Args):
     )
 
 
+SANDBOX_NOTE: Final = (
+    "Paths outside /workspace belong to the sandbox and are discarded after the run. "
+    "Even ~, the desktop and the person's folders here are sandbox paths, not paths on "
+    "the person's computer. Use make_folder or place_file when offered to request a handover."
+)
+
+
 def run_command_tool(sandbox: Sandbox) -> Tool[RunCommandArgs]:
     def run(args: RunCommandArgs, workspace: Workspace) -> dict[str, Any]:
         outcome = sandbox.run(args.command, workspace.root, stdin=args.stdin, timeout=args.timeout)
         result: dict[str, Any] = {
+            "sandbox": SANDBOX_NOTE,
             "exit_code": outcome.exit_code,
             "stdout": outcome.stdout,
             "stderr": outcome.stderr,
@@ -569,14 +596,14 @@ def run_command_tool(sandbox: Sandbox) -> Tool[RunCommandArgs]:
         "with no network or access to host files outside the sandbox's mounts. "
         "Time and memory are limited, and file size is limited. The WebAssembly backend runs "
         "only python FILE.py, python -c CODE, python -m pytest, or python -m unittest, without "
-        "packages requiring C extensions. Returns {exit_code, stdout, stderr}; timed_out: true "
+        "packages requiring C extensions. Returns {sandbox, exit_code, stdout, stderr}; timed_out: true "
         "when it was killed (exit_code null). Output retains the tail; stdout_cut / "
         "stderr_cut when the respective stream was cut. "
         "An exit code of 128+N means killed by signal N. The workspace has a quota of files "
         "and bytes: workspace_full says it is over and what to do; stopped says why a run was "
         "stopped (the workspace grew past the quota, or the disk ran low). python3 -m pytest "
         "is available; "
-        "there is no network, so nothing can be pip-installed.",
+        "there is no network, so nothing can be pip-installed. " + SANDBOX_NOTE,
         args=RunCommandArgs,
         permission=Permission.SHELL,
         run=run,
@@ -861,6 +888,70 @@ def read_node_tool(knowledge: Knowledge) -> Tool[ReadNodeArgs]:
     )
 
 
+class MakeFolderArgs(_Args):
+    path: str = Field(
+        min_length=1,
+        max_length=1024,
+        description="Destination under ~/…. Prefer the aliases Desktop/…, Documents/…, "
+        "Downloads/…, Pictures/…, Music/… and Videos/… for those folders.",
+    )
+
+
+class PlaceFileArgs(MakeFolderArgs):
+    source: str = Field(
+        min_length=1, max_length=1024, description="Workspace-relative file to copy."
+    )
+
+
+_HANDOVER_NOTE = (
+    "Nothing has been done on the person's computer. The request waits for the person's "
+    "confirmation after the task. Say that it waits for confirmation."
+)
+_PLACE_FILE_NOTE = (
+    "Call place_file after the last change to the source. A later change voids the request."
+)
+
+
+def _handover(
+    op: handover.Operation, path: str, workspace: Workspace, source: str | None = None
+) -> dict[str, Any]:
+    try:
+        request = handover.request(op, path, workspace, source)
+    except handover.Refused as e:
+        raise ToolError(e.code) from e
+    except (OSError, RuntimeError) as e:
+        raise ToolError("io_error") from e
+    note = _HANDOVER_NOTE
+    if op == "place_file":
+        note += " " + _PLACE_FILE_NOTE
+    return {**request.model_dump(exclude_none=True), "note": note}
+
+
+MAKE_FOLDER = Tool(
+    name="make_folder",
+    description="Request a new folder on the person's computer. " + _HANDOVER_NOTE,
+    args=MakeFolderArgs,
+    permission=Permission.FS_OUTSIDE,
+    run=lambda args, workspace: _handover("make_folder", args.path, workspace),
+    repeatable=True,
+    max_calls=20,
+    records=handover.REQUESTED,
+)
+PLACE_FILE = Tool(
+    name="place_file",
+    description="Request copying a workspace file to a new path on the person's computer. "
+    + _HANDOVER_NOTE
+    + " "
+    + _PLACE_FILE_NOTE,
+    args=PlaceFileArgs,
+    permission=Permission.FS_OUTSIDE,
+    run=lambda args, workspace: _handover("place_file", args.path, workspace, args.source),
+    repeatable=True,
+    max_calls=20,
+    records=handover.REQUESTED,
+)
+
+
 def builtin_registry(
     sandbox: Sandbox | None = None,
     web: Web | None = None,
@@ -881,6 +972,8 @@ def builtin_registry(
             run_command_tool(sandbox if sandbox is not None else Sandbox()),
             *web_tools(web if web is not None else Web()),
             suggest_model_tool(models),
+            MAKE_FOLDER,
+            PLACE_FILE,
             read_node_tool(knowledge if knowledge is not None else lambda path: None),
         ]
     )

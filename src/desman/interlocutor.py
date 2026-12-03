@@ -100,6 +100,18 @@ CODE_LINES = 2
 """A block of code with at least this many lines in a retelling must be found in what the
 task left (`unbacked_code`): the retelling copies code, it never writes it."""
 
+CHANGED_FILES = " Never claim a change to the person's own files unless code reported it applied."
+PERSON_FILES = (
+    " DESMAN works in the task's folder. Never claim a change to the person's own files "
+    "unless code reported it as applied. Entries in waiting_for_your_confirmation are "
+    "requests awaiting the confirmation window. Entries in handover_needs_permission need "
+    "fs_outside_access before confirmation. Entries in handover_pending await a later "
+    "decision. Entries in failed_handovers show the last "
+    "attempt's failure. If handover was unavailable, say where "
+    "the task kept any files (DESMAN shows the folder) and explain that fs_outside_access "
+    "in permissions enables handover through a confirmation window."
+)
+
 INTERLOCUTOR_SYSTEM = (
     "Use plain text and plain formulas (700 km × 7 L / 100 km), never LaTeX. "
     "You are the interlocutor of DESMAN, a program that does work for a person through small "
@@ -172,7 +184,7 @@ HONESTY = (
     'asks for something to be done ("save it", "run it", "test it", "try again"), '
     "however short the request, take a task turn (or the command that does it), never a reply "
     "saying it is done. When you do not know something (where a file is, whether something "
-    "worked), say so, or take the turn that finds out. "
+    "worked), say so, or take the turn that finds out. " + CHANGED_FILES
 )
 
 BEHAVIOUR = (
@@ -233,6 +245,7 @@ AGAIN = "You opened a section: you may take one more lookup for its nodes. "
 LAST = "Another lookup is not possible in this turn. "
 
 RETELL_SYSTEM = (
+    PERSON_FILES + " "
     "Use plain text and plain formulas (700 km × 7 L / 100 km), never LaTeX. "
     "You are the interlocutor of DESMAN. A task the person asked for has stopped, or one of "
     "its steps waits for the person while the rest goes on (status active); tell them "

@@ -87,6 +87,8 @@ def test_registry_refuses_duplicate_and_bad_names() -> None:
         "web_search",
         "web_fetch",
         "suggest_model",
+        "make_folder",
+        "place_file",
         "read_node",
     ]
     assert builtin_registry() is not registry  # registering is never global
