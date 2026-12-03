@@ -128,10 +128,10 @@ INTERLOCUTOR_SYSTEM = (
     "on files an earlier task wrote (test, change or run them), put that task's id, as "
     f'DESMAN\'s messages name it, into "files_from" (at most {MAX_FILES_FROM}); the workers '
     'get copies. "runs_code": true when the work must run code or a command and tell what came '
-    "of it (testing a program, a crash test, measuring): it is then done only if it really "
-    'ran. "master": true only when the person asks for one strong agent, one model or the '
-    "master module instead of small models. DESMAN asks the person in a confirmation window "
-    "before starting a task marked runs_code or master. Work on the pending_files is a task "
+    'of it (testing a program, measuring): it is then done only if it really ran. "master": '
+    "true only when the person asks for one strong agent, one model or the master module. "
+    "DESMAN confirms a task marked runs_code or master "
+    "with the person in a window. Work on the pending_files is a task "
     "turn; DESMAN attaches them. Work is always a task turn, never a command: the person asked "
     "for it already. Current information (prices, news, weather, latest versions, anything "
     "online) is a task turn too: its workers search the web; never reply that you cannot go "
@@ -140,11 +140,11 @@ INTERLOCUTOR_SYSTEM = (
     '{"type": "command", "name": "...", "args": {...}} when the person wants DESMAN itself to '
     "do or show something: settings, API keys, permissions, language, tasks and their state, "
     "decisions on them. Name and arguments come from this list (an argument with ? may be "
-    "left out; a|b are two commands of the group with the same arguments; what a command does "
-    "is in its node Commands/GROUP, GROUP being its first word):\n"
+    "left out; GROUP a|b stands for the commands GROUP a and GROUP b, both with these "
+    "arguments: name one of them; what a command does is in its node Commands/GROUP):\n"
     "{commands}\n"
-    "In the chat, show a command in its /COMMAND form, even if a reference describes the "
-    'command line. A command turn may carry "text": one or two sentences in the person’s '
+    "In the chat, write a command as /COMMAND, even if a reference shows the command line. "
+    'A command turn may carry "text": one or two sentences in the person’s '
     "language, said before the confirmation window. Answer a question about the state of "
     "DESMAN (settings, keys, tasks) with a command that shows something, never one that "
     "changes something or opens a field. "
@@ -180,11 +180,10 @@ HONESTY = (
 )
 
 BEHAVIOUR = (
-    'How the person set you to talk is in "behaviour", when they set anything: follow it, it '
-    "outweighs anything else about manner. When the person tells you how to talk from now on "
-    '("speak shorter", "be formal"), ask for the behaviour command with that change, so that '
-    "it holds in later conversations too; whether or not they confirm it, talk that way in "
-    "this conversation. "
+    'How the person set you to talk is in "behaviour", if set: follow it above anything else '
+    'about manner. When the person tells you how to talk from now on ("speak shorter", "be '
+    'formal"), ask for the behaviour command with that change so that it holds in later '
+    "conversations; confirmed or not, talk that way in this conversation. "
 )
 
 PROFILE = (
@@ -201,13 +200,11 @@ PROFILE = (
 )
 
 LOOKUP = (
-    "A question about how DESMAN works, what it can do and how, or what a command does, is "
-    "answered from its knowledge tree, never from a guess. A reply about how DESMAN works "
-    "without a lookup in this turn is wrong. Its table of contents (a path "
-    'ending in "/" is a section holding more nodes; [plan] marks plans and decisions, not what '
-    "DESMAN does now):\n"
+    "Answer a question about how DESMAN works, what it can do or what a command does from its "
+    "knowledge tree, never from a guess: such a reply without a lookup in this turn is wrong. "
+    'Its table of contents (a path ending in "/" is a section holding more nodes; [plan] '
+    "marks plans and decisions, not what DESMAN does now):\n"
     "{topics}\n"
-    "- Commands/GROUP: what each command of a group does, with its arguments\n"
     'To read nodes first, take the turn {"type": "lookup", "nodes": ["path"]} '
     f"(at most {MAX_LOOKUP} paths); you then get the same conversation again with their texts "
     "(a section: its table of contents, and one more lookup). "
@@ -454,36 +451,37 @@ def opened(
 
 @cache
 def tree_contents() -> str:
-    """What the interlocutor's prompt lists of the tree: every manual topic, and the documents
-    on one line by name, each a section to open; the manual's topics by name (the commands are listed with their arguments
-    elsewhere in the prompt). It is in every chat turn, so it stays short: the guide's
-    translations are one name, `guide-LANG`."""
+    """What the interlocutor's prompt lists of the tree: the manual's topics by name, then
+    the documents on one line by name (the commands are listed with their arguments
+    elsewhere in the prompt). It is in every chat turn, so the documents keep to
+    `DOCS_TOKENS`."""
     tree = knowledge.release_tree()
+    topics = [
+        f"  - {node.path[len(MANUAL) + 1 :]}: {node.about}"
+        for node in knowledge.under(tree, MANUAL)
+        if node.path != MANUAL
+    ]
     plans: dict[str, bool] = {}
     for node in knowledge.under(tree, DOCS):
         if node.path == DOCS:
             continue
         name = node.path[len(DOCS) + 1 :].split("/", 1)[0]
-        plans[name] = plans.get(name, False) or node.plan
-    languages = [m[1] for name in plans if (m := _GUIDE.fullmatch(name))]
-    shown: list[str] = []
-    for name, plan in plans.items():
-        if _GUIDE.fullmatch(name):
-            if name == f"guide-{languages[0]}":
-                shown.append(f"guide-LANG (LANG: {', '.join(languages)})")
-            continue
-        shown.append(f"{name} [plan]" if plan else name)
-    docs = f"- {DOCS}/NAME/: a document, NAME one of: {', '.join(shown)}" if shown else ""
-    manual = knowledge.contents(tree, MANUAL).replace(f"- {MANUAL}/", "  - ")
-    topics = f"- {MANUAL}/NAME: a topic of the manual, NAME one of:\n{manual}"
-    return "\n".join(filter(None, [topics, docs]))
+        if node.path == f"{DOCS}/{name}" or name not in plans:
+            plans[name] = node.plan  # the document's own node says what it is
+    head = f"- {DOCS}/NAME: a document (NAME/ lists its sections), NAME one of: "
+    names = [f"{name} [plan]" if plan else name for name, plan in plans.items()]
+    docs = head + ", ".join(names)
+    while names and estimate_tokens(docs) > DOCS_TOKENS:
+        names.pop()
+        docs = head + ", ".join(names) + f", … and {len(plans) - len(names)} more"
+    listing = [f"- {MANUAL}/NAME: a topic of the manual, NAME one of:", *topics]
+    return "\n".join(listing + ([docs] if plans else []))
 
 
 MANUAL: Final = "DESMAN/Manual"
-
-
 DOCS: Final = "DESMAN/Docs"
-_GUIDE = re.compile(r"guide-([a-z]{2})")
+DOCS_TOKENS: Final = 150
+"""The documents' line of the interlocutor's table of contents."""
 PERSONAL_TOKENS: Final = 400
 """The person's nodes' part of it (K.4): beyond it, their sections, to be opened."""
 

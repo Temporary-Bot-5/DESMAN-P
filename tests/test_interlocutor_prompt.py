@@ -1,0 +1,69 @@
+"""The interlocutor's turn prompt is sent with every chat message: it must leave room for the
+conversation within the smallest request limit of a chat model (Groq qwen: 6000 tokens, as the
+router estimates them). It was over that limit once, and the chat silently skipped qwen. What
+it shortens must still name real commands and nodes."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from desman import commands, interlocutor, knowledge
+from desman.config import Behaviour
+from desman.core.sessions import History
+from desman.llm import catalog, router
+from desman.llm.fake import FakeLLM
+
+ROOM_FOR_THE_CONVERSATION = 500
+"""Tokens of the smallest request limit left for the first messages (a longer conversation
+moves to a model with a larger limit). The operator's extra commands take part of it."""
+
+
+@pytest.mark.parametrize("operator_access", [False, True])
+def test_the_turn_prompt_leaves_room_for_the_conversation(
+    monkeypatch: pytest.MonkeyPatch, operator_access: bool
+) -> None:
+    monkeypatch.setattr(interlocutor, "has_operator_key", lambda: operator_access)
+    talker = interlocutor.Interlocutor(
+        FakeLLM(), "en", profile=[], behaviour=Behaviour(length="short"), nodes=()
+    )
+    request = talker.build_request(History(summary=None, messages=[]))
+    smallest = min(
+        m.request_tokens
+        for models in catalog.CATALOG.values()
+        for m in models
+        if m.request_tokens is not None
+    )
+    room = 0 if operator_access else ROOM_FOR_THE_CONVERSATION
+    assert router.estimated_tokens(request) + room <= smallest
+
+
+def test_every_name_of_a_merged_command_line_is_a_command() -> None:
+    listing = commands.for_model(about=False)
+    merged = 0
+    for line in listing.splitlines():
+        words = line[2:].split(" {", 1)[0].split(" ", 1)
+        if len(words) == 2 and "|" in words[1]:
+            merged += 1
+            for rest in words[1].split("|"):
+                assert commands.find(f"{words[0]} {rest}") is not None, line
+        else:
+            assert commands.find(" ".join(words)) is not None, line
+    assert merged
+    assert "- retry {" in listing and "- accept {" in listing  # one-word commands stay apart
+    assert '"' not in re.sub(r'"[a-z_]+"', "", listing)  # argument names unquoted
+
+
+def test_every_document_and_topic_listed_can_be_looked_up() -> None:
+    tree = knowledge.release_tree()
+    contents = interlocutor.tree_contents()
+    topics = re.findall(r"^  - ([^:]+):", contents, re.M)
+    docs = contents.rsplit("NAME one of: ", 1)[1].split(", ")
+    assert topics and len(docs) > 5 and "ADR [plan]" in docs
+    for topic in topics:
+        assert knowledge.resolve(tree, f"DESMAN/Manual/{topic}") is not None, topic
+    for doc in docs:
+        name = doc.removesuffix(" [plan]")
+        assert knowledge.resolve(tree, f"DESMAN/Docs/{name}") is not None, name
+        assert knowledge.resolve(tree, f"DESMAN/Docs/{name}/") is not None, name

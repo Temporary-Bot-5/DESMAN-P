@@ -3752,14 +3752,13 @@ def for_model(about: bool = True, *, operator_access: bool = True) -> str:
             lines.append(f"- {shown}: {entry.about}")
             continue
         group, _, rest = entry.name.partition(" ")
-        group, rest = (group, rest) if rest else ("", group)
         last = merged[-1] if merged else None
-        if last and last[0] == group and last[2] == signature:
+        if rest and last and last[0] == group and last[1] and last[2] == signature:
             last[1].append(rest)
         else:
-            merged.append((group, [rest], signature))
+            merged.append((group, [rest] if rest else [], signature))
     for group, rests, signature in merged:
-        name = " ".join(filter(None, [group, "|".join(rests)]))
+        name = f"{group} {'|'.join(rests)}" if rests else group
         lines.append(f"- {name}" if signature == "{}" else f"- {name} {signature}")
     return "\n".join(lines)
 
@@ -3775,26 +3774,22 @@ def _signature(args: type[Args], excluded: tuple[str, ...] = (), *, compact: boo
         if name in excluded:
             continue
         optional = "" if name in required else "?"
-        if compact:
-            kind = _type(prop)
-            for long, short in _SHORT.items():
-                kind = re.sub(rf"(?<![\w\"]){long}(?![\w\"])", short, kind)
-            parts.append(f"{name}{optional}: {kind}")
-        else:
-            parts.append(f'"{name}"{optional}: {_type(prop)}')
+        shown = name if compact else f'"{name}"'
+        parts.append(f"{shown}{optional}: {_type(prop, compact)}")
     return "{" + ", ".join(parts) + "}"
 
 
-def _type(prop: dict[str, Any]) -> str:
+def _type(prop: dict[str, Any], compact: bool = False) -> str:
     if "enum" in prop:
         return "|".join(json.dumps(v) for v in prop["enum"])
     if "const" in prop:
         return json.dumps(prop["const"])
     if "anyOf" in prop:
-        return "|".join(_type(p) for p in prop["anyOf"] if p.get("type") != "null")
+        return "|".join(_type(p, compact) for p in prop["anyOf"] if p.get("type") != "null")
     if prop.get("type") == "array":
-        return f"[{_type(prop.get('items', {}))}]"
-    return str(prop.get("type", "any"))
+        return f"[{_type(prop.get('items', {}), compact)}]"
+    kind = str(prop.get("type", "any"))
+    return _SHORT.get(kind, kind) if compact else kind
 
 
 # ── What the chat records ────────────────────────────────────────────────────
