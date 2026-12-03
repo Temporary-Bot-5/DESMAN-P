@@ -541,7 +541,7 @@ def test_described_malfunction_offers_a_report(
     chat.session_id = session
     chat._message(text)
     [request] = provider.calls
-    assert "offer to report it with a report chat command turn" in request.messages[0].content
+    assert "offer the command report chat with scope chat" in request.messages[0].content
     if confirm:
         [submission] = sent
         report = submission["signed"]["report"]

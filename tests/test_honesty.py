@@ -468,7 +468,7 @@ def test_the_interlocutor_is_told_it_never_did_anything(fake: FakeLLM) -> None:
     fake.on(CHAT, '{"type": "reply", "text": "I cannot save it myself."}')
     chat("save the code there")
     system = fake.calls[0].messages[0].content
-    assert "never says that something was done, saved" in system
+    assert "never says that something was or will be done, saved" in system
     assert '"files_from"' in system
 
 

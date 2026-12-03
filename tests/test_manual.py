@@ -285,6 +285,6 @@ def test_prompt_routes_reports_and_network_questions(
     request = Interlocutor(FakeLLM(), "en", None).build_request(History(summary=None, messages=[]))
     system = request.messages[0].content
     assert "desman-global messenger (global messages)" not in system
-    assert "offer to report it with a report chat command turn" in system
+    assert "offer the command report chat with scope chat" in system
     assert "global status command describes this node's state" in system
     assert ("Use operator nodes for the network's node list or count." in system) == operator_access
