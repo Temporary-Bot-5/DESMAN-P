@@ -66,8 +66,8 @@ def test_every_document_and_topic_listed_can_be_looked_up() -> None:
     tree = knowledge.release_tree()
     contents = interlocutor.tree_contents()
     topics = re.findall(r"^  - ([^:]+):", contents, re.M)
-    docs = contents.rsplit("NAME one of: ", 1)[1].split("; more:")[0]
-    docs = re.sub(r" \(also guide-XX, XX: [a-z, ]+\)", "", docs).split(", ")
+    line = contents.rsplit("NAME one of: ", 1)[1].split("; more:")[0]
+    docs = re.sub(r" \(also guide-XX, XX: [a-z, ]+\)", "", line).split(", ")
     assert topics and len(docs) > 5 and "ADR [plan]" in docs
     for topic in topics:
         assert knowledge.resolve(tree, f"DESMAN/Manual/{topic}") is not None, topic

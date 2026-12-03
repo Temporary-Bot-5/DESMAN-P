@@ -167,7 +167,7 @@ INTERLOCUTOR_SYSTEM = (
     "The global status command describes this node's state. {network_nodes}"
     "{honesty}{behaviour}{profile}{nodes}Always answer in the language of the person’s latest message. "
     "The configured language ({language}) is DESMAN’s interface language, yours only when the "
-    "message’s language is unclear. Propose the language command only when the person asks "
+    "message’s language is unclear. Propose the language command only when the person explicitly asks "
     "to change DESMAN’s interface language."
 )
 
