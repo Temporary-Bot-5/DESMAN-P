@@ -1351,10 +1351,8 @@ def test_typed_apply_shows_preview_before_copy(
     assert target.exists() is (answer is True)
     if answer is None:
         assert handover.pending(store, task)
-        assert operator.entries(store.conn)[-1].action == "operator_declined"
-        assert results == [
-            f'handover apply {{"task": "{store.short_id(task)}"}}: the person declined.'
-        ]
+        assert all(e.action != "operator_declined" for e in operator.entries(store.conn))
+        assert results == [handover_cli.postponed(store.short_id(task))]
         assert shown[-1] == handover_cli.postponed(store.short_id(task))
 
 
@@ -1839,3 +1837,19 @@ def test_cli_handover_preview_uses_literal_ui_output(
         assert ui.chat_hint(literal) != literal
         handover_cli._decide(task, None, apply=True, as_json=False)
     assert shown == [("out", literal), ("warn", literal), ("note", literal)]
+
+
+def test_yes_looks_again_after_the_person_fixed_what_the_window_warned_of(
+    store: Store, home: Path
+) -> None:
+    task = _task(store)
+    Workspace(workspace_root_for(store.conn), task).write("note.txt", "new")
+    _accept(store, _request(store, task, "~/note.txt", "note.txt"))
+    target = home / "note.txt"
+    target.write_text("old")
+    [shown] = handover.prepare(store, handover.pending(store, task))
+    assert shown.refusal == "exists"  # what the window warned of
+    target.unlink()  # the person moves the old file away, then says yes
+    [decision] = handover.decide(store, [shown], apply=True, allowed=True)
+    assert decision.state == "applied"
+    assert target.read_text() == "new"

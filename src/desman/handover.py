@@ -757,6 +757,12 @@ def decide(
                     continue
                 if apply and item.resolved is None and item.refusal is None:
                     [item] = prepare(store, [item])
+                elif apply and item.refusal is not None and item.refusal not in PERMANENT_REFUSALS:
+                    # The window warned of something the person may have fixed since: look again.
+                    [fresh] = prepare(store, [original])
+                    if item.resolved is not None and fresh.resolved not in (None, item.resolved):
+                        fresh = fresh.model_copy(update={"refusal": "destination_changed"})
+                    item = fresh
                 state: State
                 if not apply:
                     state, reason = "declined", None

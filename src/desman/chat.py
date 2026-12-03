@@ -1262,19 +1262,21 @@ class Chat:
         if made.done and made.exit_message is not None:
             self.exit_requested = True
             ui.out(Text(made.exit_message))
+        if postponed_handover and isinstance(args, commands.TaskArgs):
+            # Nothing was decided: the requests still wait (no "declined" in the journal).
+            later = handover_cli.postponed(args.task)
+            ui.note(later)
+            self._result(later, None, config)
+            return False, "cancelled"
         if not run_attempted and (typed or kind is not commands.Kind.READ):
             self._journal(entry, args, made.done, before, typed=typed)
         if not made.done:
-            if not postponed_handover:
-                ui.note(t("Nothing changed."))
+            ui.note(t("Nothing changed."))
             self._result(
                 t("{command}: the person declined.", command=command),
                 None,
                 config,
             )
-            if postponed_handover and isinstance(args, commands.TaskArgs):
-                ui.note(handover_cli.postponed(args.task))
-                return False, "cancelled"
         elif made.data is not None or typed:
             self._result(
                 t("The person ran {command}.", command=command)
