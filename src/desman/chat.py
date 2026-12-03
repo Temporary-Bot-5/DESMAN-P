@@ -1094,6 +1094,7 @@ class Chat:
             return False, "failed"
 
         task_started = False
+        postponed_handover = False
         run_attempted = False
         start_failure: str | None = None
         run_urls: list[str] | None = None
@@ -1247,10 +1248,11 @@ class Chat:
             )
             return False, "failed"
         except (ui.Cancelled, click.Abort):
-            if entry.name == "handover apply" and isinstance(args, commands.TaskArgs):
-                ui.note(handover_cli.postponed(args.task))
-                return False, "cancelled"
-            ui.out("")
+            postponed_handover = entry.name == "handover apply" and isinstance(
+                args, commands.TaskArgs
+            )
+            if not postponed_handover:
+                ui.out("")
             if run_attempted:
                 return False, "cancelled"
             made = commands.Outcome({"declined": True}, done=False)
@@ -1263,12 +1265,16 @@ class Chat:
         if not run_attempted and (typed or kind is not commands.Kind.READ):
             self._journal(entry, args, made.done, before, typed=typed)
         if not made.done:
-            ui.note(t("Nothing changed."))
+            if not postponed_handover:
+                ui.note(t("Nothing changed."))
             self._result(
                 t("{command}: the person declined.", command=command),
                 None,
                 config,
             )
+            if postponed_handover and isinstance(args, commands.TaskArgs):
+                ui.note(handover_cli.postponed(args.task))
+                return False, "cancelled"
         elif made.data is not None or typed:
             self._result(
                 t("The person ran {command}.", command=command)

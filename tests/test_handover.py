@@ -6,11 +6,12 @@ import errno
 import json
 import os
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, BinaryIO
 
 import click
 import pytest
@@ -23,6 +24,7 @@ from desman.chat import Chat
 from desman.cli import cli
 from desman.config import ConfigError, Permissions, open_config
 from desman.core import db, diag, effects, operator, protected, sessions
+from desman.core.coordinator import Coordinator, Review, Success, Verdict, Work
 from desman.core.models import Subtask, SubtaskSpec, TaskSpec
 from desman.core.policy import (
     Access,
@@ -937,11 +939,11 @@ def test_decisions_survive_interruption_without_holding_db_lock(
     requests = handover.prepare(store, handover.pending(store, task))
     write = handover._write
 
-    def interrupted(target: Path, data: bytes | None, request_id: str) -> None:
+    def interrupted(target: Path, source: BinaryIO | None, request: handover.Request) -> None:
         assert not store.conn.in_transaction
         if target.name == "second":
             raise KeyboardInterrupt
-        write(target, data, request_id)
+        write(target, source, request)
 
     with monkeypatch.context() as scoped:
         scoped.setattr(handover, "_write", interrupted)
@@ -1166,8 +1168,8 @@ def test_file_publish_retry_after_interruption(
     _accept(store, _request(store, task, "~/note.txt", "note.txt"))
     write = handover._write
 
-    def interrupt(target: Path, data: bytes | None, request_id: str) -> None:
-        write(target, data, request_id)
+    def interrupt(target: Path, source: BinaryIO | None, request: handover.Request) -> None:
+        write(target, source, request)
         raise KeyboardInterrupt
 
     with monkeypatch.context() as scoped:
@@ -1233,15 +1235,24 @@ def test_windows_publish_falls_back_to_no_overwrite_rename(
         Path(dst).write_bytes(Path(src).read_bytes())
         Path(src).unlink()
 
+    workspace = Workspace(home.parent / "data" / "workspaces", "task")
+    workspace.write("hello", "hello")
+    workspace.write("different", "different")
+    first = handover.request("place_file", "~/note.txt", workspace, "hello")
+    second = handover.request("place_file", "~/raced.txt", workspace, "different")
     monkeypatch.setattr(handover, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(os, "supports_dir_fd", set())
     monkeypatch.setattr(os, "link", no_links)
     monkeypatch.setattr(os, "rename", windows_rename)
     target = home / "note.txt"
-    handover._write(target, b"hello", "0" * 32)
+    with workspace.open_read("hello") as source:
+        handover._write(target, source, first)
     assert target.read_bytes() == b"hello"
-    with pytest.raises(handover.Refused, match="exists"):
-        handover._write(home / "raced.txt", b"different", "1" * 32)
+    with (
+        workspace.open_read("different") as source,
+        pytest.raises(handover.Refused, match="exists"),
+    ):
+        handover._write(home / "raced.txt", source, second)
     assert (home / "raced.txt").read_bytes() == b"existing"
     assert len(calls) == 2 and not list(home.glob(".desman-handover-*.part"))
 
@@ -1331,13 +1342,20 @@ def test_typed_apply_shows_preview_before_copy(
     monkeypatch.setattr(ui, "out", capture)
     monkeypatch.setattr(ui, "warn", shown.append)
     monkeypatch.setattr(ui, "confirm", confirm)
-    Chat(Sessions(store.conn), background_tasks=page)._slash(
-        f"/handover apply {store.short_id(task)}"
-    )
+    chat = Chat(Sessions(store.conn), background_tasks=page)
+    results: list[str] = []
+    monkeypatch.setattr(chat, "_result", lambda said, data, config: results.append(said))
+    monkeypatch.setattr(ui, "note", shown.append)
+    chat._slash(f"/handover apply {store.short_id(task)}")
     assert len(windows) == 1
     assert target.exists() is (answer is True)
     if answer is None:
         assert handover.pending(store, task)
+        assert operator.entries(store.conn)[-1].action == "operator_declined"
+        assert results == [
+            f'handover apply {{"task": "{store.short_id(task)}"}}: the person declined.'
+        ]
+        assert shown[-1] == handover_cli.postponed(store.short_id(task))
 
 
 @pytest.mark.parametrize("stale_type", ["file", "link", "folder"])
@@ -1491,15 +1509,18 @@ def test_reviewer_marks_changed_source_void(store: Store, home: Path) -> None:
         assert row["result"]["output"]["void"] == "source changed after the request"
 
 
-@pytest.mark.parametrize("output", [{}, [], None, {"op": "place_file"}])
-def test_reviewer_marks_malformed_place_file_void(store: Store, home: Path, output: object) -> None:
+@pytest.mark.parametrize("op", ["make_folder", "place_file"])
+@pytest.mark.parametrize(
+    "result", ["null", "{}", '{"ok": true, "output": {}}', '{"ok": true, "output": []}']
+)
+def test_reviewer_marks_malformed_handover_void(store: Store, op: str, result: str) -> None:
     task = _task(store)
     workspace = Workspace(workspace_root_for(store.conn), task)
     workspace.write("note", "hello")
-    sub = _request(store, task, "~/note", "note")
+    sub = _request(store, task, "~/note", "note" if op == "place_file" else None)
     store.conn.execute(
-        "UPDATE effects SET result_json = ? WHERE subtask_id = ? AND tool = 'place_file'",
-        (json.dumps({"ok": True, "output": output}), sub.id),
+        "UPDATE effects SET result_json = ? WHERE subtask_id = ? AND tool = ?",
+        (result, sub.id, op),
     )
     [call] = effects.evidence(store, sub)["tool_results"]
     assert call["result"]["output"] == {"void": "malformed request"}
@@ -1724,3 +1745,97 @@ def test_protected_guard_blocks_handover_apply(
         assert not (home / "blocked").exists()
         [declined] = handover_cli.settle(store, requests, apply=False)
         assert declined.state == "declined"
+
+
+def test_submit_after_replaying_only_prefix_discards_handover_tail(store: Store) -> None:
+    task = _task(store)
+    claimed = store.claim("worker", task_id=task)
+    assert claimed and claimed.lease_token
+    journal = effects.Effects(store, claimed.id, claimed.lease_token)
+    access = executor_access(frozenset({Permission.FS_OUTSIDE}))
+    tools = Toolbox(Workspace(workspace_root_for(store.conn), task), access=access, journal=journal)
+    write = ToolCall(tool="write_file", args={"path": "note", "content": "hello"})
+    assert tools.call(write).ok
+    assert tools.call(ToolCall(tool="place_file", args={"path": "~/note", "source": "note"})).ok
+    store.recover_expired(abandoned=lambda _: True)
+
+    def resume(work: Work) -> Success:
+        assert work.tools is not None
+        assert work.tools.call(write).ok
+        return Success(content={"text": "finished"})
+
+    def review(submitted: Subtask, result: dict[str, Any] | None) -> Review:
+        assert [row["tool"] for row in effects.evidence(store, submitted)["tool_results"]] == [
+            "write_file"
+        ]
+        return Review(verdict=Verdict.ACCEPT)
+
+    Coordinator(store, resume, review, access=access).run(task)
+    assert store.get_subtask(claimed.id).status is S.DONE
+    assert handover.pending(store, task) == []
+    assert store.conn.execute("SELECT tool FROM discarded_effects").fetchone()[0] == "place_file"
+
+
+def test_handover_hashes_sources_in_chunks_and_checks_size_first(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = _task(store)
+    workspace = Workspace(workspace_root_for(store.conn), task)
+    content = "x" * (3 * 64 * 1024)
+    workspace.write("note", content)
+    open_read = Workspace.open_read
+    reads = []
+
+    class BoundedReader:
+        def __init__(self, source: BinaryIO) -> None:
+            self.source = source
+
+        def fileno(self) -> int:
+            return self.source.fileno()
+
+        def read(self, size: int) -> bytes:
+            assert 0 < size <= 64 * 1024
+            reads.append(size)
+            return self.source.read(size)
+
+    @contextmanager
+    def bounded(workspace: Workspace, path: str) -> Iterator[BoundedReader]:
+        with open_read(workspace, path) as source:
+            yield BoundedReader(source)
+
+    monkeypatch.setattr(Workspace, "open_read", bounded)
+    sub = _request(store, task, "~/note", "note")
+    assert len(reads) >= 3
+    _accept(store, sub)
+    pending = handover.pending(store, task)
+    reads.clear()
+    [prepared] = handover.prepare(store, pending)
+    assert prepared.sha256 == sha256(content.encode()).hexdigest()
+    assert len(reads) >= 3
+    workspace.write("note", "different size")
+    reads.clear()
+    [changed] = handover.prepare(store, pending)
+    assert changed.refusal == "source_changed"
+    assert reads == []
+
+
+def test_cli_handover_preview_uses_literal_ui_output(
+    clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    open_config().save(make_config(permissions=Permissions(fs_outside_access=True)))
+    with closing(db.open_db(db.default_db_path())) as conn:
+        store = Store(conn, clock=clock)
+        task = _task(store)
+        _accept(store, _request(store, task, "~/made"))
+    literal = "desman handover list"
+    monkeypatch.setattr(handover_cli, "preview", lambda requests: ([literal], [literal]))
+    monkeypatch.setattr(handover_cli, "t", lambda message: literal)
+    shown = []
+    monkeypatch.setattr(ui, "out", lambda item: shown.append(("out", ui.chat_hint(item.plain))))
+    monkeypatch.setattr(ui, "warn", lambda text: shown.append(("warn", ui.chat_hint(text))))
+    monkeypatch.setattr(ui, "note", lambda text: shown.append(("note", ui.chat_hint(text))))
+
+    with ui.chat_output():
+        assert ui.chat_hint(literal) != literal
+        handover_cli._decide(task, None, apply=True, as_json=False)
+    assert shown == [("out", literal), ("warn", literal), ("note", literal)]

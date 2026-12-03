@@ -792,7 +792,13 @@ class Store:
         return subtask
 
     def submit(
-        self, subtask_id: str, lease: str, content: dict[str, Any], *, kind: str = "result"
+        self,
+        subtask_id: str,
+        lease: str,
+        content: dict[str, Any],
+        *,
+        kind: str = "result",
+        effect_position: int | None = None,
     ) -> Subtask:
         """Executor hands in its result: stores the artifact and moves RUNNING -> REVIEW atomically.
 
@@ -817,6 +823,10 @@ class Store:
                 details={"artifact_attempt": attempt},
                 action="submit",
             )
+            if effect_position is not None:
+                self._discard_handover_tail(
+                    subtask_id, self.executions(subtask_id) - 1, effect_position
+                )
             self.conn.execute(
                 """INSERT INTO artifacts (id, subtask_id, attempt, kind, content_json, created_at)
                    VALUES (?, ?, ?, ?, ?, ?)""",
@@ -842,17 +852,29 @@ class Store:
         return self._add_parts(subtask_id, lease, parts)
 
     def delegate(
-        self, subtask_id: str, lease: str, parts: list[SubtaskSpec], note: str
+        self,
+        subtask_id: str,
+        lease: str,
+        parts: list[SubtaskSpec],
+        note: str,
+        *,
+        effect_position: int | None = None,
     ) -> list[Subtask]:
         """Pause a master while its ordinary subtasks do the work it handed them."""
         if not note.strip() or len(note) > 2000:
             raise ValueError("a delegation note must have 1 to 2000 characters")
         if not 2 <= len(parts) <= MAX_DELEGATED_PARTS:
             raise ValueError(f"a delegation needs 2 to {MAX_DELEGATED_PARTS} parts")
-        return self._add_parts(subtask_id, lease, parts, note=note)
+        return self._add_parts(subtask_id, lease, parts, note=note, effect_position=effect_position)
 
     def _add_parts(
-        self, subtask_id: str, lease: str, parts: list[SubtaskSpec], *, note: str | None = None
+        self,
+        subtask_id: str,
+        lease: str,
+        parts: list[SubtaskSpec],
+        *,
+        note: str | None = None,
+        effect_position: int | None = None,
     ) -> list[Subtask]:
         TaskSpec(goal="parts", subtasks=parts)  # the same graph checks as a task
         if len(parts) < 2:
@@ -889,6 +911,10 @@ class Store:
                 details={"parts": ids} if note is None else {"parts": ids, "note": note},
                 action="decomposed" if note is None else "delegated",
             )
+            if effect_position is not None:
+                self._discard_handover_tail(
+                    subtask_id, self.executions(subtask_id) - 1, effect_position
+                )
             now = self._now()
             for offset, (part_id, part) in enumerate(zip(ids, parts, strict=True)):
                 self.conn.execute(
@@ -1599,6 +1625,25 @@ class Store:
             )
         ]
         return WebTexts(person=plan + notes, private=plan + notes + results + personal, web=web)
+
+    def _discard_handover_tail(self, subtask_id: str, execution: int, ordinal: int) -> None:
+        """Hand-over requests (ADR 0023) the final run never reached: an interrupted run's tail
+        past the position the execution ended at. Only make_folder/place_file rows: they count
+        only when the accepted result made them. Inside the caller's transaction."""
+        self.conn.execute(
+            """INSERT INTO discarded_effects
+               SELECT subtask_id, execution, ordinal, tool, result_json, finished_at,
+                      continuation_json
+               FROM effects WHERE subtask_id = ? AND execution = ? AND ordinal >= ?
+               AND tool IN ('make_folder', 'place_file')
+               AND state = 'done' AND json_extract(result_json, '$.ok') = 1""",
+            (subtask_id, execution, ordinal),
+        )
+        self.conn.execute(
+            """DELETE FROM effects WHERE subtask_id = ? AND execution = ? AND ordinal >= ?
+               AND tool IN ('make_folder', 'place_file')""",
+            (subtask_id, execution, ordinal),
+        )
 
     def start_effect(
         self,

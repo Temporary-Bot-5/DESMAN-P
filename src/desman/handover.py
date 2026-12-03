@@ -13,10 +13,10 @@ import stat
 import sys
 import unicodedata
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from hashlib import file_digest, sha256
 from pathlib import Path, PureWindowsPath
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, BinaryIO, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -325,41 +325,50 @@ def resolve(
     return target
 
 
-def _source(root: Path, item: Pending) -> bytes:
-    if item.source is None:
+@contextmanager
+def _source(root: Path, task_id: str, path: str | None) -> Iterator[BinaryIO]:
+    if path is None:
         raise Refused("source_changed")
-    try:
-        if not (root / item.task_id).is_dir():
-            raise Refused("source_missing")
-        return Workspace(root, item.task_id).read(item.source)
-    except (FileNotFoundError, NotADirectoryError) as e:
-        raise Refused("source_missing") from e
-    except PathEscapeError as e:
-        raise Refused("source_changed") from e
+    with ExitStack() as stack:
+        try:
+            if not (root / task_id).is_dir():
+                raise Refused("source_missing")
+            source = stack.enter_context(Workspace(root, task_id).open_read(path))
+        except (FileNotFoundError, NotADirectoryError) as e:
+            raise Refused("source_missing") from e
+        except PathEscapeError as e:
+            raise Refused("source_changed") from e
+        yield source
 
 
-def _source_fingerprint(data: bytes, request: Request) -> tuple[int, str]:
-    size, digest = len(data), sha256(data).hexdigest()
-    if (size, digest) != (request.size, request.sha256):
+def _source_fingerprint(
+    source: BinaryIO, expected: Request | None = None, *, copy_to: BinaryIO | None = None
+) -> tuple[int, str]:
+    if expected is not None and os.fstat(source.fileno()).st_size != expected.size:
         raise Refused("source_changed")
-    return size, digest
+    size = 0
+    digest = sha256()
+    for chunk in iter(lambda: source.read(64 * 1024), b""):
+        size += len(chunk)
+        if expected is not None and expected.size is not None and size > expected.size:
+            raise Refused("source_changed")
+        digest.update(chunk)
+        if copy_to is not None:
+            copy_to.write(chunk)
+    fingerprint = (size, digest.hexdigest())
+    if expected is not None and fingerprint != (expected.size, expected.sha256):
+        raise Refused("source_changed")
+    return fingerprint
 
 
 def source_matches(root: Path, task_id: str, request: Request) -> bool:
     """Check the current source against the fingerprint recorded by place_file."""
-    if request.source is None or request.size is None or not (root / task_id).is_dir():
-        return False
     try:
-        workspace = Workspace(root, task_id)
-        with workspace.open_read(request.source) as source:
-            if os.fstat(source.fileno()).st_size != request.size:
-                return False
-            digest = sha256()
-            for chunk in iter(lambda: source.read(64 * 1024), b""):
-                digest.update(chunk)
-            return digest.hexdigest() == request.sha256
-    except (OSError, PathEscapeError):
+        with _source(root, task_id, request.source) as source:
+            _source_fingerprint(source, request)
+    except (OSError, Refused):
         return False
+    return True
 
 
 def _existing_copy(name: str, parent: int | None, size: int, digest: str) -> bool:
@@ -400,8 +409,8 @@ def prepare(store: Store, requests: list[Pending]) -> list[Pending]:
             alias_target, target, home = _target(item.path)
             resolved = str(target)
             if item.op == "place_file":
-                data = _source(root, item)
-                size, digest = _source_fingerprint(data, item)
+                with _source(root, item.task_id, item.source) as source:
+                    size, digest = _source_fingerprint(source, item)
             _check_destination(target, item.op, home, allow_file=True)
             _check_protected(alias_target, root.parent, resolved=target.resolve())
             if size is not None and digest is not None:
@@ -428,9 +437,15 @@ def prepare(store: Store, requests: list[Pending]) -> list[Pending]:
 def request(op: Operation, path: str, workspace: Workspace, source: str | None = None) -> Request:
     target = _destination(path, Path.home())
     _check_protected(target, workspace.root.parent.parent)
+    size = digest = None
     try:
-        data = workspace.read(source) if source is not None else None
+        if source is not None:
+            with workspace.open_read(source) as file:
+                size, digest = _source_fingerprint(file)
     except FileNotFoundError as e:
+        # Windows reports a folder opened as a file this way too.
+        if source is not None and (workspace.root / source).is_dir():
+            raise Refused("source_invalid") from e
         raise Refused("source_missing") from e
     except (PathEscapeError, OSError) as e:
         raise Refused("source_invalid") from e
@@ -439,8 +454,8 @@ def request(op: Operation, path: str, workspace: Workspace, source: str | None =
         op=op,
         path=path,
         source=source,
-        size=len(data) if data is not None else None,
-        sha256=sha256(data).hexdigest() if data is not None else None,
+        size=size,
+        sha256=digest,
     )
 
 
@@ -581,12 +596,12 @@ def _remove_temp(temp: str, parent: int | None) -> None:
         os.unlink(temp, dir_fd=parent)
 
 
-def _write(target: Path, data: bytes | None, request_id: str) -> None:
+def _write(target: Path, source: BinaryIO | None, request: Request) -> None:
     with _parent(target) as parent:
         name = target.name if parent is not None else str(target)
         if parent is None:
             _check_destination(target.parent, "make_folder", Path.home().resolve())
-        if data is None:
+        if source is None:
             try:
                 os.mkdir(name, dir_fd=parent)
             except FileExistsError:
@@ -600,23 +615,23 @@ def _write(target: Path, data: bytes | None, request_id: str) -> None:
                             raise Refused("exists") from e
                         raise
             return
-        temp_name = f".desman-handover-{request_id}.part"
+        temp_name = f".desman-handover-{request.request_id}.part"
         temp = temp_name if parent is not None else str(target.with_name(temp_name))
         _remove_temp(temp, parent)
-        digest = sha256(data).hexdigest()
-        if _existing_copy(name, parent, len(data), digest):
+        assert request.size is not None and request.sha256 is not None
+        if _existing_copy(name, parent, request.size, request.sha256):
             return
         flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | BINARY
         fd = os.open(temp, flags, 0o644, dir_fd=parent)
         try:
             with os.fdopen(fd, "wb") as file:
-                file.write(data)
+                _source_fingerprint(source, request, copy_to=file)
                 file.flush()
                 os.fsync(file.fileno())
             try:
                 _publish(temp, name, parent)
             except FileExistsError:
-                if not _existing_copy(name, parent, len(data), digest):
+                if not _existing_copy(name, parent, request.size, request.sha256):
                     raise Refused("exists") from None
         finally:
             with suppress(FileNotFoundError):
@@ -676,21 +691,23 @@ def _apply(root: Path, item: Pending, original: Request) -> tuple[State, Reason 
     if item.refusal in PERMANENT_REFUSALS:
         return "refused", item.refusal
     try:
-        data = None
-        if item.op == "place_file":
-            data = _source(root, item)
-            fingerprint = _source_fingerprint(data, original)
-            if (item.refusal is None or item.sha256 is not None) and fingerprint != (
-                item.size,
-                item.sha256,
-            ):
-                raise Refused("source_changed")
-        if item.refusal is not None:
-            raise Refused(item.refusal)
-        target = resolve(item.path, item.op, extra_data=root.parent, allow_file=True)
-        if str(target) != item.resolved:
-            raise Refused("destination_changed")
-        _write(target, data, item.request_id)
+        with (
+            _source(root, item.task_id, item.source) if item.op == "place_file" else nullcontext()
+        ) as source:
+            if source is not None:
+                fingerprint = _source_fingerprint(source, original)
+                if (item.refusal is None or item.sha256 is not None) and fingerprint != (
+                    item.size,
+                    item.sha256,
+                ):
+                    raise Refused("source_changed")
+                source.seek(0)
+            if item.refusal is not None:
+                raise Refused(item.refusal)
+            target = resolve(item.path, item.op, extra_data=root.parent, allow_file=True)
+            if str(target) != item.resolved:
+                raise Refused("destination_changed")
+            _write(target, source, original)
     except OSError as e:
         code = _write_error(e, item.op)
         return ("refused" if code in PERMANENT_REFUSALS else "failed"), code

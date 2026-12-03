@@ -825,20 +825,20 @@ def _evidence_text(
         return json.dumps(item.content, ensure_ascii=False, sort_keys=True)
     result_json = str(item["result_json"] or "null")
     tool = item["tool"]
-    if tool in handover.TOOLS and (
-        result_json != "null" or (tool == "place_file" and item["state"] == "done")
-    ):
+    if tool in handover.TOOLS and (result_json != "null" or item["state"] == "done"):
         request = None
         try:
             result = ToolResult.model_validate_json(result_json)
             cleaned = private_handover_result(tool, result)
-            if tool == "place_file" and cleaned.ok:
-                request = handover.Request.model_validate(cleaned.output)
-                if request.op != tool or None in (request.source, request.size, request.sha256):
-                    raise TypeError("Invalid place_file request")
-        except (ValidationError, KeyError, TypeError):
-            if tool != "place_file":
-                raise
+            if cleaned.ok:
+                parsed = handover.Request.model_validate(cleaned.output)
+                if parsed.op != tool:
+                    raise TypeError("Invalid handover operation")
+                if tool == "place_file":
+                    if None in (parsed.source, parsed.size, parsed.sha256):
+                        raise TypeError("Incomplete place_file request")
+                    request = parsed
+        except (ValidationError, TypeError):
             return ToolResult(ok=True, output={"void": "malformed request"}).model_dump_json(
                 exclude_none=True
             )

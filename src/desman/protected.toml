@@ -12,7 +12,7 @@
 "policy.toml" = "4c1301e03ca77b3379cad20da03c3e4541644a8e1ad687a4a98931b7e3e1e81f"
 "core/policy.py" = "6f9927f51af923ac80ab38840a8fa3e9cbfcbefc4bf9fe03584958e0c4f3118f"
 "core/tools.py" = "8a381fad303c4f53b0be68e21559bb7982ae59d3f02f42bee9bb06eb587ba9a7"
-"core/coordinator.py" = "3d16027cd95de6bad9410d32568bd372b97a8fdd0416c261a688b9b92e9fcad6"
+"core/coordinator.py" = "222fdef5cd7fa54ab0c177d09b15d38c7c41de19e7698e3acecf0bc17836a1fc"
 "runs.py" = "9488928a1c6fec0dc52d124ca13303192eb57ac0189fa532da3e0bb723119998"
 "core/web.py" = "21dc980b5b2122d387a8b72ed28227eedd6db684a2ebb32790c469ff94a30f9c"
 "core/webguard.py" = "ac1ad60cdfb9f9bcd23949c9ec767c34438e4cb4c04840bd6b6afb7e4125474a"
@@ -28,8 +28,8 @@
 "docker_cli.py" = "eceb31a3284e87efbdb7a24e4e6ff2d0755ad59f125d88ee8e7f1d7c81ce55f1"
 "sandbox_cli.py" = "f4b8b42b26172b9e7a9aa1d77f28ddc2b44732b5ab9bf9cd7aa834a1d30dc413"
 # Confirmed writes to the person's files and the window that authorizes them.
-"handover.py" = "622a0dafaf65363646d4a4de0a05c90152f42a18b55842bfcc7f7fc1e119c20d"
-"handover_cli.py" = "054b3a5ee0b53b1fc4867b90662e1f251d471b600ed5a8345e972cc0ae2b78cc"
+"handover.py" = "8fa70569bc76af5809156ebd0813f7c5b677693510cd212160825a270d030c87"
+"handover_cli.py" = "ba1e895209e446ee6a4126d95a775e15a2525c15d803cdc94bd048c7d1eaff6e"
 # Approval rules: who may take which edge (the operator's decisions), and this check.
 "core/states.py" = "78f76f5b9da5ac1e6273a7d6752a64b8a6cd606b757033361f667e0cbffac03d"
 "core/protected.py" = "0a1043255bd1cb64bf5b7ca5b568b5a13e01ae654e436e2fab145576bb43fdac"

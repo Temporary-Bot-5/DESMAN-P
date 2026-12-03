@@ -194,24 +194,34 @@ def _decide(
         if apply:
             requests = handover.prepare(store, requests)
             lines, warnings = preview(requests)
-            for line in lines:
-                click.echo(line, err=as_json)
-            for warning in warnings:
-                click.echo(warning, err=as_json)
-            if not yes:
-                if requests:
-                    click.echo(t("Add --yes to apply these handovers."), err=as_json)
-                else:
-                    click.echo(t("No handovers await your decision."), err=as_json)
-                if as_json:
+            message = (
+                t("Add --yes to apply these handovers.")
+                if requests
+                else t("No handovers await your decision.")
+            )
+            if as_json:
+                for line in [*lines, *warnings]:
+                    click.echo(line, err=True)
+                if not yes:
+                    click.echo(message, err=True)
                     click.echo(json.dumps([item.model_dump(mode="json") for item in requests]))
+            else:
+                with ui.chat_output(False):
+                    for line in lines:
+                        ui.out(Text(line))
+                    for warning in warnings:
+                        ui.warn(warning)
+                    if not yes:
+                        ui.note(message)
+            if not yes:
                 return
         results = settle(store, requests, apply=apply)
         if as_json:
             click.echo(json.dumps([handover.decision_details(item) for item in results]))
         else:
-            for line in decision_lines(results):
-                ui.out(Text(line))
+            with ui.chat_output(False):
+                for line in decision_lines(results):
+                    ui.out(Text(line))
         if apply and yes and any(item.state in {"failed", "refused"} for item in results):
             raise click.exceptions.Exit(1)
 
