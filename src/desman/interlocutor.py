@@ -166,9 +166,9 @@ INTERLOCUTOR_SYSTEM = (
     "{messenger}"
     "The global status command describes this node's state. {network_nodes}"
     "{honesty}{behaviour}{profile}{nodes}Always answer in the language of the person’s latest message. "
-    "The configured language ({language}) is only for DESMAN’s interface and is the fallback "
-    "when the message’s language is unclear. Propose the language command only when the "
-    "person explicitly asks to change DESMAN’s interface language."
+    "The configured language ({language}) is DESMAN’s interface language, yours only when the "
+    "message’s language is unclear. Propose the language command only when the person asks "
+    "to change DESMAN’s interface language."
 )
 
 HONESTY = (
@@ -177,7 +177,7 @@ HONESTY = (
     'do not tell did not happen. When the person asks for something to be done ("save it", '
     '"run it", "test it", "try again"), however short, take a task turn (or the command that '
     "does it), never a reply saying it is done. When you do not know something (where a file "
-    "is, whether something worked), say so, or take the turn that finds out." + CHANGED_FILES
+    "is, whether something worked), say so, or take the turn that finds out." + CHANGED_FILES + " "
 )
 
 BEHAVIOUR = (
@@ -464,8 +464,8 @@ def tree_contents() -> str:
     """What the interlocutor's prompt lists of the tree: the manual's topics by name, then
     the documents on one line by name (the commands are listed with their arguments
     elsewhere in the prompt). It is in every chat turn, so the documents keep to
-    `DOCS_TOKENS`: over it, the guide's translations become one name, then documents that
-    are not plans are left to the section's own table of contents."""
+    `DOCS_TOKENS` (the guide's translations as one name; over it, documents that are not
+    plans are left to the section's own table of contents)."""
     tree = knowledge.release_tree()
     topics = [
         f"  - {node.path[len(MANUAL) + 1 :]}: {node.about}"
@@ -481,14 +481,14 @@ def tree_contents() -> str:
             plans[name] = node.plan  # the document's own node says what it is
     head = f"- {DOCS}/NAME: a document (NAME/ lists its sections), NAME one of: "
     names = [f"{name} [plan]" if plan else name for name, plan in plans.items()]
+    guides = [m[1] for name in names if (m := _GUIDE.fullmatch(name))]
+    if guides:
+        at = names.index(f"guide-{guides[0]}")
+        shown = "en" if "en" in guides else guides[0]
+        others = ", ".join(g for g in guides if g != shown)
+        names = [n for n in names if not _GUIDE.fullmatch(n)]
+        names.insert(at, f"guide-{shown}" + (f" (also guide-XX, XX: {others})" if others else ""))
     docs = head + ", ".join(names)
-    if estimate_tokens(docs) > DOCS_TOKENS:
-        guides = [m[1] for name in names if (m := _GUIDE.fullmatch(name))]
-        if guides:
-            at = names.index(f"guide-{guides[0]}")
-            names = [n for n in names if not _GUIDE.fullmatch(n)]
-            names.insert(at, f"guide-en (also guide-XX for XX: {', '.join(guides)})")
-        docs = head + ", ".join(names)
     while estimate_tokens(docs) > DOCS_TOKENS and any("[plan]" not in n for n in names):
         names.remove(next(n for n in reversed(names) if "[plan]" not in n))
         docs = head + ", ".join(names) + f"; more: look up {DOCS}/"
@@ -498,7 +498,7 @@ def tree_contents() -> str:
 
 MANUAL: Final = "DESMAN/Manual"
 DOCS: Final = "DESMAN/Docs"
-DOCS_TOKENS: Final = 150
+DOCS_TOKENS: Final = 120
 """The documents' line of the interlocutor's table of contents."""
 _PART = re.compile(r" \(part \d+ of \d+\)$")
 _GUIDE = re.compile(r"guide-([a-z]{2})")
@@ -822,9 +822,9 @@ class Interlocutor:
             )
             .replace(
                 "{messenger}",
-                "In DESMAN, the messenger and messages refer to the desman-global messenger "
-                "(global messages). Correspondence is shown to you only after consent. "
-                "Suggest /messages for private reading. "
+                "Messages and the messenger mean the desman-global messenger (global "
+                "messages); you see correspondence only after consent; suggest /messages "
+                "for private reading. "
                 if messenger_cli.ENABLED
                 else "",
             )

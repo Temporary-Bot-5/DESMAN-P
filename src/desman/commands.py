@@ -3733,17 +3733,21 @@ def for_model(about: bool = True, *, operator_access: bool = True) -> str:
     Without `about` the listing is compact (it is in every chat turn): argument names unquoted,
     short type names, and the commands of one group with the same arguments on one line
     (`modules stop|continue {...}`). Without an operator key, keep only operator setup and
-    status commands."""
+    status commands; with one, the compact listing names the other operator commands on one
+    line, their arguments in the node Commands/operator (only the operator needs them)."""
     lines: list[str] = []
     merged: list[tuple[str, list[str], str]] = []
+    operating: list[str] = []
     for entry in CATALOG:
         if (
-            not operator_access
-            and entry.name.startswith("operator ")
+            entry.name.startswith("operator ")
             and entry.name != "operator status"
             and not entry.name.startswith("operator key ")
         ):
-            continue
+            if operator_access and not about:
+                operating.append(entry.name.removeprefix("operator "))
+            if not operator_access or not about:
+                continue
         excluded = ("file",) if entry.name == "run" else ()
         signature = _signature(entry.args, excluded, compact=not about)
         if about:
@@ -3760,6 +3764,10 @@ def for_model(about: bool = True, *, operator_access: bool = True) -> str:
     for group, rests, signature in merged:
         name = f"{group} {'|'.join(rests)}" if rests else group
         lines.append(f"- {name}" if signature == "{}" else f"- {name} {signature}")
+    if operating:
+        lines.append(
+            f"- operator {'|'.join(operating)} (their arguments: look up Commands/operator)"
+        )
     return "\n".join(lines)
 
 
@@ -3769,25 +3777,31 @@ _SHORT = {"string": "str", "integer": "int", "boolean": "bool"}
 def _signature(args: type[Args], excluded: tuple[str, ...] = (), *, compact: bool = False) -> str:
     schema = args.model_json_schema()
     required = set(schema.get("required", []))
+    defs = schema.get("$defs", {})
     parts = []
     for name, prop in schema.get("properties", {}).items():
         if name in excluded:
             continue
         optional = "" if name in required else "?"
         shown = name if compact else f'"{name}"'
-        parts.append(f"{shown}{optional}: {_type(prop, compact)}")
+        parts.append(f"{shown}{optional}: {_type(prop, compact, defs)}")
     return "{" + ", ".join(parts) + "}"
 
 
-def _type(prop: dict[str, Any], compact: bool = False) -> str:
+def _type(prop: dict[str, Any], compact: bool = False, defs: dict[str, Any] | None = None) -> str:
+    defs = defs or {}
+    if "$ref" in prop:  # an enum class of its own: its values, not "any"
+        return _type(defs.get(prop["$ref"].rsplit("/", 1)[-1], {}), compact, defs)
+    if "allOf" in prop and len(prop["allOf"]) == 1:
+        return _type(prop["allOf"][0], compact, defs)
     if "enum" in prop:
         return "|".join(json.dumps(v) for v in prop["enum"])
     if "const" in prop:
         return json.dumps(prop["const"])
     if "anyOf" in prop:
-        return "|".join(_type(p, compact) for p in prop["anyOf"] if p.get("type") != "null")
+        return "|".join(_type(p, compact, defs) for p in prop["anyOf"] if p.get("type") != "null")
     if prop.get("type") == "array":
-        return f"[{_type(prop.get('items', {}), compact)}]"
+        return f"[{_type(prop.get('items', {}), compact, defs)}]"
     kind = str(prop.get("type", "any"))
     return _SHORT.get(kind, kind) if compact else kind
 

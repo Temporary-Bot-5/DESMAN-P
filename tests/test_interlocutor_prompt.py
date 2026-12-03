@@ -18,7 +18,8 @@ from desman.llm.fake import FakeLLM
 ROOM_FOR_THE_CONVERSATION = 500
 """Tokens of the smallest request limit left for the first messages, profile notes and the
 person's nodes (more of them move the chat to a model with a larger limit, as a long
-conversation does). With an operator key, its commands take part of it: half is left."""
+conversation does). The operator's commands are named on one line, without arguments. The
+messenger's lines count as shipped (hidden now): showing it must make room for them."""
 
 
 @pytest.mark.parametrize("operator_access", [False, True])
@@ -36,14 +37,19 @@ def test_the_turn_prompt_leaves_room_for_the_conversation(
         for m in models
         if m.request_tokens is not None
     )
-    room = ROOM_FOR_THE_CONVERSATION // (2 if operator_access else 1)
+    room = ROOM_FOR_THE_CONVERSATION
     assert router.estimated_tokens(request) + room <= smallest
 
 
 def test_every_name_of_a_merged_command_line_is_a_command() -> None:
     listing = commands.for_model(about=False)
     merged = 0
-    for line in listing.splitlines():
+    *lines, operating = listing.splitlines()
+    names = operating.removeprefix("- operator ").split(" (", 1)[0].split("|")
+    assert "look up Commands/operator" in operating and len(names) > 10
+    for name in names:
+        assert commands.find(f"operator {name}") is not None, name
+    for line in lines:
         words = line[2:].split(" {", 1)[0].split(" ", 1)
         if len(words) == 2 and "|" in words[1]:
             merged += 1
@@ -60,7 +66,8 @@ def test_every_document_and_topic_listed_can_be_looked_up() -> None:
     tree = knowledge.release_tree()
     contents = interlocutor.tree_contents()
     topics = re.findall(r"^  - ([^:]+):", contents, re.M)
-    docs = contents.rsplit("NAME one of: ", 1)[1].split(", ")
+    docs = contents.rsplit("NAME one of: ", 1)[1].split("; more:")[0]
+    docs = re.sub(r" \(also guide-XX, XX: [a-z, ]+\)", "", docs).split(", ")
     assert topics and len(docs) > 5 and "ADR [plan]" in docs
     for topic in topics:
         assert knowledge.resolve(tree, f"DESMAN/Manual/{topic}") is not None, topic
@@ -90,5 +97,15 @@ def test_a_long_documents_line_keeps_the_plans_and_points_to_the_rest(
         line = interlocutor.tree_contents().rsplit("\n", 1)[1]
     finally:
         interlocutor.tree_contents.cache_clear()
-    assert "ADR [plan]" in line and "ROADMAP [plan]" in line and "guide-en (also" in line
+    assert "ADR [plan]" in line and "ROADMAP [plan]" in line
+    assert "guide-en (also guide-XX, XX: de, es," in line
     assert line.endswith("more: look up DESMAN/Docs/") and "extra-39" not in line
+
+
+def test_an_enum_class_shows_its_values() -> None:
+    line = next(
+        line
+        for line in commands.for_model(about=True).splitlines()
+        if line.startswith("- operator job add ")
+    )
+    assert '"code"' in line and "any" not in line.split(":", 1)[0] + line.split("}", 1)[0]
