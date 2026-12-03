@@ -29,15 +29,18 @@ releases this commit"; the node now trusts it the same way the registry updater 
    its own commits is refused ("update it with git by hand"). The window shows tag, commits,
    files, protected files (approve after) and whether dependencies changed. In the CLI,
    `--apply TAG` installs only the commit an earlier `--show` saw (kept as the local ref
-   `refs/desman/update-preview/TAG`); a moved tag is refused. Before moving, the tag is fetched
+   `refs/desman/update-preview/TAG`, deleted after the apply); a moved tag is refused. Before moving, the tag is fetched
    and verified again.
 4. **Dependencies.** When `pyproject.toml` changed, code installs the new dependencies into the
    running interpreter's environment after the move is recorded: `uv pip install --python
    sys.executable -r REPO/pyproject.toml` (uv from PATH or the installer's `~/.local/bin`). Only
    the dependencies: the editable package stays, so its launcher — a running `desman.exe` on
-   Windows cannot be replaced — is not rewritten. Without uv: `python -m pip install -e REPO`
-   on Linux; nothing on Windows. A failure is journaled (`operator_update_dependencies_failed`)
-   and the person is told to re-run the installer; the code update stays recorded.
+   Windows cannot be replaced — is not rewritten. uv is looked up in the installer's place and
+   absolute PATH entries, never the current directory. Without uv nothing runs (the
+   installer's environment has no pip). On Windows a changed compiled dependency this process
+   has loaded may be locked; that install fails. Any failure is journaled
+   (`operator_update_dependencies_failed`) and the person is told to re-run the installer; the
+   code update stays recorded.
 5. **Record and revert.** Each install or revert is a row of `applications` with the tag
    (new migration: column `tag`; a row names exactly one of proposal, release, tag).
    `--revert` returns to the recorded base with `reset --keep`, only if HEAD and the database

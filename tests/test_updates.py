@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -493,6 +492,8 @@ def test_tag_cli_and_revert(
     assert result.exit_code == 0, result.output
     report = json.loads(result.output)
     assert report["application"]["tag"] == "v1.10.0"
+    previews = git(repo, "for-each-ref", "--format=%(refname)", "refs/desman").split()
+    assert previews == ["refs/desman/update-preview/v1.2.0"]  # the applied one is forgotten
     assert report["warning"] == "Dependency installation failed. Re-run the installer."
     assert git(repo, "rev-parse", "HEAD").strip() == commit
     with pytest.raises(applying.UpToDate, match=r"up to date \(v1\.10\.0\)"):
@@ -565,12 +566,13 @@ def test_tag_refusals(
 
 @pytest.mark.parametrize(
     ("uv", "status", "nt"),
-    [("/bin/uv", 0, False), ("/bin/uv", 1, True), (None, 0, False), (None, 1, True)],
+    [("path", 0, False), ("home", 1, True), (None, 0, False), (None, 0, True)],
 )
 def test_tag_installer_after_record_on_apply_and_revert(
     conn: sqlite3.Connection,
     tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     uv: str | None,
     status: int,
     nt: bool,
@@ -578,17 +580,27 @@ def test_tag_installer_after_record_on_apply_and_revert(
     repo, _, _, commit, pub, _ = tag_repo
     base = git(repo, "rev-parse", "HEAD").strip()
     monkeypatch.setattr(applying, "_reinstall", real_reinstall)
-    monkeypatch.setattr(shutil, "which", lambda name: uv if name == "uv" else None)
-    # No uv from the real ~/.local/bin either.
-    monkeypatch.setattr(Path, "home", lambda: repo / "no-home")
-    if nt:
-        monkeypatch.setattr(os, "name", "nt")
+    monkeypatch.setattr(applying, "_windows", lambda: nt)
+    name = "uv.exe" if nt else "uv"
+    home, on_path = tmp_path / "home", tmp_path / "bin"
+    (home / ".local" / "bin").mkdir(parents=True)
+    on_path.mkdir()
+    # A uv in the current directory is never used; a relative PATH entry neither.
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / name).write_text("", encoding="utf-8")
+    real = [p for p in os.environ["PATH"].split(os.pathsep) if p and not (Path(p) / name).exists()]
+    monkeypatch.setenv("PATH", os.pathsep.join([".", str(on_path), *real]))
+    monkeypatch.setattr(Path, "home", lambda: home)
+    found = None
+    if uv == "path":
+        found = on_path / name
+    elif uv == "home":
+        found = home / ".local" / "bin" / name
+    if found is not None:
+        found.write_text("", encoding="utf-8")
     # uv installs only the dependencies, never the running package's launcher.
-    expected = (
-        [uv, "pip", "install", "--python", sys.executable, "-r", str(repo / "pyproject.toml")]
-        if uv
-        else [sys.executable, "-m", "pip", "install", "-e", str(repo)]
-    )
+    expected = [str(found), "pip", "install", "--python", sys.executable, "-r"]
+    expected.append(str(repo / "pyproject.toml"))
     seen: list[tuple[str, int]] = []
 
     def runner(
@@ -604,9 +616,9 @@ def test_tag_installer_after_record_on_apply_and_revert(
     done = applying.carry_out_update(conn, plan, runner=runner)
     revert = applying.plan_update_revert(conn, repo=repo)
     undone = applying.carry_out_update(conn, revert, runner=runner)
-    # Windows without uv: pip would replace the running desman.exe, so nothing runs.
-    assert seen == ([] if nt and uv is None else [(commit, 1), (base, 2)])
-    failed = bool(status) or (nt and uv is None)
+    # Without uv nothing runs (the installer's environment has no pip).
+    assert seen == ([] if uv is None else [(commit, 1), (base, 2)])
+    failed = bool(status) or uv is None
     assert [u.id for u in proposals.updates(conn)] == [undone.id, done.id]
     for entry in (done, undone):
         assert entry.details.get("dependencies_failed", False) is failed
@@ -736,3 +748,40 @@ def test_chat_says_up_to_date(
     result = chat("/global update")
     assert "DESMAN is up to date (v1.10.0)." in result.output
     assert "✗" not in result.output
+
+
+def test_reapply_of_an_older_installed_tag_is_refused_before_moving(
+    conn: sqlite3.Connection,
+    tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
+) -> None:
+    repo, source, parent, commit, pub, root = tag_repo
+    base = git(repo, "rev-parse", "HEAD").strip()
+    applying.carry_out_update(conn, applying.plan_update(conn, repo=repo, root=pub))
+    git(source, "commit", "--allow-empty", "-m", "next")
+    git(source, "push", "origin", "main:master")
+    signed_tag(source, root, "v2.0.0", git(source, "rev-parse", "HEAD").strip())
+    applying.carry_out_update(conn, applying.plan_update(conn, repo=repo, root=pub))
+    git(repo, "reset", "--hard", base)
+    with pytest.raises(applying.ApplyError, match="moved back by hand"):
+        applying.plan_update(conn, "v1.10.0", repo=repo, root=pub)
+    assert git(repo, "rev-parse", "HEAD").strip() == base
+
+
+def test_dirty_message_names_only_what_git_reported(
+    tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
+) -> None:
+    repo = tag_repo[0]
+    (repo / "src/desman/agents.py").write_text("mine", encoding="utf-8")
+    with pytest.raises(applying.ApplyError) as refused:
+        applying.clean(repo, ["a", "b", "src/desman/agents.py"])
+    assert "src/desman/agents.py" in str(refused.value)
+    assert "a, b" not in str(refused.value)
+
+
+def test_update_target_messages() -> None:
+    import click
+
+    with pytest.raises(click.BadParameter, match="positive"):
+        global_cli.update_target("0")
+    with pytest.raises(click.BadParameter, match="number or a version tag"):
+        global_cli.update_target("9999999999999999999")

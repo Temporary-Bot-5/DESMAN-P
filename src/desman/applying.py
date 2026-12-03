@@ -220,10 +220,13 @@ def clean(repo: Path, files: list[str]) -> None:
         for i in range(0, len(files), CLEAN_BATCH)
     )
     if status.strip():
+        # Name what git reported (a tag update may touch hundreds of files), at most 40.
+        dirty = [line[3:] for line in status.splitlines() if line.strip()]
+        shown = ", ".join(dirty[:40]) + (", …" if len(dirty) > 40 else "")
         raise ApplyError(
             t(
                 "there are uncommitted changes in {files}: commit them or put them aside first",
-                files=", ".join(files),
+                files=shown,
             )
         )
 
@@ -641,13 +644,23 @@ def plan_update(
         if tag is not None and number is None:
             raise UpToDate(tag.name)
         raise ApplyError(t("This release is already installed."))
-    if tag is not None and last is not None and (last.tag, last.commit) == (tag.name, tag.commit):
-        # Recorded as installed, yet HEAD is behind it: the checkout was moved by hand
-        # (an installer run with an older tag). Recording it again would be refused.
+    # The rule of the `updates_in_turn` trigger, checked before anything moves: a source whose
+    # last row is "applied" cannot be recorded as applied again. HEAD behind it means the
+    # checkout was moved back by hand (an installer run with an older tag).
+    previous = conn.execute(
+        "SELECT action FROM applications WHERE release = ? OR (tag = ? AND git_commit = ?)"
+        " ORDER BY id DESC LIMIT 1",
+        (
+            release.number if release is not None else None,
+            tag.name if tag is not None else None,
+            commit,
+        ),
+    ).fetchone()
+    if previous is not None and previous[0] == "applied":
         raise ApplyError(
             t(
                 "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.",
-                tag=tag.name,
+                tag=tag.name if tag is not None else str(number),
             )
         )
     if not _ancestor(repo, head, commit):
@@ -696,6 +709,13 @@ def remember_tag_preview(plan: UpdatePlan) -> None:
     """Keep the CLI preview's commit in the checkout across invocations."""
     assert plan.tag is not None
     _git(plan.repo, "update-ref", f"refs/desman/update-preview/{plan.tag.name}", plan.tag.commit)
+
+
+def forget_tag_preview(plan: UpdatePlan) -> None:
+    """The preview served its apply; nothing keeps the old commit reachable afterwards."""
+    assert plan.tag is not None
+    with contextlib.suppress(ApplyError):
+        _git(plan.repo, "update-ref", "-d", f"refs/desman/update-preview/{plan.tag.name}")
 
 
 def check_tag_preview(plan: UpdatePlan) -> None:
@@ -765,28 +785,33 @@ def forward_update(repo: Path, head: str, commit: str) -> None:
     _git(repo, "merge", "--ff-only", "--quiet", "--no-overwrite-ignore", commit)
 
 
+def _windows() -> bool:
+    return os.name == "nt"
+
+
+def _uv() -> str | None:
+    """The installer's uv first, then absolute PATH entries: never the current directory
+    (Windows' `which` looks there first)."""
+    name = "uv.exe" if _windows() else "uv"
+    places = [Path.home() / ".local" / "bin"] + [
+        Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p and Path(p).is_absolute()
+    ]
+    for place in places:
+        if (place / name).is_file():
+            return str(place / name)
+    return None
+
+
 def _reinstall(repo: Path, runner: Callable[..., subprocess.CompletedProcess[bytes]]) -> bool:
-    uv = shutil.which("uv")
+    uv = _uv()
     if uv is None:
-        # A desktop launcher may not have the installer's ~/.local/bin on PATH.
-        local = Path.home() / ".local" / "bin" / ("uv.exe" if os.name == "nt" else "uv")
-        uv = str(local) if local.is_file() else None
-    if uv:
-        # Only the dependencies: the editable package itself stays, so its launcher (a running
-        # desman.exe on Windows cannot be replaced) is not rewritten.
-        args = [
-            uv,
-            "pip",
-            "install",
-            "--python",
-            sys.executable,
-            "-r",
-            str(repo / "pyproject.toml"),
-        ]
-    elif os.name == "nt":
+        # The installer's environment has no pip: without uv, the person re-runs the installer.
         return False
-    else:
-        args = [sys.executable, "-m", "pip", "install", "-e", str(repo)]
+    # Only the dependencies: the editable package itself stays, so its launcher (a running
+    # desman.exe on Windows cannot be replaced) is not rewritten. A changed compiled
+    # dependency loaded by this process may still be locked on Windows: then it fails, and
+    # the person is told to re-run the installer.
+    args = [uv, "pip", "install", "--python", sys.executable, "-r", str(repo / "pyproject.toml")]
     try:
         done = runner(args, capture_output=True, timeout=300, check=False)
     except (OSError, subprocess.TimeoutExpired):

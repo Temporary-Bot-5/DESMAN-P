@@ -1514,7 +1514,9 @@ def update_target(value: str | None) -> int | str | None:
         number = int(value)
         if 0 < number <= 2**63 - 1:
             return number
-        raise click.BadParameter(t("The release number must be positive."))
+        if number < 1:
+            raise click.BadParameter(t("The release number must be positive."))
+        raise click.BadParameter(t("Choose a release number or a version tag."))
     if re.fullmatch(r"v[0-9A-Za-z._+-]+", value):
         return value
     raise click.BadParameter(t("Choose a release number or a version tag."))
@@ -1569,6 +1571,8 @@ def update_command(
                 raise click.ClickException(str(e)) from e
         result = update_data(plan)
         done = install_update(conn, plan) if action != "show" else None
+        if done is not None and plan.tag is not None and action == "apply":
+            applying.forget_tag_preview(plan)
         if done is not None:
             result["application"] = done.model_dump(mode="json")
             warning = update_warning(done)
