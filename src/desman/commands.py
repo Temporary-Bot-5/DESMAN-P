@@ -3730,8 +3730,12 @@ def shown(entry: Entry, args: Args) -> str:
 def for_model(about: bool = True, *, operator_access: bool = True) -> str:
     """The catalog as a model reads it: each command with its arguments and, unless `about` is
     False (the interlocutor's prompt, ADR 0009), what it does: that is in the knowledge tree.
-    Without an operator key, keep only operator setup and status commands."""
-    lines = []
+    Without `about` the listing is compact (it is in every chat turn): argument names unquoted,
+    short type names, and neighbours of one group with the same arguments on one line
+    (`modules stop|continue {...}`). Without an operator key, keep only operator setup and
+    status commands."""
+    lines: list[str] = []
+    merged: list[tuple[str, list[str], str]] = []
     for entry in CATALOG:
         if (
             not operator_access
@@ -3740,21 +3744,44 @@ def for_model(about: bool = True, *, operator_access: bool = True) -> str:
             and not entry.name.startswith("operator key ")
         ):
             continue
-        # A command without arguments shows none: an empty "{}" ended up in replies.
-        signature = _signature(entry.args, excluded=("file",) if entry.name == "run" else ())
-        shown = entry.name if signature == "{}" else f"{entry.name} {signature}"
-        lines.append(f"- {shown}: {entry.about}" if about else f"- {shown}")
+        excluded = ("file",) if entry.name == "run" else ()
+        signature = _signature(entry.args, excluded, compact=not about)
+        if about:
+            # A command without arguments shows none: an empty "{}" ended up in replies.
+            shown = entry.name if signature == "{}" else f"{entry.name} {signature}"
+            lines.append(f"- {shown}: {entry.about}")
+            continue
+        group, _, rest = entry.name.partition(" ")
+        group, rest = (group, rest) if rest else ("", group)
+        last = merged[-1] if merged else None
+        if last and last[0] == group and last[2] == signature:
+            last[1].append(rest)
+        else:
+            merged.append((group, [rest], signature))
+    for group, rests, signature in merged:
+        name = " ".join(filter(None, [group, "|".join(rests)]))
+        lines.append(f"- {name}" if signature == "{}" else f"- {name} {signature}")
     return "\n".join(lines)
 
 
-def _signature(args: type[Args], excluded: tuple[str, ...] = ()) -> str:
+_SHORT = {"string": "str", "integer": "int", "boolean": "bool"}
+
+
+def _signature(args: type[Args], excluded: tuple[str, ...] = (), *, compact: bool = False) -> str:
     schema = args.model_json_schema()
     required = set(schema.get("required", []))
     parts = []
     for name, prop in schema.get("properties", {}).items():
         if name in excluded:
             continue
-        parts.append(f'"{name}"{"" if name in required else "?"}: {_type(prop)}')
+        optional = "" if name in required else "?"
+        if compact:
+            kind = _type(prop)
+            for long, short in _SHORT.items():
+                kind = re.sub(rf"(?<![\w\"]){long}(?![\w\"])", short, kind)
+            parts.append(f"{name}{optional}: {kind}")
+        else:
+            parts.append(f'"{name}"{optional}: {_type(prop)}')
     return "{" + ", ".join(parts) + "}"
 
 
