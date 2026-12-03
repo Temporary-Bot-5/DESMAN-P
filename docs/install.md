@@ -73,22 +73,20 @@ the environment and recreates shortcuts. Tracked edits or a foreign directory ar
 Reinstalling is an explicit reset of that install branch to the chosen ref; use signed updates
 for normal upgrades rather than rerunning an installer against an older tag.
 
-Updates are root-signed releases, not automatic pulls. Opt into desman-global with
-`desman global join --registry URL` using the owner's registry address, then run `desman worker`
-to receive releases. Inspect and install one explicitly:
+Run the installer once, then use `desman global update` or the browser page for later updates.
+Inspect the newest root-signed version tag from Git and apply the tag shown, for example:
 
 ```sh
 desman global update --show
-desman global update --apply NUMBER
+desman global update --apply v0.2.0-test9
 # To undo the last installed update:
 desman global update --revert
 ```
 
-Use the installed executable on Windows as described above. Stop other chats/workers before
-applying. Restart afterwards. If the command reports changed dependencies, run `uv pip install
---python .venv/bin/python -e .` inside the app checkout (Windows: `.venv\Scripts\python.exe`).
-If it reports protected files, inspect them and run `desman protected approve`. Releases must
-be descendants of the installed commit. A git tag alone is not a root-signed network release.
+Use the installed executable on Windows as described above. Stop other chats and workers
+before applying and restart them afterwards. The command reinstalls dependencies if
+`pyproject.toml` changed. If it reports protected files, inspect them and run
+`desman protected approve`. The update must be a descendant of the installed commit.
 
 ## Uninstall and data
 

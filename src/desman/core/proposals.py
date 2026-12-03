@@ -421,7 +421,8 @@ class Update(BaseModel):
     """A release installed or reverted by the person."""
 
     id: int
-    release: int
+    release: int | None
+    tag: str | None = None
     created_at: str
     action: str
     commit: str
@@ -435,6 +436,7 @@ def updates(conn: sqlite3.Connection) -> list[Update]:
         Update(
             id=r["id"],
             release=r["release"],
+            tag=r["tag"],
             created_at=r["created_at"],
             action=r["action"],
             commit=r["git_commit"],
@@ -443,7 +445,7 @@ def updates(conn: sqlite3.Connection) -> list[Update]:
             details=json.loads(r["details_json"]),
         )
         for r in conn.execute(
-            "SELECT * FROM applications WHERE release IS NOT NULL ORDER BY id DESC"
+            "SELECT * FROM applications WHERE release IS NOT NULL OR tag IS NOT NULL ORDER BY id DESC"
         )
     ]
 
@@ -455,11 +457,12 @@ def last_update(conn: sqlite3.Connection) -> Update | None:
 
 def installed_update(conn: sqlite3.Connection) -> Update | None:
     """Newest application not followed by a revert of that release."""
-    seen: set[int] = set()
+    seen: set[tuple[int | None, str | None, str | None]] = set()
     for entry in updates(conn):
-        if entry.release in seen:
+        source = (entry.release, entry.tag, entry.commit if entry.tag else None)
+        if source in seen:
             continue
-        seen.add(entry.release)
+        seen.add(source)
         if entry.action == "applied":
             return entry
     return None
@@ -467,7 +470,7 @@ def installed_update(conn: sqlite3.Connection) -> Update | None:
 
 def record_update(
     conn: sqlite3.Connection,
-    release: int,
+    release: int | None,
     action: str,
     *,
     commit: str,
@@ -475,16 +478,21 @@ def record_update(
     branch: str,
     details: dict[str, Any],
     session_id: str | None = None,
+    tag: str | None = None,
 ) -> Update:
     from desman.core import netlog
 
     with db.transaction(conn):
         cursor = conn.execute(
-            "INSERT INTO applications (release, action, git_commit, base_commit, branch, details_json)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-            (release, action, commit, base, branch, json.dumps(details, ensure_ascii=False)),
+            "INSERT INTO applications (release, tag, action, git_commit, base_commit, branch, details_json)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (release, tag, action, commit, base, branch, json.dumps(details, ensure_ascii=False)),
         )
-        entry = {"release": release, "commit": commit}
+        entry = (
+            {"tag": tag, "commit": commit}
+            if tag is not None
+            else {"release": release, "commit": commit}
+        )
         operator.write(conn, f"operator_update_{action}", entry, session_id=session_id)
         netlog.write(conn, f"update_{action}", entry)
     found = last_update(conn)

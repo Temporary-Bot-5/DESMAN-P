@@ -28,12 +28,14 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -190,7 +192,18 @@ def checkout(repo: Path | None) -> tuple[Path, str, str | None]:
 def clean(repo: Path, files: list[str]) -> None:
     """The person has nothing uncommitted (staged or not) in `files`: a commit over them
     would be refused by git, or would mix their work into DESMAN's."""
-    status = _git(repo, "status", "--porcelain", "--untracked-files=all", "--", *files)
+    if not files:
+        return
+    status = _git(
+        repo,
+        "--literal-pathspecs",
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "--ignored=matching",
+        "--",
+        *files,
+    )
     if status.strip():
         raise ApplyError(
             t(
@@ -398,7 +411,16 @@ checked."""
 def _git(where: Path, *args: str, stdin: str | None = None) -> str:
     try:
         done = subprocess.run(
-            ["git", "-c", "core.autocrlf=false", "-C", str(where), *HOOKS_OFF, *args],
+            [
+                "git",
+                "--no-replace-objects",
+                "-c",
+                "core.autocrlf=false",
+                "-C",
+                str(where),
+                *HOOKS_OFF,
+                *args,
+            ],
             input=None if stdin is None else stdin.encode("utf-8"),
             capture_output=True,
             timeout=evaluation.GIT_TIMEOUT,
@@ -407,8 +429,10 @@ def _git(where: Path, *args: str, stdin: str | None = None) -> str:
     except (OSError, subprocess.TimeoutExpired) as e:
         raise ApplyError(f"git {args[0]}: {e}") from e
     if done.returncode != 0:
-        raise ApplyError(f"git {args[0]}: {done.stderr.decode('utf-8').strip() or done.returncode}")
-    return done.stdout.decode("utf-8")
+        raise ApplyError(
+            f"git {args[0]}: {done.stderr.decode('utf-8', errors='replace').strip() or done.returncode}"
+        )
+    return done.stdout.decode("utf-8", errors="replace")
 
 
 # ── Settings ─────────────────────────────────────────────────────────────────
@@ -452,10 +476,16 @@ def _set(manager: ConfigManager, settings: list[dict[str, Any]]) -> list[dict[st
 
 
 @dataclass(frozen=True)
+class ReleaseTag:
+    name: str
+    commit: str
+
+
+@dataclass(frozen=True)
 class UpdatePlan:
     """A verified release and the exact checkout move shown to the person."""
 
-    release: sign.Release
+    release: sign.Release | None
     action: Action
     repo: Path
     head: str
@@ -469,6 +499,7 @@ class UpdatePlan:
     dependencies: bool
     schema: int
     root: Path | None = None
+    tag: ReleaseTag | None = None
 
 
 def _ancestor(repo: Path, older: str, newer: str) -> bool:
@@ -479,13 +510,64 @@ def _ancestor(repo: Path, older: str, newer: str) -> bool:
     return True
 
 
-def plan_update(
-    conn: sqlite3.Connection,
-    number: int | None = None,
-    *,
-    repo: Path | None = None,
-    root: Path | None = None,
-) -> UpdatePlan:
+def _fetch_release_tags(repo: Path) -> None:
+    try:
+        _git(
+            repo,
+            "fetch",
+            "--tags",
+            "--force",
+            "origin",
+            "+refs/heads/master:refs/remotes/origin/master",
+        )
+    except ApplyError as e:
+        # Git's output can include credentials in a remote URL.
+        raise ApplyError(t("Could not fetch release tags from git origin.")) from e
+
+
+def _release_tag(repo: Path, name: str | None, root: Path | None) -> ReleaseTag:
+    _fetch_release_tags(repo)
+    tags = _git(
+        repo,
+        "-c",
+        "versionsort.suffix=-",
+        "tag",
+        "--merged",
+        "refs/remotes/origin/master",
+        "--sort=-v:refname",
+        "v*",
+    ).splitlines()
+    if name is None:
+        if not tags:
+            raise ApplyError(t("No release tags on origin/master."))
+        name = tags[0]
+    elif name not in tags:
+        raise ApplyError(t("Release tag {tag} is not on origin/master.", tag=name))
+    tag = _read_release_tag(repo, name, root)
+    if not _ancestor(repo, tag.commit, "refs/remotes/origin/master"):
+        raise ApplyError(t("Release tag {tag} is not on origin/master.", tag=name))
+    return tag
+
+
+def _read_release_tag(repo: Path, name: str, root: Path | None) -> ReleaseTag:
+    try:
+        if not re.fullmatch(r"v[0-9A-Za-z._+-]+", name):
+            raise ValueError("invalid tag name")
+        # Pin the tag object so peeling and reading the message use the same object.
+        obj = _git(repo, "rev-parse", "--verify", f"refs/tags/{name}").strip()
+        commit = _git(repo, "rev-parse", "--verify", f"{obj}^{{commit}}").strip()
+        _, _, signature = _git(repo, "cat-file", "tag", obj).partition("\n\n")
+        sign.verify_release_tag(
+            sign.load_root(root or sign.ROOT_PUB), name, commit, signature.strip()
+        )
+    except (ApplyError, ValueError, OSError) as e:
+        raise ApplyError(t("The release tag has no valid registry root signature.")) from e
+    return ReleaseTag(name, commit)
+
+
+def _registry_release(
+    conn: sqlite3.Connection, repo: Path, number: int, root: Path | None
+) -> sign.Release:
     from desman.net import updates
 
     try:
@@ -493,17 +575,13 @@ def plan_update(
     except (ValueError, OSError) as e:
         raise ApplyError(t("The release cannot be verified: {error}", error=e)) from e
     if release is None:
-        if number is not None:
-            raise ApplyError(t("No release {number}.", number=number))
-        raise ApplyError(
-            t(
-                "No release received yet; releases arrive while `desman worker` runs with desman-global on."
+        if conn.execute("SELECT 1 FROM releases LIMIT 1").fetchone() is None:
+            raise ApplyError(
+                t(
+                    "No release received yet; releases arrive while `desman worker` runs with desman-global on."
+                )
             )
-        )
-    last = proposals.installed_update(conn)
-    repo, head, branch = checkout(repo)
-    if branch is None:
-        raise ApplyError(t("The checkout must be on a branch."))
+        raise ApplyError(t("No release {number}.", number=number))
     _git(repo, "fetch", "--quiet")
     commit = release.commit
     try:
@@ -521,6 +599,29 @@ def plan_update(
         matches = False
     if not matches:
         raise ApplyError(t("The fetched commit is not the one the root signed."))
+    return release
+
+
+def _update_files(repo: Path, base: str, target: str) -> list[str]:
+    return _git(repo, "diff", "--no-renames", "--name-only", "-z", base, target).split("\0")[:-1]
+
+
+def plan_update(
+    conn: sqlite3.Connection,
+    number: int | str | None = None,
+    *,
+    repo: Path | None = None,
+    root: Path | None = None,
+) -> UpdatePlan:
+    last = proposals.installed_update(conn)
+    repo, head, branch = checkout(repo)
+    if branch is None:
+        raise ApplyError(t("The checkout must be on a branch."))
+    release = _registry_release(conn, repo, number, root) if isinstance(number, int) else None
+    tag = None if isinstance(number, int) else _release_tag(repo, number, root)
+    source = tag if tag is not None else release
+    assert source is not None
+    commit = source.commit
     if _ancestor(repo, commit, head):
         raise ApplyError(t("This release is already installed."))
     if not _ancestor(repo, head, commit):
@@ -529,7 +630,7 @@ def plan_update(
                 "The checkout has commits of its own or is on another line; update it with git by hand."
             )
         )
-    files = _git(repo, "diff", "--name-only", head, commit).splitlines()
+    files = _update_files(repo, head, commit)
     clean(repo, files)
     commits = _git(repo, "log", "--format=%H%x09%s", f"{head}..{commit}").splitlines()
 
@@ -561,7 +662,26 @@ def plan_update(
         "pyproject.toml" in files,
         db.SCHEMA_VERSION,
         root,
+        tag,
     )
+
+
+def remember_tag_preview(plan: UpdatePlan) -> None:
+    """Keep the CLI preview's commit in the checkout across invocations."""
+    assert plan.tag is not None
+    _git(plan.repo, "update-ref", f"refs/desman/update-preview/{plan.tag.name}", plan.tag.commit)
+
+
+def check_tag_preview(plan: UpdatePlan) -> None:
+    assert plan.tag is not None
+    try:
+        shown = _git(
+            plan.repo, "rev-parse", "--verify", f"refs/desman/update-preview/{plan.tag.name}"
+        ).strip()
+    except ApplyError as e:
+        raise ApplyError(t("Inspect that tag with --show first.")) from e
+    if shown != plan.tag.commit:
+        raise ApplyError(t("The release tag moved since the preview. Inspect it again."))
 
 
 def plan_update_revert(conn: sqlite3.Connection, *, repo: Path | None = None) -> UpdatePlan:
@@ -577,16 +697,19 @@ def plan_update_revert(conn: sqlite3.Connection, *, repo: Path | None = None) ->
         raise ApplyError(
             t("The database schema grew since this update; the older version could not open it.")
         )
-    files = _git(repo, "diff", "--name-only", last.base, last.commit).splitlines()
+    files = _update_files(repo, last.base, last.commit)
     clean(repo, files)
-    # The applied record supplies the original signed body for the window, not installation.
-
-    row = conn.execute(
-        "SELECT signed_json FROM releases WHERE number = ?", (last.release,)
-    ).fetchone()
-    if row is None:
-        raise ApplyError(t("No release {number}.", number=last.release))
-    release = sign.Release.model_validate(sign.Signed.model_validate_json(row[0]).record.body)
+    release = None
+    tag = None
+    if last.tag is not None:
+        tag = ReleaseTag(last.tag, last.commit)
+    else:
+        row = conn.execute(
+            "SELECT signed_json FROM releases WHERE number = ?", (last.release,)
+        ).fetchone()
+        if row is None:
+            raise ApplyError(t("No release {number}.", number=last.release))
+        release = sign.Release.model_validate(sign.Signed.model_validate_json(row[0]).record.body)
     return UpdatePlan(
         release,
         "reverted",
@@ -601,6 +724,7 @@ def plan_update_revert(conn: sqlite3.Connection, *, repo: Path | None = None) ->
         last.details.get("protected", []),
         "pyproject.toml" in files,
         db.SCHEMA_VERSION,
+        tag=tag,
     )
 
 
@@ -612,7 +736,30 @@ def forward_update(repo: Path, head: str, commit: str) -> None:
                 "The checkout has commits of its own or is on another line; update it with git by hand."
             )
         )
-    _git(repo, "merge", "--ff-only", "--quiet", commit)
+    _git(repo, "merge", "--ff-only", "--quiet", "--no-overwrite-ignore", commit)
+
+
+def _reinstall(repo: Path, runner: Callable[..., subprocess.CompletedProcess[bytes]]) -> bool:
+    uv = shutil.which("uv")
+    if uv is None:
+        # A desktop launcher may not have the installer's ~/.local/bin on PATH.
+        local = Path.home() / ".local" / "bin" / ("uv.exe" if os.name == "nt" else "uv")
+        uv = str(local) if local.is_file() else None
+    args = (
+        [uv, "pip", "install", "--python", sys.executable]
+        if uv
+        else [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+        ]
+    )
+    try:
+        done = runner([*args, "-e", str(repo)], capture_output=True, timeout=300, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0
 
 
 def carry_out_update(
@@ -620,6 +767,7 @@ def carry_out_update(
     plan: UpdatePlan,
     *,
     session_id: str | None = None,
+    runner: Callable[..., subprocess.CompletedProcess[bytes]] | None = None,
 ) -> proposals.Update:
     """Move then record. A crash between them requires the person to restore the old HEAD
     with git before trying again. Revert uses reset --keep: release commits remain in the
@@ -632,11 +780,22 @@ def carry_out_update(
         raise ApplyError(t("the checkout's branch or HEAD changed since: look again"))
     clean(plan.repo, plan.files)
     if plan.action == "applied":
-        try:
-            if updates.verified(conn, plan.release.number, root=plan.root) != plan.release:
-                raise ValueError("release changed")
-        except (ValueError, OSError) as e:
-            raise ApplyError(t("The release cannot be verified: {error}", error=e)) from e
+        if plan.tag is not None:
+            if (
+                _read_release_tag(plan.repo, plan.tag.name, plan.root) != plan.tag
+                or _release_tag(plan.repo, plan.tag.name, plan.root) != plan.tag
+            ):
+                raise ApplyError(t("The release tag moved since the preview. Inspect it again."))
+            if checkout(plan.repo)[1:] != (plan.head, plan.branch):
+                raise ApplyError(t("the checkout's branch or HEAD changed since: look again"))
+            clean(plan.repo, plan.files)
+        else:
+            assert plan.release is not None
+            try:
+                if updates.verified(conn, plan.release.number, root=plan.root) != plan.release:
+                    raise ValueError("release changed")
+            except (ValueError, OSError) as e:
+                raise ApplyError(t("The release cannot be verified: {error}", error=e)) from e
         forward_update(plan.repo, plan.head, plan.target)
     else:
         assert plan.last is not None
@@ -647,11 +806,15 @@ def carry_out_update(
                 )
             )
         _git(plan.repo, "reset", "--keep", plan.target)
+    source = plan.tag if plan.tag is not None else plan.release
+    assert source is not None
+    dependencies_failed = plan.dependencies and not _reinstall(plan.repo, runner or subprocess.run)
     return proposals.record_update(
         conn,
-        plan.release.number,
+        plan.release.number if plan.release is not None else None,
         plan.action,
-        commit=plan.release.commit,
+        commit=source.commit,
+        tag=plan.tag.name if plan.tag is not None else None,
         base=plan.head if plan.action == "applied" else plan.target,
         branch=plan.branch,
         details={
@@ -659,6 +822,7 @@ def carry_out_update(
             "commit_count": plan.commit_count,
             "protected": plan.protected,
             "schema": plan.schema,
+            "dependencies_failed": dependencies_failed,
         },
         session_id=session_id,
     )

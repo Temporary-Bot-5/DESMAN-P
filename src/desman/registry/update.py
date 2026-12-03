@@ -22,8 +22,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
-from cryptography.exceptions import InvalidSignature
-
 from desman.core import filelock
 from desman.i18n import t
 from desman.net import sign
@@ -89,22 +87,14 @@ def _log(directory: Path, action: str, details: dict[str, Any]) -> None:
         conn.close()
 
 
-def release_message(tag: str, commit: str) -> bytes:
-    """Signed bytes for the owner and verifier of an annotated registry tag."""
-    if not re.fullmatch(r"v[0-9A-Za-z._+-]+", tag) or not re.fullmatch(
-        r"[0-9a-f]{40}|[0-9a-f]{64}", commit
-    ):
-        raise ValueError(t("Expected a release tag and a full commit ID."))
-    return f"DESMAN-REGISTRY-UPDATE-v1\n{tag}\n{commit}\n".encode("ascii")
+release_message = sign.release_message
 
 
 def _verify_release(git: Callable[..., str], tag: str, commit: str) -> None:
     try:
         _, _, signature = git("cat-file", "tag", f"refs/tags/{tag}").partition("\n\n")
-        if not re.fullmatch(r"[0-9a-f]{128}", signature):
-            raise ValueError("expected a hexadecimal signature")
-        sign.load_root(sign.ROOT_PUB).verify(bytes.fromhex(signature), release_message(tag, commit))
-    except (InvalidSignature, OSError, RuntimeError, ValueError) as e:
+        sign.verify_release_tag(sign.load_root(sign.ROOT_PUB), tag, commit, signature)
+    except (OSError, RuntimeError, ValueError) as e:
         raise RuntimeError(t("The release tag has no valid registry root signature.")) from e
 
 

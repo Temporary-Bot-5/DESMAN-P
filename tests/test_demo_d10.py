@@ -315,7 +315,7 @@ def test_d10(
             context.setenv("DESMAN_DATA_DIR", str(a.key_path.parent))
             context.setattr(evaluation, "repository", lambda: a_repo)
             runner = CliRunner()
-            shown = runner.invoke(cli, ["global", "update", "--show"])
+            shown = runner.invoke(cli, ["global", "update", "--show", "1"])
             assert shown.exit_code == 0, shown.output
             assert "planner.py" in shown.output
             assert git(a_repo, "rev-parse", "HEAD").strip() == base
