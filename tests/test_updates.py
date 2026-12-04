@@ -492,7 +492,9 @@ def test_tag_cli_and_revert(
     assert result.exit_code == 0, result.output
     report = json.loads(result.output)
     assert report["application"]["tag"] == "v1.10.0"
-    previews = git(repo, "for-each-ref", "--format=%(refname)", "refs/desman").split()
+    previews = git(
+        repo, "for-each-ref", "--format=%(refname)", "refs/desman/update-preview"
+    ).split()
     assert previews == ["refs/desman/update-preview/v1.2.0"]  # the applied one is forgotten
     assert report["warning"] == "Dependency installation failed. Re-run the installer."
     assert git(repo, "rev-parse", "HEAD").strip() == commit
@@ -524,7 +526,6 @@ def test_tag_cli_and_revert(
         ("unsigned", "no valid registry root signature"),
         ("wrong_key", "no valid registry root signature"),
         ("moved", "tag moved since"),
-        ("local_moved", "tag moved since"),
         ("dirty", "uncommitted changes"),
         ("diverged", "update it with git by hand"),
         ("no_origin", "Could not fetch release tags"),
@@ -545,9 +546,6 @@ def test_tag_refusals(
         signed_tag(source, sign.NodeKey.generate(), "v2.0.0", commit)
     elif case == "moved":
         signed_tag(source, root, "v1.10.0", parent)
-    elif case == "local_moved":
-        signature = root.sign(sign.release_message("v1.10.0", parent)).hex()
-        git(repo, "tag", "-fa", "v1.10.0", parent, "-m", signature)
     elif case == "dirty":
         (repo / "src/desman/agents.py").write_text("mine", encoding="utf-8")
     elif case == "diverged":
@@ -556,7 +554,7 @@ def test_tag_refusals(
         git(repo, "remote", "remove", "origin")
     head = git(repo, "rev-parse", "HEAD")
     with pytest.raises(applying.ApplyError, match=message):
-        if case in ("moved", "local_moved"):
+        if case == "moved":
             applying.carry_out_update(conn, plan)
         else:
             applying.plan_update(conn, repo=repo, root=pub)
@@ -836,4 +834,54 @@ def test_chat_apply_forgets_the_cli_preview(
     plan = applying.plan_update(conn, repo=repo, root=pub)
     applying.remember_tag_preview(plan)
     applying.carry_out_update(conn, plan)
-    assert git(repo, "for-each-ref", "refs/desman").strip() == ""
+    assert git(repo, "for-each-ref", "refs/desman/update-preview").strip() == ""
+
+
+def test_the_persons_own_tags_are_left_alone(
+    conn: sqlite3.Connection,
+    tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
+) -> None:
+    repo, _, _, commit, pub, _ = tag_repo
+    head = git(repo, "rev-parse", "HEAD").strip()
+    git(repo, "tag", "-f", "v1.10.0", head)  # the person's own tag, same name
+    git(repo, "tag", "v0.0.1-mine", head)
+    plan = applying.plan_update(conn, repo=repo, root=pub)
+    assert plan.tag == applying.ReleaseTag("v1.10.0", commit)
+    assert git(repo, "rev-parse", "refs/tags/v1.10.0").strip() == head
+    assert git(repo, "rev-parse", "refs/tags/v0.0.1-mine").strip() == head
+
+
+def test_fetch_failure_says_why_without_credentials(
+    tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
+) -> None:
+    repo = tag_repo[0]
+    git(repo, "remote", "set-url", "origin", "https://user:secret@127.0.0.1:9/none.git")
+    with pytest.raises(applying.ApplyError) as failed:
+        applying._fetch_release_tags(repo)
+    assert "Could not fetch release tags from git origin: git fetch:" in str(failed.value)
+    assert "secret" not in str(failed.value)
+
+
+def test_fetch_keeps_the_persons_ssh_command(
+    tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = tag_repo[0]
+    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    monkeypatch.delenv("GIT_SSH", raising=False)
+    git(repo, "config", "core.sshCommand", "ssh -i deploy_key")
+    seen: list[str] = []
+    original = applying._git
+
+    def spy(where: Path, *args: str, **kwargs: object) -> str:
+        if args and args[0] == "fetch":
+            env = kwargs["env"]
+            assert isinstance(env, dict)
+            seen.append(env["GIT_SSH_COMMAND"])
+        return original(where, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(applying, "_git", spy)
+    applying._fetch_release_tags(repo)
+    assert seen == ["ssh -i deploy_key -o BatchMode=yes"]
+    monkeypatch.setenv("GIT_SSH", "plink.exe")
+    assert "GIT_SSH_COMMAND" not in applying._git_env("ssh -i x")

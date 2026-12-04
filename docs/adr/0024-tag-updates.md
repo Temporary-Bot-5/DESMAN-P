@@ -11,7 +11,8 @@ Every `v*` tag is already an annotated tag whose message is the root's Ed25519 s
 releases this commit"; the node now trusts it the same way the registry updater does.
 
 1. **Source.** With no release number, `global update` (CLI, chat window, page) looks at the
-   checkout's `origin`: `git fetch --tags --force origin`, tags `v*` merged into
+   checkout's `origin`: `git fetch --no-tags --prune origin` of master and of origin's `v*`
+   tags into `refs/desman/origin-tags/` (the person's own `refs/tags` are never touched), tags merged into
    `origin/master`, newest by version sort (`versionsort.suffix=-`, as the registry updater).
    The newest tag must carry a valid root signature over its tag name and full commit ID;
    otherwise nothing is offered (an unsigned newest tag is refused, not skipped). Git runs

@@ -37,7 +37,7 @@
 "bench.py" = "9539ba652ceec2b684567bb873ea17ac36c003f7e51d9f63469e64ebf18d7a4d"
 "evaluation.py" = "890547eb3b492806c88d429ca7cb2e24f0c475a05bad3902a1e3f5d533c9b862"
 # How a proposal is applied and reverted: only what the person confirmed, built by code.
-"applying.py" = "2f96ae81d71a14096d0b608ac1b68ab471c9c5909804615657d662a7d45575ee"
+"applying.py" = "e9936859efa710fc3d9a4853101bc5370205d7886cc7be4fd6e528abf3f31406"
 # desman-global (ADR 0004): the root of trust and the code that checks signatures by it,
 # records and requests alike, and the registry catalog checked by it.
 "net/root.pub" = "1212bec4b18e53e1025fd017bfe26f2a2416e5180cd262724e3a175594372a2d"

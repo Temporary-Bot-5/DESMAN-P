@@ -610,6 +610,8 @@ def test_chat_global_update_looks_for_signed_tags(monkeypatch: pytest.MonkeyPatc
         raise applying.ApplyError("Could not fetch release tags from git origin.")
 
     monkeypatch.setattr(applying, "_fetch_release_tags", no_origin)
+    # Whatever the real checkout is on (a release CI build is a detached tag).
+    monkeypatch.setattr(applying, "checkout", lambda repo: (Path("."), "0" * 40, "main"))
     configured()
     result = chat("/global update", "/exit")
     assert fetched  # with desman-global off, the tags are looked up in git

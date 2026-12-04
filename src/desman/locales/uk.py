@@ -16,7 +16,7 @@ def plural(n: int) -> int:
 
 MESSAGES: dict[str, Forms] = {
     "Choose a release number or a version tag.": "Виберіть номер випуску або тег версії.",
-    "Could not fetch release tags from git origin.": "Не вдалося отримати теги випусків із віддаленого репозиторію Git origin.",
+    "Could not fetch release tags from git origin: {error}": "Не вдалося отримати теги випусків із віддаленого репозиторію Git origin: {error}",
     "Dependencies will be reinstalled.": "Залежності буде встановлено повторно.",
     "Dependency installation failed. Re-run the installer.": "Не вдалося встановити залежності. Запустіть програму встановлення повторно.",
     "Inspect that tag with --show first.": "Спочатку перегляньте цей тег через --show.",

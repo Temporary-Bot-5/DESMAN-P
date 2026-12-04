@@ -438,9 +438,14 @@ checked."""
 _GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "SSH_ASKPASS_REQUIRE": "never"}
 
 
-def _git_env() -> dict[str, str]:
+def _git_env(ssh_command: str | None = None) -> dict[str, str]:
+    """Without prompts. For a fetch, the person's own ssh command (`ssh_command`: their
+    GIT_SSH_COMMAND or core.sshCommand) keeps its options and gains BatchMode; GIT_SSH
+    (plink and the like) is left alone."""
     env = {**os.environ, **_GIT_ENV}
-    env["GIT_SSH_COMMAND"] = (env.get("GIT_SSH_COMMAND") or "ssh") + " -o BatchMode=yes"
+    if not env.get("GIT_SSH"):
+        command = env.get("GIT_SSH_COMMAND") or ssh_command or "ssh"
+        env["GIT_SSH_COMMAND"] = command + " -o BatchMode=yes"
     return env
 
 
@@ -455,7 +460,9 @@ def _subcommand(args: tuple[str, ...]) -> str:
     return args[0] if args else "git"
 
 
-def _git(where: Path, *args: str, stdin: str | None = None) -> str:
+def _git(
+    where: Path, *args: str, stdin: str | None = None, env: dict[str, str] | None = None
+) -> str:
     name = _subcommand(args)
     try:
         done = subprocess.run(
@@ -473,7 +480,7 @@ def _git(where: Path, *args: str, stdin: str | None = None) -> str:
             capture_output=True,
             timeout=evaluation.GIT_TIMEOUT,
             check=False,
-            env=_git_env(),
+            env=_git_env() if env is None else env,
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise ApplyError(f"git {name}: {e}") from e
@@ -559,19 +566,35 @@ def _ancestor(repo: Path, older: str, newer: str) -> bool:
     return True
 
 
+TAGS_REF = "refs/desman/origin-tags/"
+"""Origin's version tags are fetched here, never over the person's own `refs/tags`."""
+
+
+def _redacted(text: str) -> str:
+    return re.sub(r"://[^/@\s]+@", "://***@", text)
+
+
 def _fetch_release_tags(repo: Path) -> None:
+    try:
+        ssh_command = _git(repo, "config", "--get", "core.sshCommand").strip() or None
+    except ApplyError:
+        ssh_command = None
     try:
         _git(
             repo,
             "fetch",
-            "--tags",
-            "--force",
+            "--no-tags",
+            "--prune",
             "origin",
             "+refs/heads/master:refs/remotes/origin/master",
+            f"+refs/tags/v*:{TAGS_REF}v*",
+            env=_git_env(ssh_command),
         )
     except ApplyError as e:
         # Git's output can include credentials in a remote URL.
-        raise ApplyError(t("Could not fetch release tags from git origin.")) from e
+        raise ApplyError(
+            t("Could not fetch release tags from git origin: {error}", error=_redacted(str(e)))
+        ) from e
 
 
 def _release_tag(repo: Path, name: str | None, root: Path | None) -> ReleaseTag:
@@ -580,11 +603,12 @@ def _release_tag(repo: Path, name: str | None, root: Path | None) -> ReleaseTag:
         repo,
         "-c",
         "versionsort.suffix=-",
-        "tag",
+        "for-each-ref",
         "--merged",
         "refs/remotes/origin/master",
         "--sort=-v:refname",
-        "v*",
+        "--format=%(refname:lstrip=3)",
+        TAGS_REF,
     ).splitlines()
     if name is None:
         if not tags:
@@ -603,7 +627,7 @@ def _read_release_tag(repo: Path, name: str, root: Path | None) -> ReleaseTag:
         raise ApplyError(t("Choose a release number or a version tag."))
     try:
         # Pin the tag object so peeling and reading the message use the same object.
-        obj = _git(repo, "rev-parse", "--verify", f"refs/tags/{name}").strip()
+        obj = _git(repo, "rev-parse", "--verify", f"{TAGS_REF}{name}").strip()
         commit = _git(repo, "rev-parse", "--verify", f"{obj}^{{commit}}").strip()
         # A lightweight tag has no message, so no signature.
         annotated = _git(repo, "cat-file", "-t", obj).strip() == "tag"

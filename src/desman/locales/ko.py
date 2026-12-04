@@ -11,7 +11,7 @@ def plural(n: int) -> int:
 
 MESSAGES: dict[str, Forms] = {
     "Choose a release number or a version tag.": "릴리스 번호 또는 버전 태그를 선택하세요.",
-    "Could not fetch release tags from git origin.": "Git 원격 저장소 origin에서 릴리스 태그를 가져오지 못했습니다.",
+    "Could not fetch release tags from git origin: {error}": "Git 원격 저장소 origin에서 릴리스 태그를 가져오지 못했습니다: {error}",
     "Dependencies will be reinstalled.": "의존성을 다시 설치합니다.",
     "Dependency installation failed. Re-run the installer.": "의존성 설치에 실패했습니다. 설치 프로그램을 다시 실행하세요.",
     "Inspect that tag with --show first.": "먼저 --show로 해당 태그를 확인하세요.",
