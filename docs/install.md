@@ -78,7 +78,7 @@ Inspect the newest root-signed version tag from Git and apply the tag shown, for
 
 ```sh
 desman global update --show
-desman global update --apply v0.2.0-test9
+desman global update --apply v0.2.0-test10
 # To undo the last installed update:
 desman global update --revert
 ```
