@@ -3,6 +3,7 @@ the coordinator's check of a handed-in result, the tools to find one's way, `run
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import sqlite3
@@ -98,7 +99,8 @@ def repo(tmp_path: Path) -> Path:
         target = root / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text)
-    (root / "src" / "desman" / "link.py").symlink_to("greet.py")
+    with contextlib.suppress(OSError):  # Windows may not allow links
+        (root / "src" / "desman" / "link.py").symlink_to("greet.py")
     _git(root, "init", "-q", "-b", "master")
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "base")
