@@ -439,14 +439,29 @@ _GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "SSH_ASKPASS
 
 
 def _git_env(ssh_command: str | None = None) -> dict[str, str]:
-    """Without prompts. For a fetch, the person's own ssh command (`ssh_command`: their
-    GIT_SSH_COMMAND or core.sshCommand) keeps its options and gains BatchMode; GIT_SSH
-    (plink and the like) is left alone."""
+    """Without prompts. The ssh command is changed only for a fetch (`_fetch_env`)."""
     env = {**os.environ, **_GIT_ENV}
-    if not env.get("GIT_SSH"):
-        command = env.get("GIT_SSH_COMMAND") or ssh_command or "ssh"
-        env["GIT_SSH_COMMAND"] = command + " -o BatchMode=yes"
+    if ssh_command is not None:
+        env["GIT_SSH_COMMAND"] = ssh_command
     return env
+
+
+def _fetch_env(repo: Path) -> dict[str, str]:
+    """The person's own ssh command (GIT_SSH_COMMAND, else core.sshCommand, else ssh) gains
+    OpenSSH's BatchMode, so a passphrase or host-key question fails instead of waiting.
+    GIT_SSH and plink-style commands are left as they are (they take no -o)."""
+    if os.environ.get("GIT_SSH"):
+        return _git_env()
+    command = os.environ.get("GIT_SSH_COMMAND")
+    if not command:
+        try:
+            command = _git(repo, "config", "--get", "core.sshCommand").strip() or None
+        except ApplyError:
+            command = None
+    command = command or "ssh"
+    if "plink" in command.lower():
+        return _git_env(command)
+    return _git_env(command + " -o BatchMode=yes")
 
 
 def _subcommand(args: tuple[str, ...]) -> str:
@@ -576,10 +591,6 @@ def _redacted(text: str) -> str:
 
 def _fetch_release_tags(repo: Path) -> None:
     try:
-        ssh_command = _git(repo, "config", "--get", "core.sshCommand").strip() or None
-    except ApplyError:
-        ssh_command = None
-    try:
         _git(
             repo,
             "fetch",
@@ -588,7 +599,7 @@ def _fetch_release_tags(repo: Path) -> None:
             "origin",
             "+refs/heads/master:refs/remotes/origin/master",
             f"+refs/tags/v*:{TAGS_REF}v*",
-            env=_git_env(ssh_command),
+            env=_fetch_env(repo),
         )
     except ApplyError as e:
         # Git's output can include credentials in a remote URL.
@@ -610,6 +621,8 @@ def _release_tag(repo: Path, name: str | None, root: Path | None) -> ReleaseTag:
         "--format=%(refname:lstrip=3)",
         TAGS_REF,
     ).splitlines()
+    # Only names a release can have; anything else on origin is not a version tag.
+    tags = [tag for tag in tags if re.fullmatch(r"v[0-9A-Za-z._+-]+", tag)]
     if name is None:
         if not tags:
             raise ApplyError(t("No release tags on origin/master."))
@@ -632,10 +645,13 @@ def _read_release_tag(repo: Path, name: str, root: Path | None) -> ReleaseTag:
         # A lightweight tag has no message, so no signature.
         annotated = _git(repo, "cat-file", "-t", obj).strip() == "tag"
         signature = _git(repo, "cat-file", "tag", obj).partition("\n\n")[2] if annotated else ""
-        key = sign.load_root(root or sign.ROOT_PUB)
-    except (ApplyError, ValueError, OSError) as e:
+    except ApplyError as e:
         # A local problem (tag missing here, git failing), never reported as a forgery.
         raise ApplyError(t("Could not read release tag {tag}.", tag=name)) from e
+    try:
+        key = sign.load_root(root or sign.ROOT_PUB)
+    except (ValueError, OSError) as e:
+        raise ApplyError(t("The release cannot be verified: {error}", error=e)) from e
     try:
         sign.verify_release_tag(key, name, commit, signature.strip())
     except ValueError as e:
@@ -660,7 +676,7 @@ def _registry_release(
                 )
             )
         raise ApplyError(t("No release {number}.", number=number))
-    _git(repo, "fetch", "--quiet")
+    _git(repo, "fetch", "--quiet", env=_fetch_env(repo))
     commit = release.commit
     try:
         matches = (

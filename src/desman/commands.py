@@ -1677,6 +1677,12 @@ def _global_update(ctx: Context, args: UpdateArgs) -> Outcome | Proposal:
         ui.ok(str(e))
         return Outcome({"up_to_date": True, "tag": e.tag})
     if args.action == "show":
+        if plan.tag is not None:
+            # A later `desman global update --apply TAG` in a terminal accepts what was seen here.
+            try:
+                applying.remember_tag_preview(plan)
+            except applying.ApplyError as e:
+                raise click.ClickException(str(e)) from e
         global_cli.print_update(plan)
         return Outcome(global_cli.update_data(plan))
 

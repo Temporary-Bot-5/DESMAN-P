@@ -653,7 +653,9 @@ def test_update_window_caps_files(
     many = replace(plan, files=[f"f{i}" for i in range(global_cli.UPDATE_FILES_SHOWN + 7)])
     lines = global_cli.update_lines(many)
     assert "More files: 7" in lines
-    assert f"f{global_cli.UPDATE_FILES_SHOWN}" not in " ".join(lines)
+    (files,) = [line for line in lines if line.startswith("Files: ")]
+    # Exact names: commit hashes elsewhere in the window may contain any short string.
+    assert files.removeprefix("Files: ").split(", ") == many.files[: global_cli.UPDATE_FILES_SHOWN]
 
 
 def test_application_history_survives_tag_migration(tmp_path: Path) -> None:
@@ -819,9 +821,8 @@ def test_git_never_prompts_and_names_the_subcommand(monkeypatch: pytest.MonkeyPa
     monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
     env = applying._git_env()
     assert env["GIT_TERMINAL_PROMPT"] == "0"
-    assert env["GIT_SSH_COMMAND"] == "ssh -o BatchMode=yes"
-    monkeypatch.setenv("GIT_SSH_COMMAND", "ssh -i key")
-    assert applying._git_env()["GIT_SSH_COMMAND"] == "ssh -i key -o BatchMode=yes"
+    # Ordinary git calls keep the person's ssh setup (core.sshCommand) untouched.
+    assert "GIT_SSH_COMMAND" not in env
     assert applying._subcommand(("-c", "versionsort.suffix=-", "tag", "--merged")) == "tag"
     assert applying._subcommand(("--literal-pathspecs", "status")) == "status"
 
@@ -883,5 +884,42 @@ def test_fetch_keeps_the_persons_ssh_command(
     monkeypatch.setattr(applying, "_git", spy)
     applying._fetch_release_tags(repo)
     assert seen == ["ssh -i deploy_key -o BatchMode=yes"]
+    monkeypatch.setenv("GIT_SSH_COMMAND", "ssh -i key")
+    assert applying._fetch_env(repo)["GIT_SSH_COMMAND"] == "ssh -i key -o BatchMode=yes"
+    monkeypatch.setenv("GIT_SSH_COMMAND", "plink -batch")
+    assert applying._fetch_env(repo)["GIT_SSH_COMMAND"] == "plink -batch"
+    monkeypatch.delenv("GIT_SSH_COMMAND")
     monkeypatch.setenv("GIT_SSH", "plink.exe")
-    assert "GIT_SSH_COMMAND" not in applying._git_env("ssh -i x")
+    assert "GIT_SSH_COMMAND" not in applying._fetch_env(repo)
+
+
+def test_malformed_origin_tag_is_skipped_and_chat_show_remembers_preview(
+    conn: sqlite3.Connection,
+    tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from desman.config import open_config
+    from helpers import make_config
+    from test_commands import chat
+
+    repo, source, _, commit, pub, _ = tag_repo
+    git(source, "tag", "v99/beta", commit)
+    git(source, "push", "origin", "refs/tags/v99/beta")
+    plan = applying.plan_update(conn, repo=repo, root=pub)
+    assert plan.tag == applying.ReleaseTag("v1.10.0", commit)
+    original = applying.plan_update
+    monkeypatch.setattr(
+        applying, "plan_update", lambda c, number=None: original(c, number, repo=repo, root=pub)
+    )
+    open_config().save(make_config(language="en", configured=True))
+    result = chat("/global update")
+    assert "Release v1.10.0" in result.output
+    applying.check_tag_preview(plan)  # the terminal's --apply accepts what the chat showed
+
+
+def test_missing_root_key_is_not_a_tag_problem(
+    tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
+) -> None:
+    repo = tag_repo[0]
+    with pytest.raises(applying.ApplyError, match="The release cannot be verified"):
+        applying._release_tag(repo, None, repo / "missing.pub")
