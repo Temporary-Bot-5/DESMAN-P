@@ -2335,5 +2335,6 @@ MESSAGES.update(
         "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "릴리스 {tag}이(가) 설치된 것으로 기록되어 있지만 체크아웃이 수동으로 되돌려졌습니다. 설치 프로그램을 다시 실행하세요.",
         "More files: {count}": "추가 파일 수: {count}",
         "Could not read release tag {tag}.": "릴리스 태그 {tag}을(를) 읽을 수 없습니다.",
+        "DESMAN's commands change in this update: re-run the installer afterwards.": "이 업데이트로 DESMAN 명령이 바뀝니다. 업데이트 후 설치 프로그램을 다시 실행하세요.",
     }
 )

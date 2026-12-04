@@ -1458,6 +1458,8 @@ def update_lines(plan: applying.UpdatePlan) -> list[str]:
         )
     if plan.dependencies:
         lines.append(t("Dependencies will be reinstalled."))
+    if plan.scripts_changed:
+        lines.append(t("DESMAN's commands change in this update: re-run the installer afterwards."))
     lines.append(t("Restart running workers and chats after moving the checkout."))
     return lines
 

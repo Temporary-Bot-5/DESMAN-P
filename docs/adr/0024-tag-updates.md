@@ -43,7 +43,8 @@ releases this commit"; the node now trusts it the same way the registry updater 
    installer's environment has no pip). On Windows a changed compiled dependency this process
    has loaded may be locked; that install fails. Any failure is journaled
    (`operator_update_dependencies_failed`) and the person is told to re-run the installer; the
-   code update stays recorded.
+   code update stays recorded. When the update changes the launchers pyproject.toml declares
+   (scripts, entry points), the window says to re-run the installer afterwards.
 5. **Record and revert.** Each install or revert is a row of `applications` with the tag
    (new migration: column `tag`; a row names exactly one of proposal, release, tag).
    `--revert` returns to the recorded base with `reset --keep`, only if HEAD and the database

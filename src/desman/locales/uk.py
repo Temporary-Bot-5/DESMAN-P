@@ -2514,5 +2514,6 @@ MESSAGES.update(
         "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "Реліз {tag} записано як встановлений, але копію повернули назад вручну. Запустіть інсталятор ще раз.",
         "More files: {count}": "Ще файлів: {count}",
         "Could not read release tag {tag}.": "Не вдалося прочитати тег релізу {tag}.",
+        "DESMAN's commands change in this update: re-run the installer afterwards.": "У цьому оновленні змінюються команди DESMAN: після нього запустіть інсталятор ще раз.",
     }
 )

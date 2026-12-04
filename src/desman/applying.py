@@ -227,7 +227,7 @@ def clean(repo: Path, files: list[str]) -> None:
         for entry in entries:
             if entry:
                 dirty.append(entry[3:])
-                if entry[0] in "RC":  # a rename's or copy's source path follows
+                if "R" in entry[:2] or "C" in entry[:2]:  # its source path follows
                     dirty.append(next(entries, ""))
         shown = ", ".join(dirty[:40]) + (", …" if len(dirty) > 40 else "")
         raise ApplyError(
@@ -571,6 +571,7 @@ class UpdatePlan:
     schema: int
     root: Path | None = None
     tag: ReleaseTag | None = None
+    scripts_changed: bool = False
 
 
 def _ancestor(repo: Path, older: str, newer: str) -> bool:
@@ -676,7 +677,10 @@ def _registry_release(
                 )
             )
         raise ApplyError(t("No release {number}.", number=number))
-    _git(repo, "fetch", "--quiet", env=_fetch_env(repo))
+    try:
+        _git(repo, "fetch", "--quiet", env=_fetch_env(repo))
+    except ApplyError as e:
+        raise ApplyError(_redacted(str(e))) from e
     commit = release.commit
     try:
         matches = (
@@ -778,7 +782,17 @@ def plan_update(
         db.SCHEMA_VERSION,
         root,
         tag,
+        _scripts(repo, head) != _scripts(repo, commit) if "pyproject.toml" in files else False,
     )
+
+
+def _scripts(repo: Path, revision: str) -> object:
+    """The launchers pyproject.toml declares: only the installer (re)creates them."""
+    try:
+        project = tomllib.loads(_git(repo, "show", f"{revision}:pyproject.toml")).get("project", {})
+    except (ApplyError, tomllib.TOMLDecodeError):
+        return None
+    return (project.get("scripts"), project.get("gui-scripts"), project.get("entry-points"))
 
 
 def remember_tag_preview(plan: UpdatePlan) -> None:
@@ -873,13 +887,19 @@ def _uv() -> str | None:
         Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p and Path(p).is_absolute()
     ]
     for place in places:
-        if (place / name).is_file():
-            return str(place / name)
+        # An unreadable PATH folder (or an offline share) is skipped, never an error after the
+        # checkout has moved.
+        with contextlib.suppress(OSError):
+            if (place / name).is_file():
+                return str(place / name)
     return None
 
 
 def _reinstall(repo: Path, runner: Callable[..., subprocess.CompletedProcess[bytes]]) -> bool:
-    uv = _uv()
+    try:
+        uv = _uv()
+    except OSError:
+        uv = None
     if uv is None:
         # The installer's environment has no pip: without uv, the person re-runs the installer.
         return False

@@ -923,3 +923,38 @@ def test_missing_root_key_is_not_a_tag_problem(
     repo = tag_repo[0]
     with pytest.raises(applying.ApplyError, match="The release cannot be verified"):
         applying._release_tag(repo, None, repo / "missing.pub")
+
+
+def test_unreadable_path_folder_is_skipped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    real_is_file = Path.is_file
+
+    def locked(self: Path) -> bool:
+        if "locked" in str(self):
+            raise PermissionError(str(self))
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", locked)
+    monkeypatch.setenv("PATH", str(tmp_path / "locked"))
+    assert applying._uv() is None
+    assert real_reinstall(tmp_path, lambda *a, **k: pytest.fail("ran")) is False
+
+
+def test_window_says_when_launchers_change(
+    conn: sqlite3.Connection,
+    tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
+) -> None:
+    repo, source, _, _, pub, root = tag_repo
+    (source / "pyproject.toml").write_text(
+        '[project]\nname = "x"\n[project.scripts]\ndesman-new = "desman.cli:cli"\n',
+        encoding="utf-8",
+    )
+    git(source, "add", "pyproject.toml")
+    git(source, "commit", "-m", "new launcher")
+    git(source, "push", "origin", "main:master")
+    signed_tag(source, root, "v3.0.0", git(source, "rev-parse", "HEAD").strip())
+    plan = applying.plan_update(conn, repo=repo, root=pub)
+    assert plan.scripts_changed
+    assert "DESMAN's commands change in this update: re-run the installer afterwards." in (
+        global_cli.update_lines(plan)
+    )

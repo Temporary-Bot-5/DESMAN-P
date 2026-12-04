@@ -2468,5 +2468,6 @@ MESSAGES.update(
         "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "A versão {tag} está registrada como instalada, mas a cópia foi revertida manualmente. Execute o instalador novamente.",
         "More files: {count}": "Mais arquivos: {count}",
         "Could not read release tag {tag}.": "Não foi possível ler a tag de versão {tag}.",
+        "DESMAN's commands change in this update: re-run the installer afterwards.": "Esta atualização muda os comandos do DESMAN: depois execute o instalador novamente.",
     }
 )

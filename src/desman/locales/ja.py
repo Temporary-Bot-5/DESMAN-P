@@ -2323,5 +2323,6 @@ MESSAGES.update(
         "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "リリース {tag} はインストール済みと記録されていますが、チェックアウトが手動で戻されました。インストーラーをもう一度実行してください。",
         "More files: {count}": "残りのファイル数: {count}",
         "Could not read release tag {tag}.": "リリースタグ {tag} を読み取れませんでした。",
+        "DESMAN's commands change in this update: re-run the installer afterwards.": "この更新で DESMAN のコマンドが変わります。更新後にインストーラーをもう一度実行してください。",
     }
 )
