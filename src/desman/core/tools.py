@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import ast
 import re
+import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from hashlib import sha256
@@ -88,7 +89,9 @@ MAX_READ_CHARS: Final = 8_000
 small contexts."""
 RUN_TOOL: Final = "run_command"
 SELF_CHECK_TOOL: Final = "check_desman"
-"""DESMAN's own checks on the copy of a self-change task (`desman.selfcode`): not built in."""
+SELF_TOOLS: Final = ("search_code", "outline", SELF_CHECK_TOOL)
+"""Offered to self-change tasks only (`desman.selfcode`): not built in, so other tasks' prompts
+do not carry them."""
 FILE_WRITE_TOOLS: Final = ("write_file", "edit_file")
 MAX_WRITE_CHARS: Final = 1_000_000
 MAX_LISTED_FILES: Final = 500
@@ -98,6 +101,7 @@ MAX_MATCHES: Final = 50
 MAX_SEARCHED_BYTES: Final = 2_000_000
 MAX_SEARCHED_LINE: Final = 2_000
 MAX_OUTLINE_ITEMS: Final = 300
+SEARCH_SECONDS: Final = 20
 AUDIT_TEXT: Final = 200
 """Characters of a string argument kept in the audit."""
 MAX_ERROR_CHARS: Final = 500
@@ -431,15 +435,8 @@ class ReadFileArgs(_Args):
     offset: int = Field(
         default=0, ge=0, description="First character to return (to read past a cut)."
     )
-    start_line: int | None = Field(
-        default=None,
-        ge=1,
-        description="Read lines from this one (1-based) instead of characters: for source "
-        "code, with the line numbers search_code and outline give.",
-    )
-    max_lines: int = Field(
-        default=MAX_READ_LINES, ge=1, le=MAX_READ_LINES, description="Lines with start_line."
-    )
+    start_line: int | None = Field(default=None, ge=1, description="Read lines from here.")
+    max_lines: int = Field(default=MAX_READ_LINES, ge=1, le=MAX_READ_LINES)
 
 
 class WriteFileArgs(_Args):
@@ -458,9 +455,7 @@ class EditFileArgs(_Args):
 
 class ListFilesArgs(_Args):
     offset: int = Field(default=0, ge=0, description="Index of the first path to list.")
-    folder: str = Field(
-        default="", max_length=500, description="List only the files under this folder."
-    )
+    folder: str = Field(default="", max_length=500, description="Only under this folder.")
 
 
 def _read_file(args: ReadFileArgs, workspace: Workspace) -> dict[str, Any]:
@@ -554,8 +549,7 @@ READ_FILE: Final = Tool(
     name="read_file",
     description="Read a text file of the task's workspace. Returns {path, content}; a long "
     "file is cut (truncated: true, chars: its full length, next_offset: pass it as offset to "
-    "read on). With start_line: its lines from there (start_line, end_line, lines: how many "
-    "the file has, next_line: pass it as start_line to read on).",
+    "read on). start_line: lines instead (next_line to go on).",
     args=ReadFileArgs,
     permission=Permission.WORKSPACE,
     run=_read_file,
@@ -584,9 +578,8 @@ EDIT_FILE: Final = Tool(
 )
 LIST_FILES: Final = Tool(
     name="list_files",
-    description="List the files of the task's workspace (or of one folder of it). Returns "
-    "{files: [path, ...]}; a long list is cut (more: how many are left, next_offset: pass it "
-    "as offset to go on).",
+    description="List the files of the task's workspace. Returns {files: [path, ...]}; a "
+    "long list is cut (more: how many are left, next_offset: pass it as offset to go on).",
     args=ListFilesArgs,
     permission=Permission.WORKSPACE,
     run=_list_files,
@@ -617,8 +610,16 @@ class OutlineArgs(_Args):
     path: str = Field(description="A .py or .md file of the workspace.")
 
 
+NESTED_REPEAT: Final = re.compile(r"\((?:[^()\\]|\\.)*[+*}](?:[^()\\]|\\.)*\)\s*[+*{?]")
+"""A repeated group that repeats inside (`(\\w+\\s?)+`): Python's regular expressions can take
+exponential time on it, and a search runs in the worker's own process."""
+
+
 def _search_code(args: SearchCodeArgs, workspace: Workspace) -> dict[str, Any]:
     flags = re.IGNORECASE if args.ignore_case else 0
+    if args.regex and NESTED_REPEAT.search(args.pattern):
+        raise ToolError("a repeated group with a repetition inside is too slow: simplify it")
+    deadline = time.monotonic() + SEARCH_SECONDS
     try:
         pattern = re.compile(args.pattern if args.regex else re.escape(args.pattern), flags)
     except re.error as e:
@@ -630,6 +631,10 @@ def _search_code(args: SearchCodeArgs, workspace: Workspace) -> dict[str, Any]:
     for path in workspace.files():
         if not path.startswith(prefix) or SKIPPED_FOLDERS.intersection(path.split("/")):
             continue
+        if untrusted_file(path):  # text from the web: read_file marks it, a match could not
+            continue
+        if time.monotonic() > deadline:
+            raise ToolError(f"the search took more than {SEARCH_SECONDS} s: narrow it (folder)")
         if pattern.search(path):
             named.append(path)
         if workspace.size(path) > MAX_SEARCHED_BYTES:
@@ -673,6 +678,8 @@ def _outline(args: OutlineArgs, workspace: Workspace) -> dict[str, Any]:
         raise ToolError("outline reads .py and .md files")
     cut = len(items) > MAX_OUTLINE_ITEMS
     result: dict[str, Any] = {"path": args.path, "lines": len(text.splitlines())}
+    if untrusted_file("/".join(check_path(args.path))):
+        result["untrusted"] = UNTRUSTED
     result["items"] = items[:MAX_OUTLINE_ITEMS]
     if cut:
         result["more"] = len(items) - MAX_OUTLINE_ITEMS
@@ -1162,8 +1169,6 @@ def builtin_registry(
             WRITE_FILE,
             EDIT_FILE,
             LIST_FILES,
-            SEARCH_CODE,
-            OUTLINE,
             run_command_tool(sandbox if sandbox is not None else Sandbox()),
             *web_tools(web if web is not None else Web()),
             suggest_model_tool(models),

@@ -26,6 +26,7 @@ import contextlib
 import dataclasses
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -41,7 +42,7 @@ from desman.core.coordinator import SelfChanges, SelfCheck
 from desman.core.models import Kind, Priority, SubtaskSpec, TaskSpec
 from desman.core.policy import Permission
 from desman.core.sandbox import SANDBOX_PATH, Limits, Sandbox, SandboxUnavailable
-from desman.core.tools import SELF_CHECK_TOOL, Registry, Tool, ToolError
+from desman.core.tools import OUTLINE, SEARCH_CODE, SELF_CHECK_TOOL, Registry, Tool, ToolError
 from desman.core.workspace import Workspace, check_path
 
 FOLDER: Final = "repo"
@@ -157,10 +158,16 @@ def _present(repo: Path, commit: str) -> list[str]:
 
 
 def export(repo: Path, workspace: Workspace, commit: str) -> int:
-    """Write `commit`'s exported files into `repo/` of the workspace; how many."""
+    """Write `commit`'s exported files into `repo/` of the workspace; how many. SelfCodeError
+    when they cannot be written (what was written is removed)."""
     files = snapshot(repo, commit)
-    for path, data in files.items():
-        workspace.write(f"{FOLDER}/{path}", data)
+    try:
+        for path, data in files.items():
+            workspace.write(f"{FOLDER}/{path}", data)
+    except (OSError, ValueError) as e:
+        with contextlib.suppress(OSError):
+            shutil.rmtree(workspace.root / FOLDER)
+        raise SelfCodeError(f"the copy could not be written: {e}") from e
     return len(files)
 
 
@@ -234,30 +241,94 @@ def protected(base: dict[str, bytes]) -> frozenset[str]:
     return frozenset(package | set(data.get("checkout", {})) | ALWAYS_REFUSED)
 
 
-def migrations(text: bytes) -> list[str] | None:
-    """The source of each entry of `db.MIGRATIONS`, as written (some are f-strings), or None
-    when the module has no such tuple that can be read."""
+@dataclass(frozen=True)
+class Migrations:
+    """What `db.MIGRATIONS` is made of in one version of db.py."""
+
+    entries: list[str]
+    """The source of each entry, as written (some are f-strings)."""
+    names: dict[str, list[str]]
+    """For each name the entries use (`{_NOW_SQL}`), the source of the module-level statements
+    that bind it: changing those changes the old migrations as surely as editing them."""
+
+
+def migrations(text: bytes) -> Migrations | None:
+    """`db.MIGRATIONS` of a version of db.py, or None when it cannot be told for certain: the
+    module does not parse, MIGRATIONS is not one plain tuple, or it is bound or changed more
+    than once (a later reassignment would not be compared)."""
     try:
         source = text.decode("utf-8")
         module = ast.parse(source)
     except (SyntaxError, ValueError):
         return None
+    bindings = [
+        node
+        for node in ast.walk(module)
+        if (isinstance(node, ast.Name) and node.id == "MIGRATIONS")
+        or (isinstance(node, ast.Attribute) and node.attr == "MIGRATIONS")
+        if not isinstance(node.ctx, ast.Load)
+    ]
+    if len(bindings) != 1:
+        return None
+    value: ast.expr | None = None
     for node in module.body:
-        target: ast.expr
-        value: ast.expr | None
-        if isinstance(node, ast.AnnAssign):
-            target, value = node.target, node.value
-        elif isinstance(node, ast.Assign) and len(node.targets) == 1:
-            target, value = node.targets[0], node.value
-        else:
-            continue
-        if not (isinstance(target, ast.Name) and target.id == "MIGRATIONS"):
-            continue
-        if not isinstance(value, ast.Tuple):
-            return None
-        found = [ast.get_source_segment(source, element) for element in value.elts]
-        return None if any(f is None for f in found) else [f for f in found if f is not None]
-    return None
+        if (isinstance(node, ast.AnnAssign) and node.target is bindings[0]) or (
+            isinstance(node, ast.Assign) and node.targets == [bindings[0]]
+        ):
+            value = node.value
+    if not isinstance(value, ast.Tuple):
+        return None
+    entries = [ast.get_source_segment(source, element) for element in value.elts]
+    if any(entry is None for entry in entries):
+        return None
+    used = {
+        node.id
+        for element in value.elts
+        for node in ast.walk(element)
+        if isinstance(node, ast.Name)
+    }
+    names = {
+        name: [
+            ast.get_source_segment(source, statement) or ""
+            for statement in module.body
+            if name in _bound(statement)
+        ]
+        for name in sorted(used)
+    }
+    return Migrations([e for e in entries if e is not None], names)
+
+
+def _bound(statement: ast.stmt) -> set[str]:
+    """Names a module-level statement binds."""
+    if isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        return {statement.name}
+    if isinstance(statement, ast.Import | ast.ImportFrom):
+        return {(alias.asname or alias.name).split(".")[0] for alias in statement.names}
+    return {
+        node.id
+        for node in ast.walk(statement)
+        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load)
+    }
+
+
+def _migrations_kept(before: bytes, after: bytes | None) -> bool:
+    old = migrations(before)
+    if old is None:  # the base itself cannot be told: nothing to hold the change to
+        return True
+    new = migrations(after) if after is not None else None
+    return (
+        new is not None
+        and new.entries[: len(old.entries)] == old.entries
+        and all(new.names.get(name) == sources for name, sources in old.names.items())
+    )
+
+
+def _text(data: bytes) -> bool:
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return b"\0" not in data
 
 
 def _refusal(path: str, before: bytes | None, after: bytes | None, never: frozenset[str]) -> str:
@@ -265,21 +336,13 @@ def _refusal(path: str, before: bytes | None, after: bytes | None, never: frozen
         return f"{path}: only files in src/, tests/ and docs/ may change"
     if path in never:
         return f"{path}: protected (src/desman/protected.toml); an agent never changes it"
-    if after is not None:
-        try:
-            after.decode("utf-8")
-        except UnicodeDecodeError:
-            return f"{path}: not a UTF-8 text file"
-        if b"\0" in after:
-            return f"{path}: not a text file"
-    if path == MIGRATIONS_FILE and before is not None:
-        old = migrations(before)
-        new = migrations(after) if after is not None else None
-        if old is not None and (new is None or new[: len(old)] != old):
-            return (
-                f"{path}: a migration already in db.MIGRATIONS changed or went missing; "
-                "append a new one instead"
-            )
+    if any(data is not None and not _text(data) for data in (before, after)):
+        return f"{path}: not a UTF-8 text file; only text files may change"
+    if path == MIGRATIONS_FILE and before is not None and not _migrations_kept(before, after):
+        return (
+            f"{path}: a migration already in db.MIGRATIONS (or a name it uses) changed or went "
+            "missing; append a new one instead, and bind MIGRATIONS only once"
+        )
     return ""
 
 
@@ -317,7 +380,7 @@ def _diff(files: list[str], before: dict[str, bytes], after: dict[str, bytes]) -
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
         out = _git(root, "diff", "--no-index", "--no-prefix", "--no-renames", "--text", "a", "b")
-    return out.decode("utf-8")
+    return out.decode("utf-8", "replace")
 
 
 def write_diff(workspace: Workspace, found: Change) -> str:
@@ -430,6 +493,7 @@ def check_tool(sandbox: Sandbox) -> Tool[CheckArgs]:
                     env=env,
                     cwd=copy,
                     limits=_limits(args.timeout),
+                    watched=workspace.root,  # the workspace quota, as for run_command
                 )
             except SandboxUnavailable as e:
                 raise ToolError(f"the sandbox cannot run DESMAN's checks: {e}") from e
@@ -444,6 +508,12 @@ def check_tool(sandbox: Sandbox) -> Tool[CheckArgs]:
             result["output_cut"] = True
         if done.timed_out:
             result["timed_out"] = True
+        if done.stopped:
+            result["stopped"] = done.stopped
+            result["passed"] = False
+        if done.workspace_full:
+            result["workspace_full"] = done.workspace_full
+            result["passed"] = False
         return result
 
     return Tool(
@@ -466,11 +536,11 @@ def self_changes(sandbox: Sandbox, repo: Path | None = None) -> SelfChanges:
     def check(base: str, workspace: Workspace) -> SelfCheck:
         try:
             found = change(workspace, repo or checkout(), base)
-        except (SelfCodeError, OSError) as e:
+        except (SelfCodeError, OSError, ValueError) as e:  # ValueError: a name the guard refuses
             return SelfCheck(files=[], refused=[], result={}, problem=str(e))
         if found.diff and not found.refused:
             with contextlib.suppress(OSError):
                 write_diff(workspace, found)
         return SelfCheck(files=found.files, refused=found.refused, result=found.result())
 
-    return SelfChanges(Registry([check_tool(sandbox)]), check)
+    return SelfChanges(Registry([SEARCH_CODE, OUTLINE, check_tool(sandbox)]), check)

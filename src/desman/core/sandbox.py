@@ -1000,6 +1000,7 @@ class Sandbox:
         limits: Limits,
         network: bool = False,
         scratch: Sequence[Path] = (),
+        watched: Path | None = None,
     ) -> Outcome:
         """Run a program that may not be trusted (not generated code: a version of DESMAN being
         evaluated) under bubblewrap: the system's /usr, the given folders at their own paths
@@ -1009,14 +1010,17 @@ class Sandbox:
         elsewhere, or when bwrap cannot run.
 
         The network, when given, is the host's: its loopback services and abstract Unix sockets
-        too. Only a run the person asked for on real models gets it."""
+        too. Only a run the person asked for on real models gets it.
+
+        `watched`: a workspace this program may write, held to `limits`' quota as `run` holds
+        one (stopped when it grows past it; `workspace_full` when it is over afterwards)."""
         if not self.platform.startswith("linux"):
             raise SandboxUnavailable("this needs Linux with bubblewrap")
         problem = self.unavailable()
         if problem is not None:
             raise SandboxUnavailable(problem)
         with seccomp.program_fd() as fd:
-            return _execute(
+            outcome = _execute(
                 self._program_argv(
                     command,
                     read_only=read_only,
@@ -1031,7 +1035,13 @@ class Sandbox:
                 "",
                 limits,
                 pass_fds=() if fd is None else (fd,),
+                full=None if watched is None else _watch(watched, limits),
             )
+        if watched is not None:
+            usage = workspace_usage(watched, limits)
+            if usage.over(limits):
+                outcome = dataclasses.replace(outcome, workspace_full=usage.describe(limits))
+        return outcome
 
     def _program_argv(
         self,

@@ -790,6 +790,8 @@ class Coordinator:
                 and own
                 and subtask.parent_id is None
                 and self.store.origin(subtask.task_id) is Origin.LOCAL
+                # A delegated part of a change to DESMAN would have to change the copy itself.
+                and self.store.self_base(subtask.task_id) is None
             )
             delegations = self.store.delegation_notes(subtask.id) if can_delegate else []
             if self.store.was_decomposed(subtask.id):

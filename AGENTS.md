@@ -119,6 +119,11 @@ src/desman/
 │                  #   (`runs.TUNING_DEFAULTS` when unset); set by the person only
 ├── proposals_cli.py # `proposals [list]|show N|evaluate N [--real]|apply N|revert N` (and
 │                  #   `analyze` in cli.py)
+├── selfcode.py    # Tasks on DESMAN's own code (SC.1, ADR 0025): `run --self` exports HEAD into
+│                  #   repo/ of the task (no .git), search_code / outline / check_desman (ruff,
+│                  #   mypy, pytest under bwrap) for those tasks only; on hand-in code builds the
+│                  #   diff and refuses protected files, policy.toml, old migrations, other
+│                  #   areas, binaries. Applies nothing. Protected
 ├── applying.py    # `proposals apply|revert` (5.6): only the person's command; the diff becomes a
 │                  #   git commit built by code in a worktree (as evaluation builds it), then the
 │                  #   checkout fast-forwarded; settings into `tuning`; revert = `git revert` the

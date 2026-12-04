@@ -161,7 +161,10 @@ def test_the_parts_of_a_split_master_subtask_are_ordinary(store: Store) -> None:
 def test_a_database_before_masters_upgrades_with_ordinary_subtasks(tmp_path: Path) -> None:
     path = tmp_path / "old.db"
     conn = db.connect(path)
-    for version, script in enumerate(db.MIGRATIONS[:-1], start=1):
+    masters = next(
+        i for i, m in enumerate(db.MIGRATIONS) if "ALTER TABLE subtasks" in m and "master" in m
+    )
+    for version, script in enumerate(db.MIGRATIONS[:masters], start=1):
         with db.transaction(conn):
             for statement in db._split_sql(script):
                 conn.execute(statement)
