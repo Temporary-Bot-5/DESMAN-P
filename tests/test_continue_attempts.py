@@ -201,7 +201,7 @@ def test_growing_tool_round_skips_a_model_that_was_fit_initially(
 ) -> None:
     task, _ = task_with_book(store, tmp_path)
     small, large = FakeLLM(reading(0)), FakeLLM('{"text":"Done"}')
-    ceiling = 4000
+    ceiling = 5200
     provider = providers.find("groq")
     spec = (
         catalog.Model("test-small", context=ceiling)

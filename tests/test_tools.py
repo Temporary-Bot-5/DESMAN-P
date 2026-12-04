@@ -83,6 +83,8 @@ def test_registry_refuses_duplicate_and_bad_names() -> None:
         "write_file",
         "edit_file",
         "list_files",
+        "search_code",
+        "outline",
         "run_command",
         "web_search",
         "web_fetch",
@@ -115,6 +117,8 @@ def test_only_granted_tools_are_offered_and_run(ws: Workspace) -> None:
         "write_file",
         "edit_file",
         "list_files",
+        "search_code",
+        "outline",
         "read_node",
     ]
 
@@ -289,6 +293,8 @@ def test_executor_writes_files_through_tool_calls(
         "write_file",
         "edit_file",
         "list_files",
+        "search_code",
+        "outline",
         "read_node",
     ]
     assert '"tool_calls"' in first.messages[0].content

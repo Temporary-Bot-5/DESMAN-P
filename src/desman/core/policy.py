@@ -102,9 +102,10 @@ def load_policy(path: Path = POLICY_PATH, known_tools: Iterable[str] | None = No
 
 @cache
 def _known_tools() -> frozenset[str]:
-    from desman.core.tools import builtin_registry
+    from desman.core.tools import SELF_CHECK_TOOL, builtin_registry
 
-    return frozenset(builtin_registry().names)
+    # check_desman is registered for self-change tasks only (`desman.selfcode`, ADR 0025).
+    return frozenset(builtin_registry().names) | {SELF_CHECK_TOOL}
 
 
 def default_policy() -> Policy:

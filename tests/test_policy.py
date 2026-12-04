@@ -65,6 +65,8 @@ def test_the_shipped_policy_gives_tools_to_the_executor_only() -> None:
         "write_file",
         "edit_file",
         "list_files",
+        "search_code",
+        "outline",
         "run_command",
         "web_search",
         "web_fetch",
@@ -72,6 +74,7 @@ def test_the_shipped_policy_gives_tools_to_the_executor_only() -> None:
         "make_folder",
         "place_file",
         "read_node",
+        "check_desman",
     }
     assert policy.tools_for(Role.EXECUTOR) == executor
     assert policy.tools_for(Role.PLANNER) == policy.tools_for(Role.REVIEWER) == frozenset()

@@ -30,6 +30,7 @@ Tool outputs are plain JSON, sized for a model's context.
 
 from __future__ import annotations
 
+import ast
 import re
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
@@ -86,9 +87,17 @@ MAX_READ_CHARS: Final = 8_000
 """Text returned by `read_file` (≈2000 tokens); the rest is cut with a marker: free models have
 small contexts."""
 RUN_TOOL: Final = "run_command"
+SELF_CHECK_TOOL: Final = "check_desman"
+"""DESMAN's own checks on the copy of a self-change task (`desman.selfcode`): not built in."""
 FILE_WRITE_TOOLS: Final = ("write_file", "edit_file")
 MAX_WRITE_CHARS: Final = 1_000_000
 MAX_LISTED_FILES: Final = 500
+MAX_READ_LINES: Final = 400
+"""Lines `read_file` returns from `start_line` (fewer when they pass `MAX_READ_CHARS`)."""
+MAX_MATCHES: Final = 50
+MAX_SEARCHED_BYTES: Final = 2_000_000
+MAX_SEARCHED_LINE: Final = 2_000
+MAX_OUTLINE_ITEMS: Final = 300
 AUDIT_TEXT: Final = 200
 """Characters of a string argument kept in the audit."""
 MAX_ERROR_CHARS: Final = 500
@@ -414,6 +423,15 @@ class ReadFileArgs(_Args):
     offset: int = Field(
         default=0, ge=0, description="First character to return (to read past a cut)."
     )
+    start_line: int | None = Field(
+        default=None,
+        ge=1,
+        description="Read lines from this one (1-based) instead of characters: for source "
+        "code, with the line numbers search_code and outline give.",
+    )
+    max_lines: int = Field(
+        default=MAX_READ_LINES, ge=1, le=MAX_READ_LINES, description="Lines with start_line."
+    )
 
 
 class WriteFileArgs(_Args):
@@ -440,6 +458,8 @@ def _read_file(args: ReadFileArgs, workspace: Workspace) -> dict[str, Any]:
     except UnicodeDecodeError as e:
         raise ToolError(f"{args.path!r} is not a UTF-8 text file") from e
     trust = {"untrusted": UNTRUSTED} if untrusted_file("/".join(check_path(args.path))) else {}
+    if args.start_line is not None:
+        return {"path": args.path, **_lines(text, args.start_line, args.max_lines), **trust}
     if args.offset == 0 and len(text) <= MAX_READ_CHARS:
         return {"path": args.path, "content": text, **trust}
     end = args.offset + MAX_READ_CHARS
@@ -453,6 +473,30 @@ def _read_file(args: ReadFileArgs, workspace: Workspace) -> dict[str, Any]:
     if end < len(text):
         read["truncated"] = True
         read["next_offset"] = end
+    return read
+
+
+def _lines(text: str, start: int, most: int) -> dict[str, Any]:
+    """Lines `start`.. of `text` (at most `most`, within `MAX_READ_CHARS`)."""
+    lines = text.splitlines(keepends=True)
+    if start > len(lines):
+        raise ToolError(f"the file has {len(lines)} lines")
+    taken: list[str] = []
+    size = 0
+    for line in lines[start - 1 : start - 1 + most]:
+        if taken and size + len(line) > MAX_READ_CHARS:
+            break
+        taken.append(line[:MAX_READ_CHARS])
+        size += len(line)
+    end = start + len(taken) - 1
+    read: dict[str, Any] = {
+        "start_line": start,
+        "end_line": end,
+        "lines": len(lines),
+        "content": "".join(taken),
+    }
+    if end < len(lines):
+        read["next_line"] = end + 1
     return read
 
 
@@ -493,7 +537,8 @@ READ_FILE: Final = Tool(
     name="read_file",
     description="Read a text file of the task's workspace. Returns {path, content}; a long "
     "file is cut (truncated: true, chars: its full length, next_offset: pass it as offset to "
-    "read on).",
+    "read on). With start_line: its lines from there (start_line, end_line, lines: how many "
+    "the file has, next_line: pass it as start_line to read on).",
     args=ReadFileArgs,
     permission=Permission.WORKSPACE,
     run=_read_file,
@@ -527,6 +572,129 @@ LIST_FILES: Final = Tool(
     args=ListFilesArgs,
     permission=Permission.WORKSPACE,
     run=_list_files,
+    repeatable=True,
+)
+
+
+# ── Finding one's way in code ───────────────────────────────────────────────
+
+
+SKIPPED_FOLDERS: Final = frozenset(
+    {"__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".git", "node_modules"}
+)
+"""Never searched: caches and other tools' folders."""
+
+
+class SearchCodeArgs(_Args):
+    pattern: str = Field(min_length=1, max_length=200, description="What to look for.")
+    regex: bool = Field(default=False, description="pattern is a Python regular expression.")
+    folder: str = Field(
+        default="", max_length=500, description="Search only under this folder ('' = all)."
+    )
+    ignore_case: bool = False
+    offset: int = Field(default=0, ge=0, description="Skip this many matches (to go on).")
+
+
+class OutlineArgs(_Args):
+    path: str = Field(description="A .py or .md file of the workspace.")
+
+
+def _search_code(args: SearchCodeArgs, workspace: Workspace) -> dict[str, Any]:
+    flags = re.IGNORECASE if args.ignore_case else 0
+    try:
+        pattern = re.compile(args.pattern if args.regex else re.escape(args.pattern), flags)
+    except re.error as e:
+        raise ToolError(f"not a regular expression: {e}") from e
+    prefix = "/".join(check_path(args.folder)) + "/" if args.folder.strip("/. ") else ""
+    matches: list[dict[str, Any]] = []
+    found = 0
+    for path in workspace.files():
+        if not path.startswith(prefix) or SKIPPED_FOLDERS.intersection(path.split("/")):
+            continue
+        if workspace.size(path) > MAX_SEARCHED_BYTES:
+            continue
+        try:
+            text = workspace.read(path).decode("utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if not pattern.search(line[:MAX_SEARCHED_LINE]):
+                continue
+            found += 1
+            if args.offset < found <= args.offset + MAX_MATCHES:
+                matches.append({"path": path, "line": number, "text": line.strip()[:200]})
+    result: dict[str, Any] = {"matches": matches, "found": found}
+    if found > args.offset + MAX_MATCHES:
+        result["next_offset"] = args.offset + MAX_MATCHES
+    return result
+
+
+def _outline(args: OutlineArgs, workspace: Workspace) -> dict[str, Any]:
+    try:
+        text = workspace.read_text(args.path)
+    except UnicodeDecodeError as e:
+        raise ToolError(f"{args.path!r} is not a UTF-8 text file") from e
+    if args.path.endswith(".md"):
+        items = [
+            {"line": n, "heading": line.strip()[:200]}
+            for n, line in enumerate(text.splitlines(), 1)
+            if line.startswith("#")
+        ]
+    elif args.path.endswith(".py"):
+        try:
+            module = ast.parse(text)
+        except SyntaxError as e:
+            raise ToolError(f"{args.path!r} does not parse: {e}") from e
+        items = list(_defined(module.body, ""))
+    else:
+        raise ToolError("outline reads .py and .md files")
+    cut = len(items) > MAX_OUTLINE_ITEMS
+    result: dict[str, Any] = {"path": args.path, "lines": len(text.splitlines())}
+    result["items"] = items[:MAX_OUTLINE_ITEMS]
+    if cut:
+        result["more"] = len(items) - MAX_OUTLINE_ITEMS
+    return result
+
+
+def _defined(body: list[ast.stmt], within: str) -> Iterator[dict[str, Any]]:
+    for node in body:
+        if isinstance(node, ast.ClassDef):
+            yield {"line": node.lineno, "end_line": node.end_lineno, "class": within + node.name}
+            yield from _defined(node.body, f"{within}{node.name}.")
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            signature = ast.unparse(node.args)
+            if len(signature) > 160:
+                signature = signature[:160] + "…"
+            yield {
+                "line": node.lineno,
+                "end_line": node.end_lineno,
+                "def": f"{within}{node.name}({signature})",
+            }
+        elif isinstance(node, ast.Assign | ast.AnnAssign) and not within:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    yield {"line": node.lineno, "end_line": node.end_lineno, "name": target.id}
+
+
+SEARCH_CODE: Final = Tool(
+    name="search_code",
+    description="Find a text (or a regular expression) in the workspace's text files, line by "
+    "line. Returns {matches: [{path, line, text}], found}; more than "
+    f"{MAX_MATCHES} matches: next_offset, pass it as offset to go on. Then read_file with "
+    "start_line to see the place.",
+    args=SearchCodeArgs,
+    permission=Permission.WORKSPACE,
+    run=_search_code,
+    repeatable=True,
+)
+OUTLINE: Final = Tool(
+    name="outline",
+    description="What a source file defines, with line numbers: classes, functions with their "
+    "arguments, module-level names (.py), or headings (.md). Returns {path, lines, items}.",
+    args=OutlineArgs,
+    permission=Permission.WORKSPACE,
+    run=_outline,
     repeatable=True,
 )
 
@@ -970,6 +1138,8 @@ def builtin_registry(
             WRITE_FILE,
             EDIT_FILE,
             LIST_FILES,
+            SEARCH_CODE,
+            OUTLINE,
             run_command_tool(sandbox if sandbox is not None else Sandbox()),
             *web_tools(web if web is not None else Web()),
             suggest_model_tool(models),

@@ -2517,3 +2517,13 @@ MESSAGES.update(
         "DESMAN's commands change in this update: re-run the installer afterwards.": "У цьому оновленні змінюються команди DESMAN: після нього запустіть інсталятор ще раз.",
     }
 )
+
+# ROADMAP SC.1: changes to DESMAN's own code.
+MESSAGES.update(
+    {
+        "--self is for GOAL, without --spec, --plan or --runs-code": "--self — лише для GOAL, без --spec, --plan і --runs-code",
+        "DESMAN's own code cannot be changed from here: {error}": "Код самого DESMAN звідси змінити не можна: {error}",
+        "The work has a copy of DESMAN at {commit} in its folder {folder}/. Its change is checked there and never applied to your DESMAN by itself.": "Робота має копію DESMAN на коміті {commit} у своїй теці {folder}/. Зміну перевіряють там, і сама до вашого DESMAN вона ніколи не застосовується.",
+        "GOAL is a change to DESMAN's own code: the work gets a copy of this DESMAN, runs its checks there and hands in a diff. Nothing is applied to your DESMAN by itself.": "GOAL — зміна коду самого DESMAN: робота отримує копію цього DESMAN, запускає там його перевірки й здає diff. До вашого DESMAN нічого не застосовується само.",
+    }
+)

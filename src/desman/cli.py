@@ -30,6 +30,7 @@ from desman import (
     proposals_cli,
     providers,
     runs,
+    selfcode,
     task_files,
     ui,
 )
@@ -61,7 +62,7 @@ from desman.core.states import SubtaskStatus, TaskStatus
 from desman.core.stats import collect
 from desman.core.store import DEFAULT_LEASE_SECONDS, Store
 from desman.core.web import Web
-from desman.core.workspace import PathEscapeError, workspace_root_for
+from desman.core.workspace import PathEscapeError, Workspace, workspace_root_for
 from desman.diagnostics_cli import diagnostics
 from desman.docker_cli import docker
 from desman.global_cli import global_group
@@ -532,6 +533,13 @@ def model_options(command: F) -> F:
     "subtasks: only a model qualified for it, with many more tool rounds. If it keeps failing, "
     "the work is split for the other models.",
 )
+@click.option(
+    "--self",
+    "self_change",
+    is_flag=True,
+    help="GOAL is a change to DESMAN's own code: the work gets a copy of this DESMAN, runs its "
+    "checks there and hands in a diff. Nothing is applied to your DESMAN by itself.",
+)
 @run_options
 @db_option
 @json_option
@@ -543,6 +551,7 @@ def run(
     plan_mode: str | None,
     runs_code: bool,
     master: bool,
+    self_change: bool,
     fake_script: Path | None,
     provider_name: str | None,
     model: str | None,
@@ -568,6 +577,18 @@ def run(
         raise click.UsageError(t("--master is for GOAL, without --spec or --plan"))
     if goal is not None and not goal.strip():
         raise click.UsageError(t("GOAL is empty"))
+    if self_change and (spec_path is not None or plan_mode is not None or runs_code):
+        raise click.UsageError(t("--self is for GOAL, without --spec, --plan or --runs-code"))
+    repo: Path | None = None
+    base: str | None = None
+    if self_change:
+        try:
+            repo = selfcode.checkout()
+            base = selfcode.head(repo)
+        except selfcode.SelfCodeError as e:
+            raise click.ClickException(
+                t("DESMAN's own code cannot be changed from here: {error}", error=e)
+            ) from e
     try:
         given = task_files.given_paths(file)
     except task_files.GivenFileError as e:
@@ -592,6 +613,9 @@ def run(
         fetched = documents.Prefetched([], [])
         docs: list[documents.Document] = []
         reader = None
+        if self_change:
+            assert goal is not None and base is not None
+            spec = selfcode.spec(goal + task_files.goal_note(given), base, level, master=master)
         if spec is None:
             assert goal is not None
             reader = runs.document_web(goal, _config_or_default(), store, access)
@@ -631,11 +655,20 @@ def run(
                     workspace_root_for(conn), new_task, given, prefetched=fetched.given
                 )
             )
+            if repo is not None and base is not None:
+                selfcode.export(repo, Workspace(workspace_root_for(conn), new_task), base)
 
         try:
             task_id = store.create_task(
-                spec, details=details, also=copy if given or fetched.given else None
+                spec,
+                details=details,
+                also=copy if given or fetched.given or self_change else None,
+                self_base=base,
             )
+        except selfcode.SelfCodeError as e:
+            raise click.ClickException(
+                t("DESMAN's own code cannot be changed from here: {error}", error=e)
+            ) from e
         except (OSError, PathEscapeError) as e:
             if not given and not fetched.given:
                 raise
@@ -656,6 +689,15 @@ def run(
             )
             if given:
                 click.echo(t("Files attached: {files}", files=", ".join(placed[: len(given)])))
+            if base is not None:
+                ui.note(
+                    t(
+                        "The work has a copy of DESMAN at {commit} in its folder {folder}/. "
+                        "Its change is checked there and never applied to your DESMAN by itself.",
+                        commit=base[:12],
+                        folder=selfcode.FOLDER,
+                    )
+                )
             for notice in runs.prefetch_notices(fetched):
                 ui.note(notice)
             sys.stdout.flush()  # visible before any work starts, even through a pipe

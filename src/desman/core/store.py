@@ -130,12 +130,16 @@ class Store:
         session_id: str | None = None,
         also: Callable[[sqlite3.Connection, str], None] | None = None,
         origin: Origin = Origin.LOCAL,
+        self_base: str | None = None,
     ) -> str:
         """Store a task and its subtask graph; returns the task id. `details` go into the
         `task_created` audit entry (e.g. how the plan was made); `session_id` is the chat
         session that asked for it. `also(conn, task_id)` runs in the same transaction (a
         record that belongs with the task); what it raises leaves nothing created. `origin`:
-        a job from desman-global is `Origin.NETWORK` (`net.jobs`), fixed for good."""
+        a job from desman-global is `Origin.NETWORK` (`net.jobs`), fixed for good. `self_base`:
+        a task on DESMAN's own code (`desman.selfcode`) works on a copy of this commit."""
+        if origin is not Origin.LOCAL and self_base is not None:
+            raise ValueError("a job lent by desman-global never changes this DESMAN")
         if origin is not Origin.LOCAL and any(sub.knowledge for sub in spec.subtasks):
             # The tree is the person's own DESMAN's (ADR 0009, decision 6).
             raise ValueError("a job lent by desman-global is never given the knowledge tree")
@@ -146,10 +150,11 @@ class Store:
         ids = [_new_id() for _ in spec.subtasks]
         with db.transaction(self.conn):
             now = self._now()  # after the lock: creation order matches commit order
+            # self_base is named only when set: the column is newer than most tasks' code.
             self.conn.execute(
-                """INSERT INTO tasks (id, goal, priority, created_at, session_id, max_attempts,
-                                      max_transient, tools, origin)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                f"""INSERT INTO tasks (id, goal, priority, created_at, session_id, max_attempts,
+                                       max_transient, tools, origin{", self_base" if self_base else ""})
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?{", ?" if self_base else ""})""",
                 (
                     task_id,
                     spec.goal,
@@ -160,6 +165,7 @@ class Store:
                     spec.retry.max_transient,
                     spec.tools.value,
                     origin.value,
+                    *((self_base,) if self_base else ()),
                 ),
             )
             for seq, (subtask_id, sub) in enumerate(zip(ids, spec.subtasks, strict=True)):
@@ -201,6 +207,7 @@ class Store:
                     "retry": spec.retry.model_dump(),
                     "tools": spec.tools.value,
                     **({"origin": origin.value} if origin is not Origin.LOCAL else {}),
+                    **({"self_base": self_base} if self_base is not None else {}),
                     **(
                         {"master": [ids[i] for i, sub in enumerate(spec.subtasks) if sub.master]}
                         if any(sub.master for sub in spec.subtasks)
@@ -316,6 +323,13 @@ class Store:
             ).fetchone()
             is not None
         )
+
+    def self_base(self, task_id: str) -> str | None:
+        """The commit a task on DESMAN's own code works on a copy of (None: not such a task)."""
+        row = self.conn.execute("SELECT self_base FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if row is None:
+            raise NotFoundError(f"task {task_id} not found")
+        return row[0] if row[0] is None else str(row[0])
 
     def origin(self, task_id: str) -> Origin:
         row = self.conn.execute("SELECT origin FROM tasks WHERE id = ?", (task_id,)).fetchone()

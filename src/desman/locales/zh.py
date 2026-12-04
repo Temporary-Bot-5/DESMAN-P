@@ -2295,3 +2295,13 @@ MESSAGES.update(
         "DESMAN's commands change in this update: re-run the installer afterwards.": "此更新会改变 DESMAN 的命令：更新后请重新运行安装程序。",
     }
 )
+
+# ROADMAP SC.1: changes to DESMAN's own code.
+MESSAGES.update(
+    {
+        "--self is for GOAL, without --spec, --plan or --runs-code": "--self 仅用于 GOAL，不能与 --spec、--plan 或 --runs-code 一起使用",
+        "DESMAN's own code cannot be changed from here: {error}": "无法从这里修改 DESMAN 自身的代码：{error}",
+        "The work has a copy of DESMAN at {commit} in its folder {folder}/. Its change is checked there and never applied to your DESMAN by itself.": "这项工作在其文件夹 {folder}/ 中有一份提交 {commit} 的 DESMAN 副本。更改会在那里检查，绝不会自行应用到你的 DESMAN。",
+        "GOAL is a change to DESMAN's own code: the work gets a copy of this DESMAN, runs its checks there and hands in a diff. Nothing is applied to your DESMAN by itself.": "GOAL 是对 DESMAN 自身代码的更改：工作会得到这个 DESMAN 的副本，在其中运行它的检查并提交 diff。不会自行对你的 DESMAN 应用任何内容。",
+    }
+)

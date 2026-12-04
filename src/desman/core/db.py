@@ -915,6 +915,11 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     CREATE TRIGGER applications_no_delete BEFORE DELETE ON applications
         BEGIN SELECT RAISE(ABORT, 'applications are append-only'); END;
     """,
+    # 56: a task on DESMAN's own code (ROADMAP SC.1, ADR 0025) works on a copy of this commit.
+    """
+    ALTER TABLE tasks ADD COLUMN self_base TEXT
+        CHECK (self_base IS NULL OR (length(self_base) = 40 AND self_base NOT GLOB '*[^0-9a-f]*'));
+    """,
 )
 
 SCHEMA_VERSION: Final = len(MIGRATIONS)

@@ -316,6 +316,8 @@ class Work(BaseModel):
     tools: Toolbox
     """The only way to act: tool calls on the task's own workspace (and, once granted, more).
     A refused or mistaken call comes back as a failed ToolResult; every call is audited."""
+    self_change: bool = False
+    """The task changes DESMAN's own code (a copy in its workspace, ADR 0025): longer work."""
     execution: int = 0
     previous_starts: int = 0
     unfit: frozenset[str] = frozenset()
@@ -324,6 +326,33 @@ class Work(BaseModel):
 
 
 Executor = Callable[[Work], Outcome]
+SELF_CHANGE_KEY = "desman_change"
+"""Where code puts what a self-change task changed in its result (never the model's word)."""
+
+
+@dataclass(frozen=True)
+class SelfCheck:
+    """What code found in a self-change task's copy when its executor handed in (ADR 0025)."""
+
+    files: list[str]
+    """Paths of the copy that changed."""
+    refused: list[str]
+    """Why the change may not be made (empty: it may)."""
+    result: dict[str, Any]
+    """What code puts into the result as `desman_change` (the base, the files, the diff)."""
+    problem: str | None = None
+    """The copy could not be compared (git, the disk): this machine's trouble, not the work's."""
+
+
+@dataclass(frozen=True)
+class SelfChanges:
+    """Tasks on DESMAN's own code (`desman.selfcode`): the tools only they are offered, and the
+    check of what they hand in, given the task's base commit and workspace."""
+
+    tools: Registry
+    check: Callable[[str, Workspace], SelfCheck]
+
+
 Labels = tuple[str, tuple[str, ...] | None]
 """The main model and alternatives (None: no other), as `provider/model` labels."""
 Decomposer = Callable[[Work], list[SubtaskSpec] | None]
@@ -399,8 +428,12 @@ class Coordinator:
         network: Crew | None = None,
         knowledge: Knowledge | None = None,
         review_tests: ReviewTests | None = None,
+        self_changes: SelfChanges | None = None,
     ) -> None:
         self.store = store
+        self.self_changes = self_changes
+        """Tools and check for tasks on DESMAN's own code; None: such a task's result is never
+        accepted here (nothing could check it)."""
         self.knowledge = knowledge
         """Where the knowledge tree's paths a subtask was given are looked up (ADR 0009). None:
         nobody is given any. A job from desman-global never is."""
@@ -828,6 +861,7 @@ class Coordinator:
                 unfit=unfit,
                 execution=journal.execution,
                 previous_starts=previous_starts,
+                self_change=self.store.self_base(subtask.task_id) is not None,
             )
             if strategy is Strategy.DECOMPOSE:
                 with guard_model_calls(cover_call):
@@ -932,6 +966,10 @@ class Coordinator:
                         else f"the last {RUN_TOOL} failed"
                     ) + ": run the code again and report what it printed"
                 outcome = Failure(kind=kind, reason=reason)
+        if isinstance(outcome, Success) and not is_error_report(outcome.content):
+            base = self.store.self_base(subtask.task_id)
+            if base is not None:
+                outcome = self._self_checked(base, tools.workspace, outcome)
         if (
             isinstance(outcome, Failure)
             and outcome.kind is FailureKind.QUALITY
@@ -966,6 +1004,33 @@ class Coordinator:
             # (An executor that swallowed its preemption lands here too: its work is dropped.)
             self._discard(subtask, f"lease lost before {type(outcome).__name__.lower()}", events)
 
+    def _self_checked(self, base: str, workspace: Workspace, outcome: Success) -> Success | Failure:
+        """A self-change task's result, with the change code found in its copy; or why it
+        cannot be handed in (ADR 0025)."""
+        if self.self_changes is None:
+            return Failure(
+                kind=FailureKind.QUALITY,
+                reason="this run cannot check a change to DESMAN's own code",
+            )
+        found = self.self_changes.check(base, workspace)
+        if found.problem is not None:
+            return Failure(
+                kind=FailureKind.TRANSIENT,
+                reason=f"the change could not be compared with its base: {found.problem}",
+            )
+        if found.refused:
+            return Failure(
+                kind=FailureKind.QUALITY,
+                reason="the change was refused: " + "; ".join(found.refused[:10]),
+            )
+        if not found.files:
+            return Failure(
+                kind=FailureKind.QUALITY,
+                reason="nothing in the copy of DESMAN changed: make the change there, then hand "
+                "in a summary of it",
+            )
+        return Success(content={**outcome.content, SELF_CHANGE_KEY: found.result})
+
     def _toolbox(
         self,
         subtask: Subtask,
@@ -990,9 +1055,16 @@ class Coordinator:
                 return None
             return webguard.screen(self.store, subtask.task_id, workspace, url)
 
+        registry = self.tools if granted else Registry()
+        if (
+            granted
+            and self.self_changes is not None
+            and self.store.self_base(subtask.task_id) is not None
+        ):
+            registry = Registry([*(registry or builtin_registry()), *self.self_changes.tools])
         return Toolbox(
             workspace,
-            self.tools if granted else Registry(),
+            registry,
             access=access if granted else None,
             record=record,
             guard=lambda: heartbeat(None),  # a lost lease stops the work before any effect
@@ -1357,6 +1429,8 @@ class Coordinator:
                 self.review_tests is not None
                 and self.store.origin(subtask.task_id) is not Origin.NETWORK
                 and not is_error_report(artifact)
+                # A change to DESMAN is judged by its own checks and tests (ADR 0025).
+                and self.store.self_base(subtask.task_id) is None
             ):
                 if subtask.kind is Kind.CODE and not subtask.runs_code:
                     workspace = Workspace(self.workspaces, subtask.task_id)

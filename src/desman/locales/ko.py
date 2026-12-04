@@ -2338,3 +2338,13 @@ MESSAGES.update(
         "DESMAN's commands change in this update: re-run the installer afterwards.": "이 업데이트로 DESMAN 명령이 바뀝니다. 업데이트 후 설치 프로그램을 다시 실행하세요.",
     }
 )
+
+# ROADMAP SC.1: changes to DESMAN's own code.
+MESSAGES.update(
+    {
+        "--self is for GOAL, without --spec, --plan or --runs-code": "--self는 GOAL 전용이며 --spec, --plan, --runs-code와 함께 쓸 수 없습니다",
+        "DESMAN's own code cannot be changed from here: {error}": "여기서는 DESMAN 자체 코드를 바꿀 수 없습니다: {error}",
+        "The work has a copy of DESMAN at {commit} in its folder {folder}/. Its change is checked there and never applied to your DESMAN by itself.": "이 작업의 폴더 {folder}/에 커밋 {commit}의 DESMAN 사본이 있습니다. 변경은 그곳에서 검사되며 사용자의 DESMAN에 저절로 적용되지 않습니다.",
+        "GOAL is a change to DESMAN's own code: the work gets a copy of this DESMAN, runs its checks there and hands in a diff. Nothing is applied to your DESMAN by itself.": "GOAL은 DESMAN 자체 코드의 변경입니다. 작업은 이 DESMAN의 사본을 받아 그곳에서 검사를 실행하고 diff를 제출합니다. 사용자의 DESMAN에는 아무것도 저절로 적용되지 않습니다.",
+    }
+)
