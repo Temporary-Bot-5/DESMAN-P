@@ -591,3 +591,15 @@ def test_a_self_change_is_never_split(
         sleep=clock.sleep,
     ).run(task)
     assert "decompose" not in seen and len(seen) >= 4
+
+
+def test_lists_of_a_task_s_files_leave_the_copy_out(copy: tuple[Workspace, str]) -> None:
+    from desman import task_files
+
+    workspace, _ = copy
+    assert task_files.COPY_FOLDER == selfcode.FOLDER + "/"
+    workspace.write(selfcode.DIFF_FILE, "diff")
+    root = workspace.root.parent
+    task = workspace.root.name
+    assert [f.path for f in task_files.listing(root, task, without_copy=True)] == ["change.diff"]
+    assert len(task_files.listing(root, task)) > 5

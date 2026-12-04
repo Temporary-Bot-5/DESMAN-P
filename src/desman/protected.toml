@@ -37,7 +37,7 @@
 "bench.py" = "9539ba652ceec2b684567bb873ea17ac36c003f7e51d9f63469e64ebf18d7a4d"
 "evaluation.py" = "890547eb3b492806c88d429ca7cb2e24f0c475a05bad3902a1e3f5d533c9b862"
 # What a change to DESMAN's own code may touch (ADR 0025): checked by code, not the agent's.
-"selfcode.py" = "cdb064718e58a00f0f79d5a57d711b56cf4f42da526782cb72257dff3324666b"
+"selfcode.py" = "b16f69f1ca62f97a1f28176213e3bf64aab443a47e03953128759d3622935abe"
 # How a proposal is applied and reverted: only what the person confirmed, built by code.
 "applying.py" = "71ea010ea6102e6db663a48aed5ca284c9814bac1d555337d973d16edd366d77"
 # desman-global (ADR 0004): the root of trust and the code that checks signatures by it,

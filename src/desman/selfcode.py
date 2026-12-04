@@ -45,7 +45,7 @@ from desman.core.tools import SELF_CHECK_TOOL, Registry, Tool, ToolError
 from desman.core.workspace import Workspace, check_path
 
 FOLDER: Final = "repo"
-"""Where the copy is in the task's workspace."""
+"""Where the copy is in the task's workspace (`task_files.COPY_FOLDER` leaves it out of lists)."""
 DIFF_FILE: Final = "change.diff"
 """Where the accepted change is written for the person (beside the copy, not in it)."""
 EXPORTED: Final = ("src", "tests", "docs", "pyproject.toml", "AGENTS.md")

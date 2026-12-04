@@ -2359,7 +2359,8 @@ class Chat:
 
     def _files(self, task_id: str, ref: str, root: Path) -> None:
         """Where the task's files are, told by code (the interlocutor sees it as an event)."""
-        found = task_files.listing(root, task_id)
+        copy = self.store.self_base(task_id) is not None
+        found = task_files.listing(root, task_id, without_copy=copy)
         if not found:
             return
         lines = [f"  {f.path} ({_size(f.size)})" for f in found[: task_files.MAX_LISTED]]
