@@ -37,7 +37,7 @@ from typing import Any
 import click
 import httpx
 
-from desman import documents, knowledge, net, providers, ui
+from desman import documents, knowledge, net, providers, selfcode, ui
 from desman.agents import (
     CODE_TOOL_ROUNDS,
     MASTER_TOOL_ROUNDS,
@@ -66,6 +66,7 @@ from desman.core.coordinator import (
     ReviewTestRun,
     ReviewTestRunner,
     ReviewTests,
+    SelfChanges,
     Work,
     review_test_modules,
     review_test_names,
@@ -1736,6 +1737,7 @@ def coordinator(
         review_tests=ReviewTestRunner(
             functools.partial(_run_review_tests, sandbox), sandbox.unavailable
         ),
+        self_changes=selfcode.self_changes(sandbox),
         knowledge=tree,
         lease_seconds=lease_seconds,
         watch=watch,
@@ -1899,6 +1901,7 @@ def _coordinator(
     read_tuning: Callable[[], Tuning] | None = None,
     master_check: bool = False,
     review_tests: ReviewTests | None = None,
+    self_changes: SelfChanges | None = None,
 ) -> Coordinator:
     tuning = tuning or Tuning()
     guard(store)
@@ -1942,4 +1945,5 @@ def _coordinator(
         network=network,
         knowledge=knowledge,
         review_tests=review_tests,
+        self_changes=self_changes,
     )

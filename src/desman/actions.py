@@ -119,7 +119,12 @@ def report_output(store: Store, report: TaskReport) -> dict[str, Any]:
     return {
         "result": store.final_result(report.id),
         "folder": str(task_files.folder(root, report.id)),
-        "files": [{"path": f.path, "bytes": f.size} for f in task_files.listing(root, report.id)],
+        "files": [
+            {"path": f.path, "bytes": f.size}
+            for f in task_files.listing(
+                root, report.id, without_copy=store.self_base(report.id) is not None
+            )
+        ],
     }
 
 
@@ -249,7 +254,8 @@ def result_file_texts(store: Store, report: TaskReport) -> list[tuple[str, str]]
     serialized = json.dumps(result, ensure_ascii=False)
     root = workspace_root_for(store.conn)
     texts = []
-    for file in task_files.listing(root, report.id):
+    copy = store.self_base(report.id) is not None
+    for file in task_files.listing(root, report.id, without_copy=copy):
         if file.path not in written or file.size > 16000:
             continue
         if file.path not in serialized and len(rendered) >= 800:

@@ -361,14 +361,22 @@ def folder(root: Path, task_id: str) -> Path:
     return root.resolve() / task_id
 
 
-def listing(root: Path, task_id: str) -> list[File]:
-    """The task's files, sorted by path."""
+COPY_FOLDER = "repo/"
+"""Where a task on DESMAN's own code keeps its copy of DESMAN (`selfcode.FOLDER`): hundreds of
+files that are not its result (its result is change.diff)."""
+
+
+def listing(root: Path, task_id: str, *, without_copy: bool = False) -> list[File]:
+    """The task's files, sorted by path; `without_copy`: a self-change task's copy of DESMAN
+    left out."""
     workspace = _workspace(root, task_id)
     if workspace is None:
         return []
     found = []
     for path in workspace.files():
         if untrusted_file(path) or not is_work_file(path):
+            continue
+        if without_copy and path.startswith(COPY_FOLDER):
             continue
         try:
             found.append(File(path, workspace.size(path)))

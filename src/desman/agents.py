@@ -44,6 +44,7 @@ from pydantic import BaseModel, ConfigDict, Field, RootModel, StringConstraints,
 from desman.core.context import DependencyResult, is_document_combine
 from desman.core.coordinator import (
     REVIEW_TEST_TIMEOUT,
+    SELF_CHANGE_KEY,
     Delegation,
     Executor,
     Failure,
@@ -83,6 +84,9 @@ CODE_TOOL_ROUNDS = 16
 """Default rounds per code attempt."""
 MASTER_TOOL_ROUNDS = 24
 """The rounds of a master subtask's attempt (ADR 0015): a whole goal, by a qualified model."""
+SELF_TOOL_ROUNDS = 40
+"""At least this many rounds for a change to DESMAN's own code (ADR 0025): finding the place in
+a large project, editing it and running its checks."""
 MAX_CALLS_PER_ROUND = 10
 TOOL_RESULT_FOLD_CHARS = 1_500
 TOOL_RESULT_BUDGET = 24_000
@@ -444,6 +448,8 @@ def _execute(
         rounds = master_rounds
         if tools:
             system += MASTER_INSTRUCTIONS.format(rounds=rounds)
+    if work.self_change and context.strategy is not Strategy.COMBINE:
+        rounds = max(rounds, SELF_TOOL_ROUNDS)
     if can_delegate:
         system += (
             " You may delegate independent pieces a small model can do well (look up one "
@@ -1094,9 +1100,16 @@ def llm_reviewer(
                     "An unaddressed part means retry: name the missing part "
                     "in feedback (including requested values, dates and sources)."
                 )
+        # The diff code put into a change to DESMAN's own code (ADR 0025) is source, not prose:
+        # its string literals are no quotes and its escapes (\\nМодель) no mixed words.
+        prose = (
+            {k: v for k, v in artifact.items() if k != SELF_CHANGE_KEY}
+            if isinstance(artifact, dict)
+            else artifact
+        )
         if feedback := _quote_feedback(
             subtask,
-            artifact,
+            prose,
             shown,
             dependencies,
             quote_evidence,
@@ -1110,9 +1123,9 @@ def llm_reviewer(
                 ),
             )
         )
-        if words := [
-            word for word in mixed_script_words(artifact, limit=None) if word not in allowed
-        ][:5]:
+        if words := [word for word in mixed_script_words(prose, limit=None) if word not in allowed][
+            :5
+        ]:
             return Review(
                 verdict=Verdict.RETRY,
                 feedback="Mixed Latin/Cyrillic words: "
