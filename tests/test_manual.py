@@ -288,3 +288,17 @@ def test_prompt_routes_reports_and_network_questions(
     assert "offer the command report chat with scope chat" in system
     assert "global status command describes this node's state" in system
     assert ("Use operator nodes for the network's node list or count." in system) == operator_access
+
+
+def test_a_cut_text_fits_with_its_escapes() -> None:
+    from desman.core.context import CHARS_PER_TOKEN
+    from desman.interlocutor import opened
+
+    text = "line\n" * 4000  # each line break doubles in JSON
+    tree = (knowledge.Node("DESMAN/Docs/many-lines", "lines", text),)
+    found = opened(["DESMAN/Docs/many-lines"], room=500, tree=tree)
+    cut = found["DESMAN/Docs/many-lines"]["text"]
+    assert cut.endswith(" [… cut]")
+    body = cut.removesuffix(" [… cut]")
+    assert len(json.dumps(body, ensure_ascii=False)) <= 500 * CHARS_PER_TOKEN
+    assert len(json.dumps(body, ensure_ascii=False)) > 500 * CHARS_PER_TOKEN - 10
