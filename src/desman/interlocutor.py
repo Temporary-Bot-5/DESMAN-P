@@ -436,6 +436,21 @@ KNOWLEDGE_TOKENS: Final = 3000
 """The most the texts a turn reads may take, all lookups together: a longer one is cut."""
 
 
+def _fitted(text: str, chars: int) -> str:
+    """The text whose JSON form (escapes counted: a line break is two characters) fits in
+    `chars`, cut with a mark when it does not."""
+    if len(json.dumps(text, ensure_ascii=False)) <= chars:
+        return text
+    low, high = 0, min(len(text), chars)  # the longest prefix that fits lies in [low, high]
+    while low < high:
+        middle = (low + high + 1) // 2
+        if len(json.dumps(text[:middle], ensure_ascii=False)) <= chars:
+            low = middle
+        else:
+            high = middle - 1
+    return text[:low] + " [… cut]"
+
+
 def opened(
     paths: list[str],
     room: int = KNOWLEDGE_TOKENS,
@@ -450,8 +465,7 @@ def opened(
         if node is None:
             found[path] = {"contents": knowledge.contents(tree, path.rstrip("/"))}
         else:
-            chars = max(room, 0) * CHARS_PER_TOKEN
-            text = node.text if len(node.text) <= chars else node.text[:chars] + " [… cut]"
+            text = _fitted(node.text, max(room, 0) * CHARS_PER_TOKEN)
             found[path] = {"text": text, "plan": node.plan}
             if node.untrusted:
                 found[path]["untrusted"] = True
