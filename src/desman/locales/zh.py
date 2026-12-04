@@ -10,6 +10,19 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Choose a release number or a version tag.": "请选择发布编号或版本标签。",
+    "Could not fetch release tags from git origin: {error}": "无法从 Git 的 origin 远程仓库获取发布标签：{error}",
+    "Dependencies will be reinstalled.": "将重新安装依赖项。",
+    "Dependency installation failed. Re-run the installer.": "依赖项安装失败。请重新运行安装程序。",
+    "Inspect that tag with --show first.": "请先使用 --show 查看该标签。",
+    "Install exactly the release number or tag inspected with --show.": "仅安装使用 --show 查看过的发布编号或标签对应的版本。",
+    "No release tags on origin/master.": "origin/master 上没有发布标签。",
+    "Release tag {tag} is not on origin/master.": "发布标签 {tag} 不在 origin/master 上。",
+    "Release {number} is available. Inspect it with `desman global update --show {number}`.": "发布版本 {number} 已可用。请使用 `desman global update --show {number}` 查看。",
+    "Release {tag}": "发布版本 {tag}",
+    "Revert takes no target.": "回退无需指定目标。",
+    "Show release N or TAG. Omit the target for the newest version tag.": "显示发布版本 N 或 TAG。省略目标即可显示最新的版本标签。",
+    "The release tag moved since the preview. Inspect it again.": "发布标签的指向已更改。请重新查看。",
     "Handover to {path} (last attempt failed: {reason})": "交付到 {path}（上次尝试失败：{reason}）",
     "Waiting for handover confirmation: {path}": "等待确认交付：{path}",
     "Create folder {path}": "创建文件夹 {path}",
@@ -300,7 +313,6 @@ MESSAGES: dict[str, Forms] = {
     "For options, use {command}.": "使用 {command} 查看选项。",
     "You have no nodes of your own. For options, use {command}.": "您没有自己的节点。使用 {command} 查看选项。",
     "Approve: desman protected approve": "批准：desman protected approve",
-    "No release received yet. The browser page checks for releases when desman-global is on.": "尚未收到版本。启用 desman-global 后，浏览器页面会检查新版本。",
     "Also delete my data, keys and chat history": "同时删除我的数据、密钥和聊天记录",
     "Close other DESMAN windows, chats and workers first.": "请先关闭其他 DESMAN 窗口、聊天和工作进程。",
     "Confirm removal.": "确认卸载。",
@@ -1832,23 +1844,18 @@ MESSAGES: dict[str, Forms] = {
     # G.8 — manual release updates.
     "Branch: {branch}; commit: {commit}; proposal: {proposal}": "分支：{branch}；提交：{commit}；提案：{proposal}",
     "Checkout: {branch}; {head} → {target}": "工作副本：{branch}；{head} → {target}",
-    "Choose a release number to install after inspecting it.": "查看后请选择要安装的版本号。",
     "Choose only one of --show, --apply and --revert.": "只能选择 --show、--apply 或 --revert 之一。",
     "Commits were made since; go back with git by hand.": "此后已有新提交；请手动用 git 回退。",
     "Commits: {count}": "提交数：{count}",
     "Files: {files}": "文件：{files}",
     "Go back to the checkout before the last update.": "回到上次更新前的工作副本。",
     "Inspect, install or revert a root-signed release; nothing installs automatically.": "查看、安装或回退由根密钥签名的版本；不会自动安装。",
-    "Install exactly release N, after inspecting it with --show.": "用 --show 查看后安装指定版本 N。",
     "More commits: {count}": "更多提交：{count}",
     "No release is installed to revert.": "没有可回退的已安装版本。",
     "No release received yet; releases arrive while `desman worker` runs with desman-global on.": "尚未收到版本；启用 desman-global 并运行 `desman worker` 时会接收版本。",
     "Protected files: {files}. Run `desman protected approve` after the update; tasks are blocked until then.": "受保护文件：{files}。更新后请运行 `desman protected approve`；在此之前任务被阻止。",
-    "Release {number} is available; inspect it with `desman global update --show`.": "版本 {number} 可用；请用 `desman global update --show` 查看。",
     "Release {number}: {summary}": "版本 {number}：{summary}",
     "Restart running workers and chats after moving the checkout.": "移动工作副本后请重启正在运行的 worker 和聊天。",
-    "Revert takes no release number.": "回退不接受版本号。",
-    "Show release N, or the newest received release when N is omitted.": "显示版本 N；省略 N 时显示最新收到的版本。",
     "The checkout has commits of its own or is on another line; update it with git by hand.": "工作副本有自己的提交或位于其他历史线上；请手动用 git 更新。",
     "The checkout moved to commit {commit}.": "工作副本已移动到提交 {commit}。",
     "The checkout must be on a branch.": "工作副本必须位于分支上。",
@@ -1858,7 +1865,6 @@ MESSAGES: dict[str, Forms] = {
     "The release cannot be verified: {error}": "无法验证版本：{error}",
     "The release number must be positive.": "版本号必须为正数。",
     "This release is already installed.": "此版本已安装。",
-    "pyproject.toml changes: reinstall dependencies after the update.": "pyproject.toml 有更改：更新后请重新安装依赖。",
 }
 
 CLICK: dict[str, Forms] = {
@@ -2282,5 +2288,10 @@ MESSAGES.update(
         'Put text with spaces in double quotes, e.g. "like this".': '请将含空格的文本放在双引号内，例如 "像 这样"。',
         "DESMAN is thinking… {seconds} s": "DESMAN 正在思考… {seconds} 秒",
         "The note has control or text-direction characters; remove them.": "备注中含有控制字符或文本方向字符，请删除它们。",
+        "DESMAN is up to date ({tag}).": "DESMAN 已是最新版本（{tag}）。",
+        "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "版本 {tag} 已记录为已安装，但检出被手动退回。请重新运行安装程序。",
+        "More files: {count}": "更多文件：{count}",
+        "Could not read release tag {tag}.": "无法读取版本标签 {tag}。",
+        "DESMAN's commands change in this update: re-run the installer afterwards.": "此更新会改变 DESMAN 的命令：更新后请重新运行安装程序。",
     }
 )

@@ -58,6 +58,7 @@ import binascii
 import hashlib
 import json
 import os
+import re
 import sys
 import uuid
 from collections.abc import Callable
@@ -81,6 +82,7 @@ from pydantic import (
 )
 
 from desman.core import db
+from desman.i18n import t
 
 ROOT_PUB: Final = Path(__file__).resolve().parent / "root.pub"
 NODE_KEY: Final = "node.key"
@@ -236,6 +238,24 @@ def load_public(path: Path) -> Ed25519PublicKey:
 
 def load_root(path: Path = ROOT_PUB) -> Ed25519PublicKey:
     return load_public(path)
+
+
+def release_message(tag: str, commit: str) -> bytes:
+    """Signed bytes for the owner and verifier of an annotated registry tag."""
+    if not re.fullmatch(r"v[0-9A-Za-z._+-]+", tag) or not re.fullmatch(
+        r"[0-9a-f]{40}|[0-9a-f]{64}", commit
+    ):
+        raise ValueError(t("Expected a release tag and a full commit ID."))
+    return f"DESMAN-REGISTRY-UPDATE-v1\n{tag}\n{commit}\n".encode("ascii")
+
+
+def verify_release_tag(root: Ed25519PublicKey, tag: str, commit: str, signature_hex: str) -> None:
+    try:
+        if not re.fullmatch(r"[0-9a-f]{128}", signature_hex):
+            raise ValueError("expected a hexadecimal signature")
+        root.verify(bytes.fromhex(signature_hex), release_message(tag, commit))
+    except (InvalidSignature, ValueError) as e:
+        raise ValueError(t("The release tag has no valid registry root signature.")) from e
 
 
 # ── Records ──────────────────────────────────────────────────────────────────

@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from click.testing import CliRunner, Result
@@ -599,10 +600,22 @@ def test_adding_paid_key_in_chat_points_to_role_selection() -> None:
     assert "--provider" not in result.output
 
 
-def test_chat_can_find_out_how_to_receive_a_release() -> None:
+def test_chat_global_update_looks_for_signed_tags(monkeypatch: pytest.MonkeyPatch) -> None:
+    from desman import applying
+
+    fetched: list[Path] = []
+
+    def no_origin(repo: Path) -> None:
+        fetched.append(repo)
+        raise applying.ApplyError("Could not fetch release tags from git origin.")
+
+    monkeypatch.setattr(applying, "_fetch_release_tags", no_origin)
+    # Whatever the real checkout is on (a release CI build is a detached tag).
+    monkeypatch.setattr(applying, "checkout", lambda repo: (Path("."), "0" * 40, "main"))
     configured()
     result = chat("/global update", "/exit")
-    assert "browser page checks for releases" in " ".join(result.output.split())
+    assert fetched  # with desman-global off, the tags are looked up in git
+    assert "Could not fetch release tags from git origin." in " ".join(result.output.split())
     assert "desman worker" not in result.output
 
 

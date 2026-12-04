@@ -177,8 +177,9 @@ pelo meio habitual e anexe uma captura de tela se puder.
 ## 7. Atualizações
 
 As atualizações só são instaladas com sua autorização. Quando o proprietário avisar que saiu uma
-versão, conecte-se à rede (seção 5). Use `/global update --show` para ver a versão e
-`/global update --apply NÚMERO` para instalar. O DESMAN mostra as mudanças e pede confirmação.
+versão, digite `/global update`: o DESMAN mostra a versão mais recente assinada pelo
+proprietário (por exemplo, `v0.2.0-test10`) e o que vai mudar. Não é preciso conectar-se à rede.
+Use `/global update --apply VERSÃO` (o nome mostrado) para instalar; o DESMAN pede confirmação.
 Depois, feche e reabra o DESMAN. Se aparecer um aviso de “arquivos protegidos”, digite
 `/protected approve` e confirme para aceitar a nova versão das regras. Para voltar à anterior, use
 `/global update --revert`.

@@ -818,11 +818,12 @@ def test_run_result_and_honest_prompts(tmp_path: Path, monkeypatch: pytest.Monke
 
 def test_upgrade_previous_schema() -> None:
     with closing(db.connect(":memory:")) as conn:
-        db.migrate(conn, db.MIGRATIONS[:-1])
+        handovers = next(i for i, m in enumerate(db.MIGRATIONS) if "CREATE TABLE handovers" in m)
+        db.migrate(conn, db.MIGRATIONS[:handovers])
         task = _task(Store(conn))
         with pytest.raises(sqlite3.OperationalError, match="no such table"):
             conn.execute("SELECT * FROM handovers")
-        assert db.migrate(conn) == 1
+        assert db.migrate(conn) == len(db.MIGRATIONS) - handovers
         assert conn.execute("SELECT COUNT(*) FROM handovers").fetchone()[0] == 0
         assert Store(conn).find_task(task)["id"] == task
 

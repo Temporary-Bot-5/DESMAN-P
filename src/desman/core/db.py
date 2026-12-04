@@ -862,6 +862,59 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     CREATE INDEX operator_handover_request ON operator_log (handover_request_key, seq DESC)
         WHERE handover_request_key IS NOT NULL;
     """,
+    # 55: record root-signed version tag installations (ADR 0024).
+    f"""
+    DROP TRIGGER applications_in_turn;
+    DROP TRIGGER applications_proposed_only;
+    DROP TRIGGER applications_no_update;
+    DROP TRIGGER applications_no_delete;
+    DROP TRIGGER updates_in_turn;
+    DROP INDEX applications_proposal;
+    DROP INDEX applications_release;
+    ALTER TABLE applications RENAME TO old_applications;
+    CREATE TABLE applications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        proposal_id INTEGER REFERENCES proposals(id),
+        release INTEGER REFERENCES releases(number),
+        tag TEXT,
+        created_at TEXT NOT NULL DEFAULT {_NOW_SQL},
+        action TEXT NOT NULL CHECK (action IN ('applied', 'reverted')),
+        git_commit TEXT,
+        base_commit TEXT CHECK ((base_commit IS NULL) = (git_commit IS NULL)),
+        branch TEXT CHECK (branch IS NULL OR git_commit IS NOT NULL),
+        details_json TEXT NOT NULL DEFAULT '{{}}' CHECK (json_valid(details_json)),
+        CHECK ((proposal_id IS NOT NULL) + (release IS NOT NULL) + (tag IS NOT NULL) = 1),
+        CHECK (proposal_id IS NOT NULL OR
+            (git_commit IS NOT NULL AND base_commit IS NOT NULL AND branch IS NOT NULL))
+    ) STRICT;
+    INSERT INTO applications
+        (id, proposal_id, release, created_at, action, git_commit, base_commit, branch, details_json)
+        SELECT id, proposal_id, release, created_at, action, git_commit, base_commit, branch, details_json
+        FROM old_applications;
+    DROP TABLE old_applications;
+    CREATE INDEX applications_proposal ON applications(proposal_id);
+    CREATE INDEX applications_release ON applications(release);
+    CREATE INDEX applications_tag ON applications(tag);
+    CREATE TRIGGER applications_in_turn BEFORE INSERT ON applications
+        WHEN NEW.proposal_id IS NOT NULL AND NEW.action = COALESCE(
+            (SELECT action FROM applications WHERE proposal_id = NEW.proposal_id
+             ORDER BY id DESC LIMIT 1), 'reverted')
+        BEGIN SELECT RAISE(ABORT, 'a proposal is applied and reverted in turn'); END;
+    CREATE TRIGGER applications_proposed_only BEFORE INSERT ON applications
+        WHEN NEW.proposal_id IS NOT NULL AND
+            (SELECT status FROM proposals WHERE id = NEW.proposal_id) IS NOT 'proposed'
+        BEGIN SELECT RAISE(ABORT, 'only a proposed change is applied'); END;
+    CREATE TRIGGER updates_in_turn BEFORE INSERT ON applications
+        WHEN (NEW.release IS NOT NULL OR NEW.tag IS NOT NULL) AND NEW.action = COALESCE(
+            (SELECT action FROM applications WHERE release = NEW.release
+             OR (tag = NEW.tag AND git_commit = NEW.git_commit)
+             ORDER BY id DESC LIMIT 1), 'reverted')
+        BEGIN SELECT RAISE(ABORT, 'a release is applied and reverted in turn'); END;
+    CREATE TRIGGER applications_no_update BEFORE UPDATE ON applications
+        BEGIN SELECT RAISE(ABORT, 'applications are append-only'); END;
+    CREATE TRIGGER applications_no_delete BEFORE DELETE ON applications
+        BEGIN SELECT RAISE(ABORT, 'applications are append-only'); END;
+    """,
 )
 
 SCHEMA_VERSION: Final = len(MIGRATIONS)

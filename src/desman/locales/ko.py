@@ -10,6 +10,19 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Choose a release number or a version tag.": "릴리스 번호 또는 버전 태그를 선택하세요.",
+    "Could not fetch release tags from git origin: {error}": "Git 원격 저장소 origin에서 릴리스 태그를 가져오지 못했습니다: {error}",
+    "Dependencies will be reinstalled.": "의존성을 다시 설치합니다.",
+    "Dependency installation failed. Re-run the installer.": "의존성 설치에 실패했습니다. 설치 프로그램을 다시 실행하세요.",
+    "Inspect that tag with --show first.": "먼저 --show로 해당 태그를 확인하세요.",
+    "Install exactly the release number or tag inspected with --show.": "--show로 확인한 릴리스 번호 또는 태그를 지정하여 설치합니다.",
+    "No release tags on origin/master.": "origin/master에 릴리스 태그가 없습니다.",
+    "Release tag {tag} is not on origin/master.": "릴리스 태그 {tag}가 origin/master에 없습니다.",
+    "Release {number} is available. Inspect it with `desman global update --show {number}`.": "릴리스 {number}를 사용할 수 있습니다. `desman global update --show {number}`로 확인하세요.",
+    "Release {tag}": "릴리스 {tag}",
+    "Revert takes no target.": "되돌릴 때는 대상을 지정하지 않습니다.",
+    "Show release N or TAG. Omit the target for the newest version tag.": "릴리스 N 또는 TAG를 표시합니다. 대상을 생략하면 최신 버전 태그를 표시합니다.",
+    "The release tag moved since the preview. Inspect it again.": "확인 이후 릴리스 태그가 가리키는 커밋이 바뀌었습니다. 다시 확인하세요.",
     "Handover to {path} (last attempt failed: {reason})": "{path}(으)로 전달 (마지막 시도 실패: {reason})",
     "Waiting for handover confirmation: {path}": "파일 전달 확인 대기 중: {path}",
     "Create folder {path}": "폴더 {path} 만들기",
@@ -300,7 +313,6 @@ MESSAGES: dict[str, Forms] = {
     "For options, use {command}.": "옵션을 보려면 {command}을(를) 사용하세요.",
     "You have no nodes of your own. For options, use {command}.": "내 노드가 없습니다. 옵션을 보려면 {command}을(를) 사용하세요.",
     "Approve: desman protected approve": "승인: desman protected approve",
-    "No release received yet. The browser page checks for releases when desman-global is on.": "아직 릴리스가 없습니다. desman-global이 켜져 있으면 브라우저 페이지가 릴리스를 확인합니다.",
     "Also delete my data, keys and chat history": "내 데이터, 키, 채팅 기록도 삭제",
     "Close other DESMAN windows, chats and workers first.": "다른 DESMAN 창, 채팅 및 워커를 먼저 종료하세요.",
     "Confirm removal.": "제거를 확인합니다.",
@@ -1842,23 +1854,18 @@ MESSAGES: dict[str, Forms] = {
     # G.8 — manual release updates.
     "Branch: {branch}; commit: {commit}; proposal: {proposal}": "브랜치: {branch}; 커밋: {commit}; 제안: {proposal}",
     "Checkout: {branch}; {head} → {target}": "작업 사본: {branch}; {head} → {target}",
-    "Choose a release number to install after inspecting it.": "검토 후 설치할 릴리스 번호를 선택하세요.",
     "Choose only one of --show, --apply and --revert.": "--show, --apply, --revert 중 하나만 선택하세요.",
     "Commits were made since; go back with git by hand.": "이후 커밋이 생성되었습니다. git으로 직접 되돌리세요.",
     "Commits: {count}": "커밋 수: {count}",
     "Files: {files}": "파일: {files}",
     "Go back to the checkout before the last update.": "마지막 업데이트 전의 작업 사본으로 돌아갑니다.",
     "Inspect, install or revert a root-signed release; nothing installs automatically.": "루트가 서명한 릴리스를 검토, 설치하거나 되돌립니다. 자동으로 설치하지 않습니다.",
-    "Install exactly release N, after inspecting it with --show.": "--show로 검토한 릴리스 N을 정확히 지정하여 설치합니다.",
     "More commits: {count}": "추가 커밋 수: {count}",
     "No release is installed to revert.": "되돌릴 설치된 릴리스가 없습니다.",
     "No release received yet; releases arrive while `desman worker` runs with desman-global on.": "아직 받은 릴리스가 없습니다. desman-global을 켜고 `desman worker`를 실행하면 받습니다.",
     "Protected files: {files}. Run `desman protected approve` after the update; tasks are blocked until then.": "보호된 파일: {files}. 업데이트 후 `desman protected approve`를 실행하세요. 그전까지 작업이 차단됩니다.",
-    "Release {number} is available; inspect it with `desman global update --show`.": "릴리스 {number}을 사용할 수 있습니다. `desman global update --show`로 검토하세요.",
     "Release {number}: {summary}": "릴리스 {number}: {summary}",
     "Restart running workers and chats after moving the checkout.": "작업 사본 이동 후 실행 중인 워커와 채팅을 다시 시작하세요.",
-    "Revert takes no release number.": "되돌리기에는 릴리스 번호를 지정하지 않습니다.",
-    "Show release N, or the newest received release when N is omitted.": "릴리스 N을 표시하며 N을 생략하면 가장 최근에 받은 릴리스를 표시합니다.",
     "The checkout has commits of its own or is on another line; update it with git by hand.": "작업 사본에 자체 커밋이 있거나 다른 이력입니다. git으로 직접 업데이트하세요.",
     "The checkout moved to commit {commit}.": "작업 사본을 커밋 {commit}으로 이동했습니다.",
     "The checkout must be on a branch.": "작업 사본은 브랜치에 있어야 합니다.",
@@ -1868,7 +1875,6 @@ MESSAGES: dict[str, Forms] = {
     "The release cannot be verified: {error}": "릴리스를 검증할 수 없습니다: {error}",
     "The release number must be positive.": "릴리스 번호는 양수여야 합니다.",
     "This release is already installed.": "이 릴리스는 이미 설치되어 있습니다.",
-    "pyproject.toml changes: reinstall dependencies after the update.": "pyproject.toml이 변경됩니다. 업데이트 후 의존성을 다시 설치하세요.",
 }
 
 CLICK: dict[str, Forms] = {
@@ -2325,5 +2331,10 @@ MESSAGES.update(
         'Put text with spaces in double quotes, e.g. "like this".': '공백이 있는 텍스트는 큰따옴표로 감싸세요. 예 "이렇게 입력".',
         "DESMAN is thinking… {seconds} s": "DESMAN이 생각 중… {seconds}초",
         "The note has control or text-direction characters; remove them.": "메모에 제어 문자나 텍스트 방향 문자가 있습니다. 제거하세요.",
+        "DESMAN is up to date ({tag}).": "DESMAN이 최신 버전입니다({tag}).",
+        "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "릴리스 {tag}이(가) 설치된 것으로 기록되어 있지만 체크아웃이 수동으로 되돌려졌습니다. 설치 프로그램을 다시 실행하세요.",
+        "More files: {count}": "추가 파일 수: {count}",
+        "Could not read release tag {tag}.": "릴리스 태그 {tag}을(를) 읽을 수 없습니다.",
+        "DESMAN's commands change in this update: re-run the installer afterwards.": "이 업데이트로 DESMAN 명령이 바뀝니다. 업데이트 후 설치 프로그램을 다시 실행하세요.",
     }
 )

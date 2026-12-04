@@ -153,7 +153,7 @@ launcher=$HOME/.local/bin/desman
 if [ -e "$launcher" ] && [ ! -L "$launcher" ]; then fail "Refusing to replace $launcher"; fi
 ln -sfn "$APP/.venv/bin/desman" "$launcher"
 .venv/bin/desman gui --shortcut
-echo 'Installed. Updates: desman global update (inspect), then --apply NUMBER. Add ~/.local/bin to PATH for terminal use.'
+echo 'Installed. Updates: desman global update (inspect), then --apply TAG. Add ~/.local/bin to PATH for terminal use.'
 if command -v docker >/dev/null 2>&1 && [ -t 0 ] && [ "$YES" = 0 ]; then
     printf 'Set up SearXNG on this computer (Docker, about 100 MB)? (y/N) '
     read -r search_answer || search_answer=n

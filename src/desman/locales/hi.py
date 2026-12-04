@@ -10,6 +10,19 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Choose a release number or a version tag.": "रिलीज़ संख्या या संस्करण टैग चुनें।",
+    "Could not fetch release tags from git origin: {error}": "Git के origin से रिलीज़ टैग नहीं मिल सके: {error}",
+    "Dependencies will be reinstalled.": "निर्भरताएँ फिर से इंस्टॉल की जाएँगी।",
+    "Dependency installation failed. Re-run the installer.": "निर्भरताएँ इंस्टॉल नहीं हो सकीं। इंस्टॉलर फिर से चलाएँ।",
+    "Inspect that tag with --show first.": "पहले इस टैग को --show से देखें।",
+    "Install exactly the release number or tag inspected with --show.": "--show से देखी गई रिलीज़ संख्या या टैग को ही इंस्टॉल करें।",
+    "No release tags on origin/master.": "origin/master पर कोई रिलीज़ टैग नहीं है।",
+    "Release tag {tag} is not on origin/master.": "रिलीज़ टैग {tag} origin/master पर नहीं है।",
+    "Release {number} is available. Inspect it with `desman global update --show {number}`.": "रिलीज़ {number} उपलब्ध है। उसे `desman global update --show {number}` से देखें।",
+    "Release {tag}": "रिलीज़ {tag}",
+    "Revert takes no target.": "पिछली स्थिति पर लौटने के लिए कोई लक्ष्य नहीं दिया जाता।",
+    "Show release N or TAG. Omit the target for the newest version tag.": "रिलीज़ N या TAG दिखाएँ। सबसे नए संस्करण टैग के लिए लक्ष्य छोड़ दें।",
+    "The release tag moved since the preview. Inspect it again.": "रिलीज़ टैग तब से बदल गया है। फिर से देखें।",
     "Handover to {path} (last attempt failed: {reason})": "{path} पर फ़ाइल सौंपना (पिछला प्रयास विफल: {reason})",
     "Waiting for handover confirmation: {path}": "फ़ाइल सौंपने के लिए पुष्टि की प्रतीक्षा है: {path}",
     "Create folder {path}": "फ़ोल्डर {path} बनाएँ",
@@ -300,7 +313,6 @@ MESSAGES: dict[str, Forms] = {
     "For options, use {command}.": "विकल्प देखने के लिए {command} इस्तेमाल करें।",
     "You have no nodes of your own. For options, use {command}.": "आपका कोई अपना नोड नहीं है। विकल्प देखने के लिए {command} इस्तेमाल करें।",
     "Approve: desman protected approve": "स्वीकृत करें: desman protected approve",
-    "No release received yet. The browser page checks for releases when desman-global is on.": "अभी कोई रिलीज़ नहीं मिली। desman-global चालू होने पर ब्राउज़र पेज रिलीज़ की जाँच करता है।",
     "Also delete my data, keys and chat history": "मेरे डेटा, कुंजियाँ और चैट इतिहास भी मिटाएँ",
     "Close other DESMAN windows, chats and workers first.": "पहले DESMAN की अन्य विंडो, चैट और वर्कर बंद करें।",
     "Confirm removal.": "हटाने की पुष्टि करें।",
@@ -1909,23 +1921,18 @@ MESSAGES: dict[str, Forms] = {
     # G.8 — manual release updates.
     "Branch: {branch}; commit: {commit}; proposal: {proposal}": "शाखा: {branch}; कमिट: {commit}; प्रस्ताव: {proposal}",
     "Checkout: {branch}; {head} → {target}": "कार्य प्रति: {branch}; {head} → {target}",
-    "Choose a release number to install after inspecting it.": "देखने के बाद स्थापित करने के लिए रिलीज़ नंबर चुनें।",
     "Choose only one of --show, --apply and --revert.": "--show, --apply और --revert में से केवल एक चुनें।",
     "Commits were made since; go back with git by hand.": "तब से नए कमिट बने हैं; git से स्वयं वापस जाएँ।",
     "Commits: {count}": "कमिट: {count}",
     "Files: {files}": "फ़ाइलें: {files}",
     "Go back to the checkout before the last update.": "पिछले अपडेट से पहले की कार्य प्रति पर लौटें।",
     "Inspect, install or revert a root-signed release; nothing installs automatically.": "रूट द्वारा हस्ताक्षरित रिलीज़ देखें, स्थापित करें या वापस लें; स्थापना अपने आप नहीं होती।",
-    "Install exactly release N, after inspecting it with --show.": "--show से देखने के बाद ठीक रिलीज़ N स्थापित करें।",
     "More commits: {count}": "अन्य कमिट: {count}",
     "No release is installed to revert.": "वापस लेने के लिए कोई स्थापित रिलीज़ नहीं है।",
     "No release received yet; releases arrive while `desman worker` runs with desman-global on.": "अभी कोई रिलीज़ नहीं मिली; desman-global चालू होने पर `desman worker` चलने के दौरान मिलती हैं।",
     "Protected files: {files}. Run `desman protected approve` after the update; tasks are blocked until then.": "सुरक्षित फ़ाइलें: {files}। अपडेट के बाद `desman protected approve` चलाएँ; तब तक कार्य अवरुद्ध हैं।",
-    "Release {number} is available; inspect it with `desman global update --show`.": "रिलीज़ {number} उपलब्ध है; `desman global update --show` से देखें।",
     "Release {number}: {summary}": "रिलीज़ {number}: {summary}",
     "Restart running workers and chats after moving the checkout.": "कार्य प्रति बदलने के बाद चल रहे वर्कर और चैट पुनः शुरू करें।",
-    "Revert takes no release number.": "वापस लेने में रिलीज़ नंबर नहीं दिया जाता।",
-    "Show release N, or the newest received release when N is omitted.": "रिलीज़ N दिखाएँ, या N न देने पर सबसे नई प्राप्त रिलीज़।",
     "The checkout has commits of its own or is on another line; update it with git by hand.": "कार्य प्रति में अपने कमिट हैं या इतिहास अलग है; git से स्वयं अपडेट करें।",
     "The checkout moved to commit {commit}.": "कार्य प्रति कमिट {commit} पर पहुँच गई।",
     "The checkout must be on a branch.": "कार्य प्रति किसी शाखा पर होनी चाहिए।",
@@ -1935,7 +1942,6 @@ MESSAGES: dict[str, Forms] = {
     "The release cannot be verified: {error}": "रिलीज़ सत्यापित नहीं हो सकी: {error}",
     "The release number must be positive.": "रिलीज़ नंबर धनात्मक होना चाहिए।",
     "This release is already installed.": "यह रिलीज़ पहले से स्थापित है।",
-    "pyproject.toml changes: reinstall dependencies after the update.": "pyproject.toml बदलता है: अपडेट के बाद निर्भरताएँ फिर स्थापित करें।",
 }
 
 CLICK: dict[str, Forms] = {
@@ -2448,5 +2454,10 @@ MESSAGES.update(
         'Put text with spaces in double quotes, e.g. "like this".': 'रिक्त स्थान वाले पाठ को दोहरे उद्धरण चिह्नों में रखें, जैसे "इस तरह"।',
         "DESMAN is thinking… {seconds} s": "DESMAN सोच रहा है… {seconds} से",
         "The note has control or text-direction characters; remove them.": "नोट में नियंत्रण या पाठ-दिशा वर्ण हैं; उन्हें हटाएँ।",
+        "DESMAN is up to date ({tag}).": "DESMAN नवीनतम है ({tag})।",
+        "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "रिलीज़ {tag} इंस्टॉल के रूप में दर्ज है, लेकिन चेकआउट हाथ से पीछे किया गया। इंस्टॉलर फिर से चलाएँ।",
+        "More files: {count}": "अन्य फ़ाइलें: {count}",
+        "Could not read release tag {tag}.": "रिलीज़ टैग {tag} पढ़ा नहीं जा सका।",
+        "DESMAN's commands change in this update: re-run the installer afterwards.": "इस अपडेट में DESMAN के कमांड बदलते हैं: इसके बाद इंस्टॉलर फिर से चलाएँ।",
     }
 )

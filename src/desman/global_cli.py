@@ -22,13 +22,13 @@ import base64
 import hashlib
 import json
 import platform
+import re
 import sqlite3
 import subprocess
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta, tzinfo
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Final
 
@@ -37,6 +37,7 @@ import httpx
 from pydantic import BaseModel
 from rich.text import Text
 
+import desman
 from desman import applying, bench, net, providers, searxng, ui
 from desman.actions import open_user_db
 from desman.cli_args import FreeText
@@ -48,7 +49,7 @@ from desman.core import report as task_reports
 from desman.core import stats as task_stats
 from desman.core.store import AmbiguousIdError, NotFoundError, Store
 from desman.i18n import t, tn
-from desman.net import catalog, cluster, jobs, node, protocol, search_lend, sign, updates
+from desman.net import catalog, cluster, jobs, node, protocol, search_lend, sign
 from desman.providers import Provider, Terms
 
 DEFAULT_DONATION = Donation(calls_per_day=100, tokens_per_day=100_000)
@@ -1401,38 +1402,39 @@ def submit_proposal_command(proposal: int, confirm: str | None, as_json: bool) -
 def update_plan(
     conn: sqlite3.Connection,
     action: str,
-    release: int | None = None,
+    release: int | str | None = None,
 ) -> applying.UpdatePlan:
-    if (
-        ui.in_chat_output()
-        and action != "revert"
-        and release is None
-        and updates.latest(conn) is None
-    ):
-        raise click.ClickException(
-            t(
-                "No release received yet. The browser page checks for releases when desman-global is on."
-            )
-        )
     try:
         return (
             applying.plan_update_revert(conn)
             if action == "revert"
             else applying.plan_update(conn, release)
         )
+    except applying.UpToDate:
+        raise
     except applying.ApplyError as e:
         raise click.ClickException(str(e)) from e
 
 
+UPDATE_FILES_SHOWN = 40
+
+
 def update_lines(plan: applying.UpdatePlan) -> list[str]:
-    lines = [
-        t("Release {number}: {summary}", number=plan.release.number, summary=plan.release.summary),
-        t(
-            "Branch: {branch}; commit: {commit}; proposal: {proposal}",
-            branch=plan.release.branch,
-            commit=plan.release.commit,
-            proposal=plan.release.proposal,
-        ),
+    if plan.tag is not None:
+        lines = [t("Release {tag}", tag=plan.tag.name)]
+    else:
+        release = plan.release
+        assert release is not None
+        lines = [
+            t("Release {number}: {summary}", number=release.number, summary=release.summary),
+            t(
+                "Branch: {branch}; commit: {commit}; proposal: {proposal}",
+                branch=release.branch,
+                commit=release.commit,
+                proposal=release.proposal,
+            ),
+        ]
+    lines += [
         t(
             "Checkout: {branch}; {head} → {target}",
             branch=plan.branch,
@@ -1441,8 +1443,10 @@ def update_lines(plan: applying.UpdatePlan) -> list[str]:
         ),
         t("Commits: {count}", count=plan.commit_count),
         *plan.commits,
-        t("Files: {files}", files=", ".join(plan.files)),
+        t("Files: {files}", files=", ".join(plan.files[:UPDATE_FILES_SHOWN])),
     ]
+    if len(plan.files) > UPDATE_FILES_SHOWN:
+        lines.append(t("More files: {count}", count=len(plan.files) - UPDATE_FILES_SHOWN))
     if plan.commit_count > len(plan.commits) and plan.action == "applied":
         lines.append(t("More commits: {count}", count=plan.commit_count - len(plan.commits)))
     if plan.protected:
@@ -1453,14 +1457,17 @@ def update_lines(plan: applying.UpdatePlan) -> list[str]:
             )
         )
     if plan.dependencies:
-        lines.append(t("pyproject.toml changes: reinstall dependencies after the update."))
+        lines.append(t("Dependencies will be reinstalled."))
+    if plan.scripts_changed:
+        lines.append(t("DESMAN's commands change in this update: re-run the installer afterwards."))
     lines.append(t("Restart running workers and chats after moving the checkout."))
     return lines
 
 
 def update_data(plan: applying.UpdatePlan) -> dict[str, Any]:
     return {
-        "release": plan.release.model_dump(mode="json"),
+        "release": plan.release.model_dump(mode="json") if plan.release else None,
+        "tag": plan.tag.name if plan.tag else None,
         "action": plan.action,
         "head": plan.head,
         "branch": plan.branch,
@@ -1486,50 +1493,95 @@ def install_update(
         raise click.ClickException(str(e)) from e
 
 
-def print_update(plan: applying.UpdatePlan, *, done: bool = False) -> None:
+def update_warning(done: stored_proposals.Update) -> str | None:
+    if done.details.get("dependencies_failed"):
+        return t("Dependency installation failed. Re-run the installer.")
+    return None
+
+
+def print_update(plan: applying.UpdatePlan, *, done: stored_proposals.Update | None = None) -> None:
     for line in update_lines(plan):
         ui.out(Text(line))
-    if done:
+    if done is not None:
         ui.ok(t("The checkout moved to commit {commit}.", commit=plan.target))
+        warning = update_warning(done)
+        if warning:
+            ui.note(warning)
+
+
+def update_target(value: str | None) -> int | str | None:
+    if not value:
+        return None
+    if value.isascii() and value.isdecimal() and len(value) <= 19:
+        number = int(value)
+        if 0 < number <= 2**63 - 1:
+            return number
+        if number < 1:
+            raise click.BadParameter(t("The release number must be positive."))
+        raise click.BadParameter(t("Choose a release number or a version tag."))
+    if re.fullmatch(r"v[0-9A-Za-z._+-]+", value):
+        return value
+    raise click.BadParameter(t("Choose a release number or a version tag."))
 
 
 @global_group.command("update")
 @click.option(
     "--show",
-    type=int,
+    type=str,
     is_flag=False,
-    flag_value=-1,
+    flag_value="",
+    metavar="N|TAG",
     default=None,
-    help="Show release N, or the newest received release when N is omitted.",
+    help="Show release N or TAG. Omit the target for the newest version tag.",
 )
 @click.option(
     "--apply",
     "apply_release",
-    type=click.IntRange(min=1),
+    type=str,
+    metavar="N|TAG",
     default=None,
-    help="Install exactly release N, after inspecting it with --show.",
+    help="Install exactly the release number or tag inspected with --show.",
 )
 @click.option("--revert", is_flag=True, help="Go back to the checkout before the last update.")
 @json_option
 def update_command(
-    show: int | None, apply_release: int | None, revert: bool, as_json: bool
+    show: str | None, apply_release: str | None, revert: bool, as_json: bool
 ) -> None:
     """Inspect, install or revert a root-signed release; nothing installs automatically."""
     if sum((show is not None, apply_release is not None, revert)) > 1:
         raise click.UsageError(t("Choose only one of --show, --apply and --revert."))
-    if show is not None and show != -1 and show < 1:
-        raise click.UsageError(t("The release number must be positive."))
     action = "revert" if revert else "apply" if apply_release is not None else "show"
-    number = apply_release if apply_release is not None else None if show in (None, -1) else show
+    target = update_target(apply_release if apply_release is not None else show)
+    if action == "apply" and target is None:
+        raise click.UsageError(t("Choose a release number or a version tag."))
     with journal(None) as conn:
-        plan = update_plan(conn, action, number)
+        try:
+            plan = update_plan(conn, action, target)
+        except applying.UpToDate as e:
+            if as_json:
+                click.echo(json.dumps({"up_to_date": True, "tag": e.tag}, ensure_ascii=False))
+            else:
+                ui.ok(str(e))
+            return
+        if plan.tag is not None:
+            try:
+                if action == "show":
+                    applying.remember_tag_preview(plan)
+                elif action == "apply":
+                    applying.check_tag_preview(plan)
+            except applying.ApplyError as e:
+                raise click.ClickException(str(e)) from e
         result = update_data(plan)
-        if action != "show":
-            result["application"] = install_update(conn, plan).model_dump(mode="json")
+        done = install_update(conn, plan) if action != "show" else None
+        if done is not None:
+            result["application"] = done.model_dump(mode="json")
+            warning = update_warning(done)
+            if warning:
+                result["warning"] = warning
     if as_json:
         click.echo(json.dumps(result, ensure_ascii=False))
     else:
-        print_update(plan, done=action != "show")
+        print_update(plan, done=done)
 
 
 def _report_ready(config: Config) -> None:
@@ -1623,10 +1675,8 @@ def report_upload(
     except ValueError as e:
         raise click.ClickException(t("This report cannot be sent: invalid contents.")) from e
     commit = report_commit()
-    try:
-        installed_version = version("desman-p")
-    except PackageNotFoundError:
-        installed_version = "unknown"
+    # The checkout's own version: a tag update moves the code, not the installed metadata.
+    installed_version = desman.__version__
     try:
         report = protocol.BugReport(
             text=text,

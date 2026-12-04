@@ -364,9 +364,9 @@ _TOPICS = (
         "Status shows the role. Work or opting out returns it.\n"
         "`/global submit-proposal N` previews texts and benchmarks (5/day, no private evidence or settings). "
         "Send with --confirm HASH. See globalsend for reports and memory. "
-        "`/global update --show N` inspects a root-signed release (omit N for latest). "
-        "--apply N installs it. --revert undoes it if HEAD and schema match. "
-        "Restart workers/chats, approve protected changes, reinstall updated dependencies. "
+        "`/global update` shows Git's newest root-signed version tag without Global. "
+        "--apply TAG installs it. --revert needs matching HEAD and schema. "
+        "Approve protected changes and restart workers/chats. "
         "Chat changes need confirmation.",
     ),
     Topic(

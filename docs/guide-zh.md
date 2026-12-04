@@ -147,9 +147,9 @@ DESMAN 页面打开时，网络功能才会运行。连不上服务器时，DESM
 
 ## 7. 更新
 
-更新不会自动安装。所有者通知有新版本后，请先连接网络（第 5 节）。
-用 `/global update --show` 查看更新，用 `/global update --apply 编号` 安装。DESMAN
-会显示将发生哪些变化，并请你确认。
+更新不会自动安装。所有者通知有新版本后，输入 `/global update`：DESMAN 会显示所有者签名的
+最新版本（例如 `v0.2.0-test10`）以及将发生哪些变化。这一步不需要连接网络。
+用 `/global update --apply 版本` 安装（填 DESMAN 显示的名称），DESMAN 会请你确认。
 安装后关闭并重新打开 DESMAN。如果出现“受保护的文件”的提示，请输入
 `/protected approve` 并在窗口里确认，以接受新版规则。要退回上一版本，请用
 `/global update --revert`。

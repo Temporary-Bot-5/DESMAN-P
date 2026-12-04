@@ -491,7 +491,11 @@ class JoinArgs(Args):
 
 class UpdateArgs(Args):
     action: Literal["show", "apply", "revert"] = "show"
-    release: Annotated[int, Field(ge=1)] | None = None
+    release: (
+        Annotated[int, Field(ge=1, le=2**63 - 1)]
+        | Annotated[str, StringConstraints(pattern=r"^v[0-9A-Za-z._+-]+$")]
+        | None
+    ) = None
 
 
 class GlobalReportArgs(Args):
@@ -1664,17 +1668,27 @@ def _update_kind(args: UpdateArgs) -> Kind:
 
 def _global_update(ctx: Context, args: UpdateArgs) -> Outcome | Proposal:
     if args.action == "apply" and args.release is None:
-        raise click.ClickException(t("Choose a release number to install after inspecting it."))
+        raise click.ClickException(t("Choose a release number or a version tag."))
     if args.action == "revert" and args.release is not None:
-        raise click.ClickException(t("Revert takes no release number."))
-    plan = global_cli.update_plan(ctx.store.conn, args.action, args.release)
+        raise click.ClickException(t("Revert takes no target."))
+    try:
+        plan = global_cli.update_plan(ctx.store.conn, args.action, args.release)
+    except applying.UpToDate as e:
+        ui.ok(str(e))
+        return Outcome({"up_to_date": True, "tag": e.tag})
     if args.action == "show":
+        if plan.tag is not None:
+            # A later `desman global update --apply TAG` in a terminal accepts what was seen here.
+            try:
+                applying.remember_tag_preview(plan)
+            except applying.ApplyError as e:
+                raise click.ClickException(str(e)) from e
         global_cli.print_update(plan)
         return Outcome(global_cli.update_data(plan))
 
     def apply() -> Outcome:
         done = global_cli.install_update(ctx.store.conn, plan, session_id=ctx.session_id())
-        global_cli.print_update(plan, done=True)
+        global_cli.print_update(plan, done=done)
         return Outcome(done.model_dump(mode="json"))
 
     return Proposal(global_cli.update_lines(plan), apply)
@@ -3411,9 +3425,8 @@ CATALOG: tuple[Entry, ...] = (
     ),
     Entry(
         "global update",
-        "Inspect a root-signed release received by the worker (show); install exactly the "
-        "release number the person inspected (apply), or go back (revert). Changes require "
-        "the person's confirmation in the window. Nothing installs automatically.",
+        "Show the newest root-signed version tag by default, or a specific tag or registry "
+        "release number. Apply the inspected tag or number, or revert after confirmation.",
         UpdateArgs,
         _update_kind,
         _global_update,
@@ -4035,6 +4048,8 @@ def parse_line(
             "PORT": "1234",
             "PROVIDER/MODEL": "provider/model",
             "URL": "https://example.org",
+            "TAG": "v0.1.0",
+            "N|TAG": "v0.1.0",
         }
         words = [examples.get(word, word) for word in words]
     if words and words[0] == "desman":
@@ -4102,7 +4117,7 @@ def parse_line(
                 raise BadArgs(t("Choose only one of --show, --apply and --revert."))
             raw = {
                 "action": "revert" if revert else "apply" if apply is not None else "show",
-                "release": apply if apply is not None else None if show in (None, -1) else show,
+                "release": global_cli.update_target(apply if apply is not None else show),
             }
         if entry.name == "tuning":
             raw["models"] = {

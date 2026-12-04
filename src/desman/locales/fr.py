@@ -10,6 +10,19 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Choose a release number or a version tag.": "Choisissez un numéro de version ou une étiquette de version.",
+    "Could not fetch release tags from git origin: {error}": "Impossible de récupérer les étiquettes de version depuis le dépôt Git distant origin: {error}",
+    "Dependencies will be reinstalled.": "Les dépendances seront réinstallées.",
+    "Dependency installation failed. Re-run the installer.": "L’installation des dépendances a échoué. Relancez le programme d’installation.",
+    "Inspect that tag with --show first.": "Vérifiez d’abord cette étiquette avec --show.",
+    "Install exactly the release number or tag inspected with --show.": "Installez exactement la version dont le numéro ou l’étiquette a été examiné avec --show.",
+    "No release tags on origin/master.": "Aucune étiquette de version sur origin/master.",
+    "Release tag {tag} is not on origin/master.": "L’étiquette de version {tag} ne figure pas sur origin/master.",
+    "Release {number} is available. Inspect it with `desman global update --show {number}`.": "La version {number} est disponible. Consultez-la avec `desman global update --show {number}`.",
+    "Release {tag}": "Version {tag}",
+    "Revert takes no target.": "Le retour arrière ne prend aucune cible.",
+    "Show release N or TAG. Omit the target for the newest version tag.": "Affiche la version N ou TAG. Omettez la cible pour afficher la dernière étiquette de version.",
+    "The release tag moved since the preview. Inspect it again.": "L’étiquette de version a été déplacée depuis. Vérifiez-la à nouveau.",
     "Handover to {path} (last attempt failed: {reason})": "Transfert vers {path} (échec de la dernière tentative : {reason})",
     "Waiting for handover confirmation: {path}": "Le transfert attend votre confirmation : {path}",
     "Create folder {path}": "Créer le dossier {path}",
@@ -303,7 +316,6 @@ MESSAGES: dict[str, Forms] = {
     "For options, use {command}.": "Pour voir les options, utilisez {command}.",
     "You have no nodes of your own. For options, use {command}.": "Vous n’avez aucun nœud personnel. Pour voir les options, utilisez {command}.",
     "Approve: desman protected approve": "Approuver : desman protected approve",
-    "No release received yet. The browser page checks for releases when desman-global is on.": "Aucune version reçue pour l’instant. La page dans le navigateur recherche les versions lorsque desman-global est activé.",
     "Also delete my data, keys and chat history": "Supprimer aussi mes données, clés et historique des chats",
     "Close other DESMAN windows, chats and workers first.": "Fermez d’abord les autres fenêtres, chats et processus de travail de DESMAN.",
     "Confirm removal.": "Confirmer la désinstallation.",
@@ -1915,23 +1927,18 @@ MESSAGES: dict[str, Forms] = {
     # G.8 — manual release updates.
     "Branch: {branch}; commit: {commit}; proposal: {proposal}": "Branche : {branch} ; commit : {commit} ; proposition : {proposal}",
     "Checkout: {branch}; {head} → {target}": "Copie de travail : {branch} ; {head} → {target}",
-    "Choose a release number to install after inspecting it.": "Après examen, choisissez le numéro de version à installer.",
     "Choose only one of --show, --apply and --revert.": "Choisissez une seule option : --show, --apply ou --revert.",
     "Commits were made since; go back with git by hand.": "Des commits ont été créés depuis ; revenez en arrière manuellement avec git.",
     "Commits: {count}": "Commits : {count}",
     "Files: {files}": "Fichiers : {files}",
     "Go back to the checkout before the last update.": "Revenir à la copie précédant la dernière mise à jour.",
     "Inspect, install or revert a root-signed release; nothing installs automatically.": "Examiner, installer ou annuler une version signée par la racine ; aucune installation automatique.",
-    "Install exactly release N, after inspecting it with --show.": "Installer exactement la version N après examen avec --show.",
     "More commits: {count}": "Autres commits : {count}",
     "No release is installed to revert.": "Aucune version installée à annuler.",
     "No release received yet; releases arrive while `desman worker` runs with desman-global on.": "Aucune version reçue ; elles arrivent pendant que `desman worker` tourne avec desman-global activé.",
     "Protected files: {files}. Run `desman protected approve` after the update; tasks are blocked until then.": "Fichiers protégés : {files}. Exécutez `desman protected approve` après la mise à jour ; les tâches restent bloquées jusque-là.",
-    "Release {number} is available; inspect it with `desman global update --show`.": "La version {number} est disponible ; examinez-la avec `desman global update --show`.",
     "Release {number}: {summary}": "Version {number} : {summary}",
     "Restart running workers and chats after moving the checkout.": "Redémarrez les workers et chats en cours après le déplacement de la copie.",
-    "Revert takes no release number.": "L’annulation ne prend pas de numéro de version.",
-    "Show release N, or the newest received release when N is omitted.": "Afficher la version N, ou la dernière reçue si N est omis.",
     "The checkout has commits of its own or is on another line; update it with git by hand.": "La copie a ses propres commits ou un autre historique ; mettez-la à jour manuellement avec git.",
     "The checkout moved to commit {commit}.": "La copie a été déplacée au commit {commit}.",
     "The checkout must be on a branch.": "La copie doit être sur une branche.",
@@ -1941,7 +1948,6 @@ MESSAGES: dict[str, Forms] = {
     "The release cannot be verified: {error}": "Impossible de vérifier la version : {error}",
     "The release number must be positive.": "Le numéro de version doit être positif.",
     "This release is already installed.": "Cette version est déjà installée.",
-    "pyproject.toml changes: reinstall dependencies after the update.": "pyproject.toml change : réinstallez les dépendances après la mise à jour.",
 }
 
 CLICK: dict[str, Forms] = {
@@ -2467,5 +2473,10 @@ MESSAGES.update(
         'Put text with spaces in double quotes, e.g. "like this".': 'Mettez le texte contenant des espaces entre guillemets doubles, par exemple "comme ceci".',
         "DESMAN is thinking… {seconds} s": "DESMAN réfléchit… {seconds} s",
         "The note has control or text-direction characters; remove them.": "La note contient des caractères de contrôle ou de direction du texte ; supprimez-les.",
+        "DESMAN is up to date ({tag}).": "DESMAN est à jour ({tag}).",
+        "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "La version {tag} est enregistrée comme installée, mais la copie a été ramenée en arrière à la main. Relancez l’installateur.",
+        "More files: {count}": "Autres fichiers : {count}",
+        "Could not read release tag {tag}.": "Impossible de lire l’étiquette de version {tag}.",
+        "DESMAN's commands change in this update: re-run the installer afterwards.": "Cette mise à jour modifie les commandes de DESMAN : relancez ensuite l’installateur.",
     }
 )

@@ -15,6 +15,19 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Choose a release number or a version tag.": "Wybierz numer wydania lub tag wersji.",
+    "Could not fetch release tags from git origin: {error}": "Nie udało się pobrać tagów wydań ze zdalnego repozytorium Git origin: {error}",
+    "Dependencies will be reinstalled.": "Zależności zostaną zainstalowane ponownie.",
+    "Dependency installation failed. Re-run the installer.": "Instalacja zależności nie powiodła się. Uruchom ponownie instalator.",
+    "Inspect that tag with --show first.": "Najpierw sprawdź ten tag za pomocą --show.",
+    "Install exactly the release number or tag inspected with --show.": "Zainstaluj dokładnie to wydanie, którego numer lub tag sprawdzono za pomocą --show.",
+    "No release tags on origin/master.": "Brak tagów wydań w origin/master.",
+    "Release tag {tag} is not on origin/master.": "Tag wydania {tag} nie znajduje się w origin/master.",
+    "Release {number} is available. Inspect it with `desman global update --show {number}`.": "Wydanie {number} jest dostępne. Sprawdź je poleceniem `desman global update --show {number}`.",
+    "Release {tag}": "Wydanie {tag}",
+    "Revert takes no target.": "Cofnięcie aktualizacji nie przyjmuje celu.",
+    "Show release N or TAG. Omit the target for the newest version tag.": "Pokaż wydanie N lub TAG. Pomiń cel, aby wyświetlić najnowszy tag wersji.",
+    "The release tag moved since the preview. Inspect it again.": "Tag wydania został od tego czasu przesunięty. Sprawdź go ponownie.",
     "Handover to {path} (last attempt failed: {reason})": "Przekazanie do {path} (ostatnia próba nie powiodła się: {reason})",
     "Waiting for handover confirmation: {path}": "Przekazanie czeka na potwierdzenie: {path}",
     "Create folder {path}": "Utwórz folder {path}",
@@ -313,7 +326,6 @@ MESSAGES: dict[str, Forms] = {
     "For options, use {command}.": "Aby zobaczyć opcje, użyj {command}.",
     "You have no nodes of your own. For options, use {command}.": "Nie masz własnych węzłów. Aby zobaczyć opcje, użyj {command}.",
     "Approve: desman protected approve": "Zatwierdź: desman protected approve",
-    "No release received yet. The browser page checks for releases when desman-global is on.": "Nie otrzymano jeszcze wydania. Strona w przeglądarce sprawdza wydania, gdy desman-global jest włączony.",
     "Also delete my data, keys and chat history": "Usuń także moje dane, klucze i historię czatów",
     "Close other DESMAN windows, chats and workers first.": "Najpierw zamknij inne okna, czaty i procesy robocze DESMAN.",
     "Confirm removal.": "Potwierdź odinstalowanie.",
@@ -1963,23 +1975,18 @@ MESSAGES: dict[str, Forms] = {
     # G.8 — manual release updates.
     "Branch: {branch}; commit: {commit}; proposal: {proposal}": "Gałąź: {branch}; commit: {commit}; propozycja: {proposal}",
     "Checkout: {branch}; {head} → {target}": "Kopia robocza: {branch}; {head} → {target}",
-    "Choose a release number to install after inspecting it.": "Po sprawdzeniu wybierz numer wydania do instalacji.",
     "Choose only one of --show, --apply and --revert.": "Wybierz tylko jedną opcję: --show, --apply lub --revert.",
     "Commits were made since; go back with git by hand.": "Od tego czasu powstały commity; wróć ręcznie za pomocą git.",
     "Commits: {count}": "Commity: {count}",
     "Files: {files}": "Pliki: {files}",
     "Go back to the checkout before the last update.": "Wróć do kopii sprzed ostatniej aktualizacji.",
     "Inspect, install or revert a root-signed release; nothing installs automatically.": "Sprawdź, zainstaluj lub wycofaj wydanie podpisane kluczem głównym; bez automatycznej instalacji.",
-    "Install exactly release N, after inspecting it with --show.": "Zainstaluj dokładnie wydanie N po sprawdzeniu przez --show.",
     "More commits: {count}": "Dalsze commity: {count}",
     "No release is installed to revert.": "Brak zainstalowanego wydania do wycofania.",
     "No release received yet; releases arrive while `desman worker` runs with desman-global on.": "Nie odebrano jeszcze wydania; przychodzą podczas działania `desman worker` z włączonym desman-global.",
     "Protected files: {files}. Run `desman protected approve` after the update; tasks are blocked until then.": "Chronione pliki: {files}. Po aktualizacji uruchom `desman protected approve`; do tego czasu zadania są zablokowane.",
-    "Release {number} is available; inspect it with `desman global update --show`.": "Wydanie {number} jest dostępne; sprawdź je przez `desman global update --show`.",
     "Release {number}: {summary}": "Wydanie {number}: {summary}",
     "Restart running workers and chats after moving the checkout.": "Po przesunięciu kopii uruchom ponownie działające workery i czaty.",
-    "Revert takes no release number.": "Wycofanie nie przyjmuje numeru wydania.",
-    "Show release N, or the newest received release when N is omitted.": "Pokaż wydanie N, a bez N ostatnio odebrane.",
     "The checkout has commits of its own or is on another line; update it with git by hand.": "Kopia ma własne commity lub inną historię; zaktualizuj ręcznie przez git.",
     "The checkout moved to commit {commit}.": "Kopię przesunięto do commitu {commit}.",
     "The checkout must be on a branch.": "Kopia robocza musi być na gałęzi.",
@@ -1989,7 +1996,6 @@ MESSAGES: dict[str, Forms] = {
     "The release cannot be verified: {error}": "Nie można zweryfikować wydania: {error}",
     "The release number must be positive.": "Numer wydania musi być dodatni.",
     "This release is already installed.": "To wydanie jest już zainstalowane.",
-    "pyproject.toml changes: reinstall dependencies after the update.": "pyproject.toml się zmienia: po aktualizacji zainstaluj ponownie zależności.",
 }
 
 CLICK: dict[str, Forms] = {
@@ -2508,5 +2514,10 @@ MESSAGES.update(
         'Put text with spaces in double quotes, e.g. "like this".': 'Tekst ze spacjami ujmij w podwójny cudzysłów, np. "tak jak tu".',
         "DESMAN is thinking… {seconds} s": "DESMAN myśli… {seconds} s",
         "The note has control or text-direction characters; remove them.": "Notatka zawiera znaki sterujące lub znaki kierunku tekstu; usuń je.",
+        "DESMAN is up to date ({tag}).": "DESMAN jest aktualny ({tag}).",
+        "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "Wydanie {tag} jest zapisane jako zainstalowane, ale kopię cofnięto ręcznie. Uruchom instalator ponownie.",
+        "More files: {count}": "Dalsze pliki: {count}",
+        "Could not read release tag {tag}.": "Nie udało się odczytać tagu wydania {tag}.",
+        "DESMAN's commands change in this update: re-run the installer afterwards.": "Ta aktualizacja zmienia polecenia DESMAN: potem uruchom instalator ponownie.",
     }
 )

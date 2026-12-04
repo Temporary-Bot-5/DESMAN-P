@@ -28,12 +28,14 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -42,7 +44,7 @@ from pydantic import ValidationError
 
 from desman import evaluation, improve
 from desman.config import ConfigError, ConfigManager, Tuning
-from desman.core import db, proposals
+from desman.core import db, operator, proposals
 from desman.core.proposals import Application, Proposal, Status
 from desman.i18n import t
 from desman.net import sign
@@ -57,6 +59,14 @@ TRAILER = "Desman-Proposal"
 
 class ApplyError(Exception):
     """The proposal cannot be applied or reverted now (nothing changed): why, for the person."""
+
+
+class UpToDate(ApplyError):
+    """No target was named and the newest signed version tag is already installed."""
+
+    def __init__(self, tag: str) -> None:
+        super().__init__(t("DESMAN is up to date ({tag}).", tag=tag))
+        self.tag = tag
 
 
 @dataclass(frozen=True)
@@ -187,15 +197,43 @@ def checkout(repo: Path | None) -> tuple[Path, str, str | None]:
     return repo, head, branch
 
 
+CLEAN_BATCH = 100
+
+
 def clean(repo: Path, files: list[str]) -> None:
     """The person has nothing uncommitted (staged or not) in `files`: a commit over them
     would be refused by git, or would mix their work into DESMAN's."""
-    status = _git(repo, "status", "--porcelain", "--untracked-files=all", "--", *files)
-    if status.strip():
+    if not files:
+        return
+    # In portions: a tag update may name more paths than a Windows command line holds.
+    status = "".join(
+        _git(
+            repo,
+            "--literal-pathspecs",
+            "status",
+            "--porcelain",
+            "--untracked-files=all",
+            "--ignored=matching",
+            "-z",
+            "--",
+            *files[i : i + CLEAN_BATCH],
+        )
+        for i in range(0, len(files), CLEAN_BATCH)
+    )
+    if status.strip("\0"):
+        # Name what git reported (a tag update may touch hundreds of files), at most 40.
+        dirty: list[str] = []
+        entries = iter(status.split("\0"))
+        for entry in entries:
+            if entry:
+                dirty.append(entry[3:])
+                if "R" in entry[:2] or "C" in entry[:2]:  # its source path follows
+                    dirty.append(next(entries, ""))
+        shown = ", ".join(dirty[:40]) + (", …" if len(dirty) > 40 else "")
         raise ApplyError(
             t(
                 "there are uncommitted changes in {files}: commit them or put them aside first",
-                files=", ".join(files),
+                files=shown,
             )
         )
 
@@ -395,20 +433,81 @@ HOOKS_OFF = ("-c", f"core.hooksPath={os.devnull}")
 checked."""
 
 
-def _git(where: Path, *args: str, stdin: str | None = None) -> str:
+# Git never asks the person anything (a fetch from an origin that wants credentials fails):
+# no HTTPS prompt, no credential manager window, no ssh passphrase or host-key question.
+_GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "SSH_ASKPASS_REQUIRE": "never"}
+
+
+def _git_env(ssh_command: str | None = None) -> dict[str, str]:
+    """Without prompts. The ssh command is changed only for a fetch (`_fetch_env`)."""
+    env = {**os.environ, **_GIT_ENV}
+    if ssh_command is not None:
+        env["GIT_SSH_COMMAND"] = ssh_command
+    return env
+
+
+def _fetch_env(repo: Path) -> dict[str, str]:
+    """The person's own ssh command (GIT_SSH_COMMAND, else core.sshCommand, else ssh) gains
+    OpenSSH's BatchMode, so a passphrase or host-key question fails instead of waiting.
+    GIT_SSH and plink-style commands are left as they are (they take no -o)."""
+    if os.environ.get("GIT_SSH"):
+        return _git_env()
+    command = os.environ.get("GIT_SSH_COMMAND")
+    if not command:
+        try:
+            command = _git(repo, "config", "--get", "core.sshCommand").strip() or None
+        except ApplyError:
+            command = None
+    command = command or "ssh"
+    # Only OpenSSH takes -o; a wrapper script or plink keeps its command as it is.
+    first = (
+        command.split()[0].replace("\\", "/").rsplit("/", 1)[-1].lower() if command.split() else ""
+    )
+    if first not in ("ssh", "ssh.exe"):
+        return _git_env(command)
+    return _git_env(command + " -o BatchMode=yes")
+
+
+def _subcommand(args: tuple[str, ...]) -> str:
+    """The git subcommand, for messages: global options (and -c/-C values) come first."""
+    rest = iter(args)
+    for arg in rest:
+        if arg in ("-c", "-C"):
+            next(rest, None)
+        elif not arg.startswith("-"):
+            return arg
+    return args[0] if args else "git"
+
+
+def _git(
+    where: Path, *args: str, stdin: str | None = None, env: dict[str, str] | None = None
+) -> str:
+    name = _subcommand(args)
     try:
         done = subprocess.run(
-            ["git", "-c", "core.autocrlf=false", "-C", str(where), *HOOKS_OFF, *args],
-            input=None if stdin is None else stdin.encode("utf-8"),
+            [
+                "git",
+                "--no-replace-objects",
+                "-c",
+                "core.autocrlf=false",
+                "-C",
+                str(where),
+                *HOOKS_OFF,
+                *args,
+            ],
+            input=b"" if stdin is None else stdin.encode("utf-8"),
             capture_output=True,
             timeout=evaluation.GIT_TIMEOUT,
             check=False,
+            env=_git_env() if env is None else env,
         )
     except (OSError, subprocess.TimeoutExpired) as e:
-        raise ApplyError(f"git {args[0]}: {e}") from e
+        raise ApplyError(f"git {name}: {e}") from e
     if done.returncode != 0:
-        raise ApplyError(f"git {args[0]}: {done.stderr.decode('utf-8').strip() or done.returncode}")
-    return done.stdout.decode("utf-8")
+        raise ApplyError(
+            f"git {name}: {done.stderr.decode('utf-8', errors='replace').strip() or done.returncode}"
+        )
+    return done.stdout.decode("utf-8", errors="replace")
 
 
 # ── Settings ─────────────────────────────────────────────────────────────────
@@ -452,10 +551,16 @@ def _set(manager: ConfigManager, settings: list[dict[str, Any]]) -> list[dict[st
 
 
 @dataclass(frozen=True)
+class ReleaseTag:
+    name: str
+    commit: str
+
+
+@dataclass(frozen=True)
 class UpdatePlan:
     """A verified release and the exact checkout move shown to the person."""
 
-    release: sign.Release
+    release: sign.Release | None
     action: Action
     repo: Path
     head: str
@@ -469,6 +574,8 @@ class UpdatePlan:
     dependencies: bool
     schema: int
     root: Path | None = None
+    tag: ReleaseTag | None = None
+    scripts_changed: bool = False
 
 
 def _ancestor(repo: Path, older: str, newer: str) -> bool:
@@ -479,13 +586,87 @@ def _ancestor(repo: Path, older: str, newer: str) -> bool:
     return True
 
 
-def plan_update(
-    conn: sqlite3.Connection,
-    number: int | None = None,
-    *,
-    repo: Path | None = None,
-    root: Path | None = None,
-) -> UpdatePlan:
+TAGS_REF = "refs/desman/origin-tags/"
+"""Origin's version tags are fetched here, never over the person's own `refs/tags`."""
+
+
+def _redacted(text: str) -> str:
+    return re.sub(r"://[^/@\s]+@", "://***@", text)
+
+
+def _fetch_release_tags(repo: Path) -> None:
+    try:
+        _git(
+            repo,
+            "fetch",
+            "--no-tags",
+            "--prune",
+            "origin",
+            "+refs/heads/master:refs/remotes/origin/master",
+            f"+refs/tags/v*:{TAGS_REF}v*",
+            env=_fetch_env(repo),
+        )
+    except ApplyError as e:
+        # Git's output can include credentials in a remote URL.
+        raise ApplyError(
+            t("Could not fetch release tags from git origin: {error}", error=_redacted(str(e)))
+        ) from e
+
+
+def _release_tag(repo: Path, name: str | None, root: Path | None) -> ReleaseTag:
+    _fetch_release_tags(repo)
+    tags = _git(
+        repo,
+        "-c",
+        "versionsort.suffix=-",
+        "for-each-ref",
+        "--merged",
+        "refs/remotes/origin/master",
+        "--sort=-v:refname",
+        "--format=%(refname:lstrip=3)",
+        TAGS_REF,
+    ).splitlines()
+    # Only names a release can have; anything else on origin is not a version tag.
+    tags = [tag for tag in tags if re.fullmatch(r"v[0-9A-Za-z._+-]+", tag)]
+    if name is None:
+        if not tags:
+            raise ApplyError(t("No release tags on origin/master."))
+        name = tags[0]
+    elif name not in tags:
+        raise ApplyError(t("Release tag {tag} is not on origin/master.", tag=name))
+    tag = _read_release_tag(repo, name, root)
+    if not _ancestor(repo, tag.commit, "refs/remotes/origin/master"):
+        raise ApplyError(t("Release tag {tag} is not on origin/master.", tag=name))
+    return tag
+
+
+def _read_release_tag(repo: Path, name: str, root: Path | None) -> ReleaseTag:
+    if not re.fullmatch(r"v[0-9A-Za-z._+-]+", name):
+        raise ApplyError(t("Choose a release number or a version tag."))
+    try:
+        # Pin the tag object so peeling and reading the message use the same object.
+        obj = _git(repo, "rev-parse", "--verify", f"{TAGS_REF}{name}").strip()
+        commit = _git(repo, "rev-parse", "--verify", f"{obj}^{{commit}}").strip()
+        # A lightweight tag has no message, so no signature.
+        annotated = _git(repo, "cat-file", "-t", obj).strip() == "tag"
+        signature = _git(repo, "cat-file", "tag", obj).partition("\n\n")[2] if annotated else ""
+    except ApplyError as e:
+        # A local problem (tag missing here, git failing), never reported as a forgery.
+        raise ApplyError(t("Could not read release tag {tag}.", tag=name)) from e
+    try:
+        key = sign.load_root(root or sign.ROOT_PUB)
+    except (ValueError, OSError) as e:
+        raise ApplyError(t("The release cannot be verified: {error}", error=e)) from e
+    try:
+        sign.verify_release_tag(key, name, commit, signature.strip())
+    except ValueError as e:
+        raise ApplyError(t("The release tag has no valid registry root signature.")) from e
+    return ReleaseTag(name, commit)
+
+
+def _registry_release(
+    conn: sqlite3.Connection, repo: Path, number: int, root: Path | None
+) -> sign.Release:
     from desman.net import updates
 
     try:
@@ -493,18 +674,17 @@ def plan_update(
     except (ValueError, OSError) as e:
         raise ApplyError(t("The release cannot be verified: {error}", error=e)) from e
     if release is None:
-        if number is not None:
-            raise ApplyError(t("No release {number}.", number=number))
-        raise ApplyError(
-            t(
-                "No release received yet; releases arrive while `desman worker` runs with desman-global on."
+        if conn.execute("SELECT 1 FROM releases LIMIT 1").fetchone() is None:
+            raise ApplyError(
+                t(
+                    "No release received yet; releases arrive while `desman worker` runs with desman-global on."
+                )
             )
-        )
-    last = proposals.installed_update(conn)
-    repo, head, branch = checkout(repo)
-    if branch is None:
-        raise ApplyError(t("The checkout must be on a branch."))
-    _git(repo, "fetch", "--quiet")
+        raise ApplyError(t("No release {number}.", number=number))
+    try:
+        _git(repo, "fetch", "--quiet", env=_fetch_env(repo))
+    except ApplyError as e:
+        raise ApplyError(_redacted(str(e))) from e
     commit = release.commit
     try:
         matches = (
@@ -521,15 +701,59 @@ def plan_update(
         matches = False
     if not matches:
         raise ApplyError(t("The fetched commit is not the one the root signed."))
+    return release
+
+
+def _update_files(repo: Path, base: str, target: str) -> list[str]:
+    return _git(repo, "diff", "--no-renames", "--name-only", "-z", base, target).split("\0")[:-1]
+
+
+def plan_update(
+    conn: sqlite3.Connection,
+    number: int | str | None = None,
+    *,
+    repo: Path | None = None,
+    root: Path | None = None,
+) -> UpdatePlan:
+    last = proposals.installed_update(conn)
+    repo, head, branch = checkout(repo)
+    if branch is None:
+        raise ApplyError(t("The checkout must be on a branch."))
+    release = _registry_release(conn, repo, number, root) if isinstance(number, int) else None
+    tag = None if isinstance(number, int) else _release_tag(repo, number, root)
+    source = tag if tag is not None else release
+    assert source is not None
+    commit = source.commit
     if _ancestor(repo, commit, head):
+        if tag is not None and number is None:
+            raise UpToDate(tag.name)
         raise ApplyError(t("This release is already installed."))
+    # The rule of the `updates_in_turn` trigger, checked before anything moves: a source whose
+    # last row is "applied" cannot be recorded as applied again. HEAD behind it means the
+    # checkout was moved back by hand (an installer run with an older tag).
+    previous = conn.execute(
+        "SELECT action FROM applications WHERE release = ? OR (tag = ? AND git_commit = ?)"
+        " ORDER BY id DESC LIMIT 1",
+        (
+            release.number if release is not None else None,
+            tag.name if tag is not None else None,
+            commit,
+        ),
+    ).fetchone()
+    if previous is not None and previous[0] == "applied":
+        raise ApplyError(
+            t(
+                "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.",
+                tag=tag.name if tag is not None else str(number),
+            )
+        )
     if not _ancestor(repo, head, commit):
         raise ApplyError(
             t(
                 "The checkout has commits of its own or is on another line; update it with git by hand."
             )
         )
-    files = _git(repo, "diff", "--name-only", head, commit).splitlines()
+    files = _update_files(repo, head, commit)
     clean(repo, files)
     commits = _git(repo, "log", "--format=%H%x09%s", f"{head}..{commit}").splitlines()
 
@@ -561,7 +785,43 @@ def plan_update(
         "pyproject.toml" in files,
         db.SCHEMA_VERSION,
         root,
+        tag,
+        _scripts(repo, head) != _scripts(repo, commit) if "pyproject.toml" in files else False,
     )
+
+
+def _scripts(repo: Path, revision: str) -> object:
+    """The launchers pyproject.toml declares: only the installer (re)creates them."""
+    try:
+        project = tomllib.loads(_git(repo, "show", f"{revision}:pyproject.toml")).get("project", {})
+    except (ApplyError, tomllib.TOMLDecodeError):
+        return None
+    return (project.get("scripts"), project.get("gui-scripts"), project.get("entry-points"))
+
+
+def remember_tag_preview(plan: UpdatePlan) -> None:
+    """Keep the CLI preview's commit in the checkout across invocations."""
+    assert plan.tag is not None
+    _git(plan.repo, "update-ref", f"refs/desman/update-preview/{plan.tag.name}", plan.tag.commit)
+
+
+def forget_tag_preview(plan: UpdatePlan) -> None:
+    """The preview served its apply; nothing keeps the old commit reachable afterwards."""
+    assert plan.tag is not None
+    with contextlib.suppress(ApplyError):
+        _git(plan.repo, "update-ref", "-d", f"refs/desman/update-preview/{plan.tag.name}")
+
+
+def check_tag_preview(plan: UpdatePlan) -> None:
+    assert plan.tag is not None
+    try:
+        shown = _git(
+            plan.repo, "rev-parse", "--verify", f"refs/desman/update-preview/{plan.tag.name}"
+        ).strip()
+    except ApplyError as e:
+        raise ApplyError(t("Inspect that tag with --show first.")) from e
+    if shown != plan.tag.commit:
+        raise ApplyError(t("The release tag moved since the preview. Inspect it again."))
 
 
 def plan_update_revert(conn: sqlite3.Connection, *, repo: Path | None = None) -> UpdatePlan:
@@ -577,16 +837,19 @@ def plan_update_revert(conn: sqlite3.Connection, *, repo: Path | None = None) ->
         raise ApplyError(
             t("The database schema grew since this update; the older version could not open it.")
         )
-    files = _git(repo, "diff", "--name-only", last.base, last.commit).splitlines()
+    files = _update_files(repo, last.base, last.commit)
     clean(repo, files)
-    # The applied record supplies the original signed body for the window, not installation.
-
-    row = conn.execute(
-        "SELECT signed_json FROM releases WHERE number = ?", (last.release,)
-    ).fetchone()
-    if row is None:
-        raise ApplyError(t("No release {number}.", number=last.release))
-    release = sign.Release.model_validate(sign.Signed.model_validate_json(row[0]).record.body)
+    release = None
+    tag = None
+    if last.tag is not None:
+        tag = ReleaseTag(last.tag, last.commit)
+    else:
+        row = conn.execute(
+            "SELECT signed_json FROM releases WHERE number = ?", (last.release,)
+        ).fetchone()
+        if row is None:
+            raise ApplyError(t("No release {number}.", number=last.release))
+        release = sign.Release.model_validate(sign.Signed.model_validate_json(row[0]).record.body)
     return UpdatePlan(
         release,
         "reverted",
@@ -601,6 +864,12 @@ def plan_update_revert(conn: sqlite3.Connection, *, repo: Path | None = None) ->
         last.details.get("protected", []),
         "pyproject.toml" in files,
         db.SCHEMA_VERSION,
+        tag=tag,
+        scripts_changed=(
+            _scripts(repo, last.base) != _scripts(repo, last.commit)
+            if "pyproject.toml" in files
+            else False
+        ),
     )
 
 
@@ -612,7 +881,62 @@ def forward_update(repo: Path, head: str, commit: str) -> None:
                 "The checkout has commits of its own or is on another line; update it with git by hand."
             )
         )
-    _git(repo, "merge", "--ff-only", "--quiet", commit)
+    _git(repo, "merge", "--ff-only", "--quiet", "--no-overwrite-ignore", commit)
+
+
+def _windows() -> bool:
+    return os.name == "nt"
+
+
+def _uv() -> str | None:
+    """The installer's uv first, then absolute PATH entries: never the current directory
+    (Windows' `which` looks there first)."""
+    name = "uv.exe" if _windows() else "uv"
+    places = [Path.home() / ".local" / "bin"] + [
+        Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p and Path(p).is_absolute()
+    ]
+    for place in places:
+        # An unreadable PATH folder (or an offline share) is skipped, never an error after the
+        # checkout has moved.
+        with contextlib.suppress(OSError):
+            if (place / name).is_file():
+                return str(place / name)
+    return None
+
+
+REINSTALL_TIMEOUT = 1800
+
+
+def _reinstall(repo: Path, runner: Callable[..., subprocess.CompletedProcess[bytes]]) -> bool:
+    try:
+        uv = _uv()
+    except (OSError, RuntimeError):  # RuntimeError: no home folder (a service without HOME)
+        uv = None
+    if uv is None:
+        # The installer's environment has no pip: without uv, the person re-runs the installer.
+        return False
+    # Only the dependencies: the editable package itself stays, so its launcher (a running
+    # desman.exe on Windows cannot be replaced) is not rewritten. A changed compiled
+    # dependency loaded by this process may still be locked on Windows: then it fails, and
+    # the person is told to re-run the installer.
+    # --no-config and the checkout as the working directory: no uv.toml or [tool.uv] of wherever
+    # the person started DESMAN decides where the packages come from.
+    args = [
+        uv,
+        "pip",
+        "install",
+        "--no-config",
+        "--python",
+        sys.executable,
+        "-r",
+        str(repo / "pyproject.toml"),
+    ]
+    try:
+        # Long: the person confirmed it, and killing uv midway could leave the environment broken.
+        done = runner(args, cwd=repo, capture_output=True, timeout=REINSTALL_TIMEOUT, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0
 
 
 def carry_out_update(
@@ -620,9 +944,10 @@ def carry_out_update(
     plan: UpdatePlan,
     *,
     session_id: str | None = None,
+    runner: Callable[..., subprocess.CompletedProcess[bytes]] | None = None,
 ) -> proposals.Update:
-    """Move then record. A crash between them requires the person to restore the old HEAD
-    with git before trying again. Revert uses reset --keep: release commits remain in the
+    """Move, record, then reinstall changed dependencies. A crash between moving and recording
+    requires the person to restore the old HEAD with git before trying again. Revert uses reset --keep: release commits remain in the
     remote and no release history is lost. Running workers/chats must be restarted."""
     from desman.net import updates
 
@@ -632,12 +957,25 @@ def carry_out_update(
         raise ApplyError(t("the checkout's branch or HEAD changed since: look again"))
     clean(plan.repo, plan.files)
     if plan.action == "applied":
-        try:
-            if updates.verified(conn, plan.release.number, root=plan.root) != plan.release:
-                raise ValueError("release changed")
-        except (ValueError, OSError) as e:
-            raise ApplyError(t("The release cannot be verified: {error}", error=e)) from e
+        if plan.tag is not None:
+            if (
+                _read_release_tag(plan.repo, plan.tag.name, plan.root) != plan.tag
+                or _release_tag(plan.repo, plan.tag.name, plan.root) != plan.tag
+            ):
+                raise ApplyError(t("The release tag moved since the preview. Inspect it again."))
+            if checkout(plan.repo)[1:] != (plan.head, plan.branch):
+                raise ApplyError(t("the checkout's branch or HEAD changed since: look again"))
+            clean(plan.repo, plan.files)
+        else:
+            assert plan.release is not None
+            try:
+                if updates.verified(conn, plan.release.number, root=plan.root) != plan.release:
+                    raise ValueError("release changed")
+            except (ValueError, OSError) as e:
+                raise ApplyError(t("The release cannot be verified: {error}", error=e)) from e
         forward_update(plan.repo, plan.head, plan.target)
+        if plan.tag is not None:
+            forget_tag_preview(plan)
     else:
         assert plan.last is not None
         if conn.execute("PRAGMA user_version").fetchone()[0] > int(plan.last.details["schema"]):
@@ -647,11 +985,14 @@ def carry_out_update(
                 )
             )
         _git(plan.repo, "reset", "--keep", plan.target)
-    return proposals.record_update(
+    source = plan.tag if plan.tag is not None else plan.release
+    assert source is not None
+    done = proposals.record_update(
         conn,
-        plan.release.number,
+        plan.release.number if plan.release is not None else None,
         plan.action,
-        commit=plan.release.commit,
+        commit=source.commit,
+        tag=plan.tag.name if plan.tag is not None else None,
         base=plan.head if plan.action == "applied" else plan.target,
         branch=plan.branch,
         details={
@@ -662,3 +1003,13 @@ def carry_out_update(
         },
         session_id=session_id,
     )
+    # After the record: a slow or interrupted install never leaves a moved, unrecorded checkout.
+    if plan.dependencies and not _reinstall(plan.repo, runner or subprocess.run):
+        operator.record(
+            conn,
+            "operator_update_dependencies_failed",
+            {"application": done.id, "commit": done.commit},
+            session_id=session_id,
+        )
+        done = done.model_copy(update={"details": {**done.details, "dependencies_failed": True}})
+    return done

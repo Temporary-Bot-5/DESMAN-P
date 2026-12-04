@@ -932,7 +932,7 @@ def _keep_in_touch(network: node.Node, as_json: bool, *, idle: bool = False) -> 
     if event.change is node.Change.RELEASE:
         ui.note(
             t(
-                "Release {number} is available; inspect it with `desman global update --show`.",
+                "Release {number} is available. Inspect it with `desman global update --show {number}`.",
                 number=event.detail,
             )
         )

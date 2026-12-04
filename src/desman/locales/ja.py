@@ -10,6 +10,19 @@ def plural(n: int) -> int:
 
 
 MESSAGES: dict[str, Forms] = {
+    "Choose a release number or a version tag.": "リリース番号またはバージョンタグを指定してください。",
+    "Could not fetch release tags from git origin: {error}": "Git の origin からリリースタグを取得できませんでした：{error}",
+    "Dependencies will be reinstalled.": "依存関係を再インストールします。",
+    "Dependency installation failed. Re-run the installer.": "依存関係のインストールに失敗しました。インストーラーを再実行してください。",
+    "Inspect that tag with --show first.": "先に --show でそのタグを確認してください。",
+    "Install exactly the release number or tag inspected with --show.": "--show で確認したリリース番号またはタグを指定してインストールします。",
+    "No release tags on origin/master.": "origin/master にリリースタグがありません。",
+    "Release tag {tag} is not on origin/master.": "リリースタグ {tag} は origin/master にありません。",
+    "Release {number} is available. Inspect it with `desman global update --show {number}`.": "リリース {number} が利用可能です。`desman global update --show {number}` で確認してください。",
+    "Release {tag}": "リリース {tag}",
+    "Revert takes no target.": "更新を取り消す際は対象を指定しません。",
+    "Show release N or TAG. Omit the target for the newest version tag.": "リリース N または TAG を表示します。省略すると最新のバージョンタグを表示します。",
+    "The release tag moved since the preview. Inspect it again.": "確認後にリリースタグの参照先が変わりました。もう一度確認してください。",
     "Handover to {path} (last attempt failed: {reason})": "{path} への引き渡し（前回の試行に失敗: {reason}）",
     "Waiting for handover confirmation: {path}": "引き渡しの確認待ち: {path}",
     "Create folder {path}": "フォルダー {path} を作成",
@@ -300,7 +313,6 @@ MESSAGES: dict[str, Forms] = {
     "For options, use {command}.": "オプションを確認するには {command} を使ってください。",
     "You have no nodes of your own. For options, use {command}.": "自分のノードはありません。オプションを確認するには {command} を使ってください。",
     "Approve: desman protected approve": "承認するには：desman protected approve",
-    "No release received yet. The browser page checks for releases when desman-global is on.": "まだリリースを受信していません。desman-global が有効な間、ブラウザーのページがリリースを確認します。",
     "Also delete my data, keys and chat history": "データ、キー、チャット履歴も削除する",
     "Close other DESMAN windows, chats and workers first.": "先に DESMAN の他のウィンドウ、チャット、ワーカーを終了してください。",
     "Confirm removal.": "削除を確定します。",
@@ -1844,23 +1856,18 @@ MESSAGES: dict[str, Forms] = {
     # G.8 — manual release updates.
     "Branch: {branch}; commit: {commit}; proposal: {proposal}": "ブランチ: {branch}、コミット: {commit}、提案: {proposal}",
     "Checkout: {branch}; {head} → {target}": "作業コピー: {branch}、{head} → {target}",
-    "Choose a release number to install after inspecting it.": "確認後、インストールするリリース番号を選んでください。",
     "Choose only one of --show, --apply and --revert.": "--show、--apply、--revert のいずれか1つを選んでください。",
     "Commits were made since; go back with git by hand.": "その後コミットが作成されています。git で手動で戻してください。",
     "Commits: {count}": "コミット数: {count}",
     "Files: {files}": "ファイル: {files}",
     "Go back to the checkout before the last update.": "前回の更新前の作業コピーに戻す。",
     "Inspect, install or revert a root-signed release; nothing installs automatically.": "ルート署名付きリリースを確認、インストール、または元に戻す。自動ではインストールしません。",
-    "Install exactly release N, after inspecting it with --show.": "--show で確認したリリース N を指定してインストールする。",
     "More commits: {count}": "残りのコミット数: {count}",
     "No release is installed to revert.": "元に戻すインストール済みリリースがありません。",
     "No release received yet; releases arrive while `desman worker` runs with desman-global on.": "まだリリースを受信していません。desman-global を有効にして `desman worker` を実行すると届きます。",
     "Protected files: {files}. Run `desman protected approve` after the update; tasks are blocked until then.": "保護対象ファイル: {files}。更新後に `desman protected approve` を実行してください。それまではタスクがブロックされます。",
-    "Release {number} is available; inspect it with `desman global update --show`.": "リリース {number} が利用可能です。`desman global update --show` で確認してください。",
     "Release {number}: {summary}": "リリース {number}: {summary}",
     "Restart running workers and chats after moving the checkout.": "作業コピーの移動後、実行中のワーカーとチャットを再起動してください。",
-    "Revert takes no release number.": "元に戻す操作にはリリース番号を指定できません。",
-    "Show release N, or the newest received release when N is omitted.": "リリース N を表示。N を省略すると最新の受信リリースを表示。",
     "The checkout has commits of its own or is on another line; update it with git by hand.": "作業コピーに独自のコミットがあるか履歴が異なります。git で手動更新してください。",
     "The checkout moved to commit {commit}.": "作業コピーをコミット {commit} に移動しました。",
     "The checkout must be on a branch.": "作業コピーはブランチ上にある必要があります。",
@@ -1870,7 +1877,6 @@ MESSAGES: dict[str, Forms] = {
     "The release cannot be verified: {error}": "リリースを検証できません: {error}",
     "The release number must be positive.": "リリース番号は正の数である必要があります。",
     "This release is already installed.": "このリリースは既にインストール済みです。",
-    "pyproject.toml changes: reinstall dependencies after the update.": "pyproject.toml が変わります。更新後に依存関係を再インストールしてください。",
 }
 
 CLICK: dict[str, Forms] = {
@@ -2313,5 +2319,10 @@ MESSAGES.update(
         'Put text with spaces in double quotes, e.g. "like this".': '空白を含むテキストは二重引用符で囲んでください。例 "この ように"。',
         "DESMAN is thinking… {seconds} s": "DESMAN が考えています… {seconds} 秒",
         "The note has control or text-direction characters; remove them.": "メモに制御文字またはテキスト方向文字が含まれています。削除してください。",
+        "DESMAN is up to date ({tag}).": "DESMAN は最新です（{tag}）。",
+        "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "リリース {tag} はインストール済みと記録されていますが、チェックアウトが手動で戻されました。インストーラーをもう一度実行してください。",
+        "More files: {count}": "残りのファイル数: {count}",
+        "Could not read release tag {tag}.": "リリースタグ {tag} を読み取れませんでした。",
+        "DESMAN's commands change in this update: re-run the installer afterwards.": "この更新で DESMAN のコマンドが変わります。更新後にインストーラーをもう一度実行してください。",
     }
 )

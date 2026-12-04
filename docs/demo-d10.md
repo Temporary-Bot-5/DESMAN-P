@@ -163,7 +163,7 @@ C the same owner with `desman-registry owner`.
 
    ```bash
    git rev-parse HEAD
-   desman global update --show
+   desman global update --show 1
    git rev-parse HEAD
    desman global update --apply 1
    git rev-parse HEAD
