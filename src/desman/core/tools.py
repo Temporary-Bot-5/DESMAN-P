@@ -356,7 +356,15 @@ class Toolbox:
         ) as e:
             if isinstance(e, MissingSearchToolError):
                 summary["missing"] = "search_engine"
-            result = self._failed(summary, f"{type(e).__name__}: {e}")
+            detail = str(e)
+            path = getattr(args, "path", None)
+            if isinstance(e, FileNotFoundError) and isinstance(path, str):
+                # The OS names only the last part: the model looks for the whole path again.
+                detail = (
+                    f"{path} does not exist (list_files shows what does; "
+                    "write_file creates a new file)"
+                )
+            result = self._failed(summary, f"{type(e).__name__}: {detail}")
             if isinstance(e, MissingSearchToolError):
                 result = result.model_copy(update={"missing": "search_engine"})
         except Exception as e:
@@ -450,6 +458,9 @@ class EditFileArgs(_Args):
 
 class ListFilesArgs(_Args):
     offset: int = Field(default=0, ge=0, description="Index of the first path to list.")
+    folder: str = Field(
+        default="", max_length=500, description="List only the files under this folder."
+    )
 
 
 def _read_file(args: ReadFileArgs, workspace: Workspace) -> dict[str, Any]:
@@ -523,8 +534,14 @@ def _edit_file(args: EditFileArgs, workspace: Workspace) -> dict[str, Any]:
     return {"path": path, "chars": chars, "replacements": matches}
 
 
+def _folder_prefix(folder: str) -> str:
+    """`folder` as a prefix of workspace paths ('' for the whole workspace)."""
+    return "/".join(check_path(folder)) + "/" if folder.strip("/. ") else ""
+
+
 def _list_files(args: ListFilesArgs, workspace: Workspace) -> dict[str, Any]:
-    files = workspace.files()
+    prefix = _folder_prefix(args.folder)
+    files = [path for path in workspace.files() if path.startswith(prefix)]
     end = args.offset + MAX_LISTED_FILES
     listed: dict[str, Any] = {"files": files[args.offset : end]}
     if len(files) > end:
@@ -567,8 +584,9 @@ EDIT_FILE: Final = Tool(
 )
 LIST_FILES: Final = Tool(
     name="list_files",
-    description="List the files of the task's workspace. Returns {files: [path, ...]}; a "
-    "long list is cut (more: how many are left, next_offset: pass it as offset to go on).",
+    description="List the files of the task's workspace (or of one folder of it). Returns "
+    "{files: [path, ...]}; a long list is cut (more: how many are left, next_offset: pass it "
+    "as offset to go on).",
     args=ListFilesArgs,
     permission=Permission.WORKSPACE,
     run=_list_files,
@@ -605,12 +623,15 @@ def _search_code(args: SearchCodeArgs, workspace: Workspace) -> dict[str, Any]:
         pattern = re.compile(args.pattern if args.regex else re.escape(args.pattern), flags)
     except re.error as e:
         raise ToolError(f"not a regular expression: {e}") from e
-    prefix = "/".join(check_path(args.folder)) + "/" if args.folder.strip("/. ") else ""
+    prefix = _folder_prefix(args.folder)
     matches: list[dict[str, Any]] = []
+    named: list[str] = []
     found = 0
     for path in workspace.files():
         if not path.startswith(prefix) or SKIPPED_FOLDERS.intersection(path.split("/")):
             continue
+        if pattern.search(path):
+            named.append(path)
         if workspace.size(path) > MAX_SEARCHED_BYTES:
             continue
         try:
@@ -624,6 +645,8 @@ def _search_code(args: SearchCodeArgs, workspace: Workspace) -> dict[str, Any]:
             if args.offset < found <= args.offset + MAX_MATCHES:
                 matches.append({"path": path, "line": number, "text": line.strip()[:200]})
     result: dict[str, Any] = {"matches": matches, "found": found}
+    if named and args.offset == 0:
+        result["files_named"] = named[:MAX_MATCHES]
     if found > args.offset + MAX_MATCHES:
         result["next_offset"] = args.offset + MAX_MATCHES
     return result
@@ -680,7 +703,8 @@ def _defined(body: list[ast.stmt], within: str) -> Iterator[dict[str, Any]]:
 SEARCH_CODE: Final = Tool(
     name="search_code",
     description="Find a text (or a regular expression) in the workspace's text files, line by "
-    "line. Returns {matches: [{path, line, text}], found}; more than "
+    "line, and in their paths. Returns {matches: [{path, line, text}], found, files_named: "
+    "paths that match}; more than "
     f"{MAX_MATCHES} matches: next_offset, pass it as offset to go on. Then read_file with "
     "start_line to see the place.",
     args=SearchCodeArgs,

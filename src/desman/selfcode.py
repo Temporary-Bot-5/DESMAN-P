@@ -65,13 +65,16 @@ MAX_CHECK_SECONDS: Final = 900
 SELF_GOAL_NOTE: Final = (
     "This is a change to DESMAN's own source code. {folder}/ in the workspace holds a copy of "
     "DESMAN at commit {commit}: edit the files there (paths like {folder}/src/desman/cli.py). "
-    "First read {folder}/AGENTS.md (the project's rules: i18n of every human-facing string in "
-    "all catalogs, the chat's command catalog, the manual, mypy --strict, tests with every "
-    "change). Find your way with search_code and outline, read with read_file (start_line), "
-    "change with edit_file. Run check_desman (ruff, format, mypy, pytest on the tests of what "
-    "you changed) until it passes. Never change protected files (src/desman/protected.toml "
-    "lists them), src/desman/policy.toml or an existing migration in db.MIGRATIONS: such a "
-    "change is refused. Hand in a short summary of what you changed and the checks you ran."
+    "Find your way with search_code (text in the files and in their paths) and outline; read "
+    "code with read_file and start_line; change it with edit_file; create a new file with "
+    "write_file. The project's rules (details: search {folder}/AGENTS.md): Python 3.11+, type "
+    "hints, mypy --strict; tests in {folder}/tests/ with every change; every human-facing "
+    "string through i18n t() with a translation in each catalog of "
+    "{folder}/src/desman/locales/; a new CLI command also gets an entry in commands.CATALOG. "
+    "Run check_desman (ruff, format, mypy on the changed files, pytest on their tests) until "
+    "it passes. Never change protected files (src/desman/protected.toml lists them), "
+    "src/desman/policy.toml or an existing migration in db.MIGRATIONS: such a change is "
+    "refused. Then hand in a short summary of what you changed and the checks you ran."
 )
 
 

@@ -11,8 +11,8 @@
 # The tool policy and the code that enforces it.
 "policy.toml" = "84e079fd8b542477d941ad2a15d1761ed5013c9966e7a24e0dd4e457f477fa1c"
 "core/policy.py" = "11e08e72ae7e53e46c855fba51162b21eb3b752c9ddb1d25a305cb8c9dccb38b"
-"core/tools.py" = "a54e47b58000f9c3bc68a3b026b60ddd495b26e3f3a5e8e7cb313dc685b0f11f"
-"core/coordinator.py" = "d4875ff93f30836301beb7d624e2f86cbaa264c3a10b964b50af683672dbec65"
+"core/tools.py" = "d4b79aa3d245915f768806ff79dae4d1d94e56b514ba3967f156678c12e73408"
+"core/coordinator.py" = "15dc4b17167829de2deea9c5daea305b05567ca10fd1e096eea36138796227b7"
 "runs.py" = "f556ce40f7818534d94447c9f2e53a82154f49c4ef42364a00141fdb3a69192d"
 "core/web.py" = "21dc980b5b2122d387a8b72ed28227eedd6db684a2ebb32790c469ff94a30f9c"
 "core/webguard.py" = "ac1ad60cdfb9f9bcd23949c9ec767c34438e4cb4c04840bd6b6afb7e4125474a"
@@ -37,7 +37,7 @@
 "bench.py" = "9539ba652ceec2b684567bb873ea17ac36c003f7e51d9f63469e64ebf18d7a4d"
 "evaluation.py" = "890547eb3b492806c88d429ca7cb2e24f0c475a05bad3902a1e3f5d533c9b862"
 # What a change to DESMAN's own code may touch (ADR 0025): checked by code, not the agent's.
-"selfcode.py" = "53f3b1b0814c7e12c770cc2a8a59116e79f50783258f634a4d619898d15ead84"
+"selfcode.py" = "cdb064718e58a00f0f79d5a57d711b56cf4f42da526782cb72257dff3324666b"
 # How a proposal is applied and reverted: only what the person confirmed, built by code.
 "applying.py" = "71ea010ea6102e6db663a48aed5ca284c9814bac1d555337d973d16edd366d77"
 # desman-global (ADR 0004): the root of trust and the code that checks signatures by it,

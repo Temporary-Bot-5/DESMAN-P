@@ -802,6 +802,8 @@ class Coordinator:
                     and subtask.parent_id is None
                     and not delegations
                     and not subtask.runs_code
+                    # A part of a change to DESMAN that changes nothing itself would be refused.
+                    and self.store.self_base(subtask.task_id) is None
                     # Parts of a long document and their combines are cut by code (ADR 0014):
                     # splitting them again only muddles which part a note is from.
                     and "document" not in subtask.inputs

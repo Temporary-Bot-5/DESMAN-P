@@ -30,12 +30,13 @@ from desman.core.coordinator import (
     Verdict,
     Work,
 )
-from desman.core.models import Kind, Origin, Subtask
+from desman.core.models import Kind, Origin, Subtask, SubtaskSpec
 from desman.core.policy import Access, Permission, Policy, Role, RolePolicy
 from desman.core.sandbox import Sandbox
 from desman.core.states import TaskStatus
 from desman.core.store import Store
 from desman.core.tools import (
+    LIST_FILES,
     OUTLINE,
     READ_FILE,
     SEARCH_CODE,
@@ -531,3 +532,62 @@ def test_run_self_works_on_a_copy_of_the_checkout(
         assert "repo/src/desman/greet.py" in workspace.files()
     finally:
         conn.close()
+
+
+def test_list_files_lists_one_folder(tmp_path: Path) -> None:
+    box = Toolbox(
+        Workspace(tmp_path, "t"),
+        Registry([WRITE_FILE, LIST_FILES]),
+        access=Access(
+            Policy(roles={Role.EXECUTOR: RolePolicy(tools=["write_file", "list_files"])}),
+            Role.EXECUTOR,
+        ),
+    )
+    for path in ("repo/tests/test_a.py", "repo/src/a.py", "notes.txt"):
+        box.call(ToolCall(tool="write_file", args={"path": path, "content": "x"}))
+    listed = box.call(ToolCall(tool="list_files", args={"folder": "repo/tests"})).output
+    assert listed == {"files": ["repo/tests/test_a.py"]}
+
+
+def test_search_code_names_files_whose_path_matches(tmp_path: Path) -> None:
+    found = _box(tmp_path).call(ToolCall(tool="search_code", args={"pattern": "b.md"})).output
+    assert found["files_named"] == ["repo/docs/b.md"] and found["found"] == 0
+
+
+def test_a_missing_file_is_named_whole_with_how_to_create_it(tmp_path: Path) -> None:
+    missing = _box(tmp_path).call(
+        ToolCall(tool="read_file", args={"path": "repo/tests/test_new.py"})
+    )
+    assert not missing.ok
+    assert "repo/tests/test_new.py does not exist" in (missing.error or "")
+    assert "write_file creates a new file" in (missing.error or "")
+
+
+def test_a_self_change_is_never_split(
+    store: Store, clock: FakeClock, tmp_path: Path, repo: Path
+) -> None:
+    base = selfcode.head(repo)
+    seen: list[str] = []
+
+    def executor(work: Work) -> Success:
+        seen.append(work.context.strategy.value)
+        return Success(content={"summary": "nothing"})
+
+    def split(work: Work) -> list[SubtaskSpec] | None:
+        raise AssertionError("a self-change task was offered for splitting")
+
+    def check(task_base: str, workspace: Workspace) -> SelfCheck:
+        return SelfCheck([], [], {})
+
+    task = store.create_task(selfcode.spec("Change it", base), self_base=base)
+    Coordinator(
+        store,
+        executor,
+        accept,
+        workspaces=tmp_path / "ws",
+        access=ACCESS,
+        decomposer=split,
+        self_changes=SelfChanges(Registry(), check),
+        sleep=clock.sleep,
+    ).run(task)
+    assert "decompose" not in seen and len(seen) >= 4
