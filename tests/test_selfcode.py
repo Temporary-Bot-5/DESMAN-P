@@ -98,7 +98,7 @@ def repo(tmp_path: Path) -> Path:
     for path, text in FILES.items():
         target = root / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text)
+        target.write_bytes(text.encode())  # LF on every system, as in the repository
     with contextlib.suppress(OSError):  # Windows may not allow links
         (root / "src" / "desman" / "link.py").symlink_to("greet.py")
     _git(root, "init", "-q", "-b", "master")
@@ -151,12 +151,11 @@ def test_a_change_is_a_diff_git_applies(copy: tuple[Workspace, str], repo: Path)
     assert found.result() == {"base": base, "files": found.files, "diff": found.diff}
     done = subprocess.run(
         ["git", "-C", str(repo), "apply", "--index", "-"],
-        input=found.diff,
-        text=True,
+        input=found.diff.encode(),  # bytes: no newline translation on Windows
         capture_output=True,
         check=False,
     )
-    assert done.returncode == 0, done.stderr
+    assert done.returncode == 0, done.stderr.decode()
     assert "Hi, {name}" in (repo / "src/desman/greet.py").read_text()
     assert (repo / "tests/test_new.py").is_file() and not (repo / "docs/notes.md").exists()
 
