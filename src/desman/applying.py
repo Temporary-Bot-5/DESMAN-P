@@ -910,7 +910,7 @@ REINSTALL_TIMEOUT = 1800
 def _reinstall(repo: Path, runner: Callable[..., subprocess.CompletedProcess[bytes]]) -> bool:
     try:
         uv = _uv()
-    except OSError:
+    except (OSError, RuntimeError):  # RuntimeError: no home folder (a service without HOME)
         uv = None
     if uv is None:
         # The installer's environment has no pip: without uv, the person re-runs the installer.
