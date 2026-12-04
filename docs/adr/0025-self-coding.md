@@ -1,0 +1,101 @@
+# 0025. DESMAN changes its own code, and makes its own tools
+
+Owner's decision (2026-12-04): DESMAN must learn, as soon as possible, to change its own code
+well, so that a person can fix DESMAN from inside DESMAN (the chat), and so that DESMAN can make
+itself tools and extend what it can do. This comes before L.6 and L.7 (phase SC in ROADMAP);
+L.8 becomes SC.1–SC.2.
+
+What exists: the Improvement Analyst (5.4) proposes only prompt texts (`improve.TARGETS`) and
+settings; `proposals evaluate` (5.5) runs both versions in worktrees under bwrap but accepts a
+diff only if it changes the targets' texts; `proposals apply|revert` (5.6) commits and reverts
+by the person's command; the coding loop (L.4) and the reviewer's own tests run by code (L.5)
+exist for ordinary code tasks. Missing: a task that works on DESMAN's own source, and tools that
+are not written by people in `core/tools.py`.
+
+The principles stay: a change to DESMAN or a new tool takes effect only after the person's "yes"
+in a window built by code; protected files, `policy.toml`, `protected.toml` and `permissions`
+are never changed by an agent (checked by code, not asked of the model); generated code runs only
+in `Sandbox`; every step is journaled and reversible through git.
+
+## 1. A task on DESMAN's own code (SC.1)
+
+1. **Its copy.** Code exports the checkout's `HEAD` (`git archive`, no `.git`) into `repo/` of
+   the task's workspace. No `.git` reaches the agent: a planted hook or config there would run
+   later in the person's git. The commit exported is recorded with the task.
+2. **Tools to find its way.** `search_code` (a fixed-string or regex search over the copy, results
+   capped, paths and line numbers), `read_file` with a line range, `outline` (classes, functions,
+   assignments of a Python file, by `ast`). The project map (the "Current State" part of
+   `AGENTS.md`) becomes a knowledge-tree node that the planner may choose. All through
+   `Workspace`; no new access to the person's files.
+3. **Its checks.** `run_command` in the sandbox, with the project's virtual environment mounted
+   read-only and `PYTHONPATH=repo/src` (as `evaluation.py` runs a worktree): `ruff`, `mypy` and
+   `pytest` on the tests of the changed modules. A subtask that changes code is done only after a
+   successful last run (L.4) and the reviewer's own tests (L.5).
+4. **Its result is a diff**, built by code (`git diff --no-index` of the export against the
+   recorded commit), never written by the model. Code refuses a diff that touches a protected
+   file, `protected.toml`, `policy.toml`, a pushed migration (`db.MIGRATIONS` entries that exist
+   at the base commit must stay byte for byte), files outside `src/`, `tests/`, `docs/`,
+   `locales/`, or binary files. A refused diff is a failure the executor sees as feedback.
+5. **The model.** Free models by default. The person may name a stronger model for such a task
+   (`--model`, `--provider`, the chat's window): a paid one only by name, never on its own; a
+   model admitted as master (M.3) may hold the whole goal.
+
+## 2. Evaluation and applying (SC.2)
+
+1. A finished task of this kind settles into a proposal of kind `code` (`core.proposals`, a new
+   migration): the diff, the base commit, the task, the checks it ran.
+2. `proposals evaluate N` checks a code proposal the same way, with `_check_changes` replaced by
+   the rules of 1.4 for this kind. Both versions run in worktrees under bwrap: `ruff`, `mypy`, the
+   **whole** `pytest`, then the benchmark. The tests that judge it are the base commit's tests
+   (`tests/` of HEAD) plus the new test files of the proposal; a changed or deleted existing test
+   is listed first in what the person reads (the lesson of DGM's forged logs: what judges the
+   candidate is not the candidate's to change).
+3. `proposals apply N` and `revert N` stay as they are (5.6): only the person's command, one git
+   commit built by code, `git revert` to undo. A diff that no longer applies to HEAD is refused.
+
+## 3. From the chat (SC.3)
+
+"Fix this in DESMAN" in the chat is a `task` turn of the self-change kind. The chat shows the
+window built by code: what will be changed (in words, from the request), which model works on it
+(the person may pick another), go / cancel. The retelling says what was changed, the checks and
+their outcome, and offers evaluate and apply as change commands, each with its own window. The
+interlocutor's manual (`manual.py`) gets a topic on this.
+
+## 4. Tools DESMAN makes for itself (SC.4)
+
+1. **An extension** is a folder `extensions/<name>/` next to the database: `tool.toml` (name,
+   what it does for the model, the JSON schema of its arguments, `network = []` or the hosts it
+   needs), `main.py`, `tests/`. Not in the repository, not in `policy.toml`.
+2. **Made by a task.** A code task writes it in its workspace; the reviewer's tests (L.5) and the
+   extension's own tests run in the sandbox. An agent may only propose it (`propose_tool`, like
+   `suggest_model`); installing it is the person's command (`desman tools add TASK`, the chat's
+   window, the page), which shows the manifest, the files and the hosts asked for. Code copies the
+   files, records their SHA-256 in the database (`extensions`, append-only history) and each
+   change in `operator_log`.
+3. **How it runs.** The executor sees each approved extension as a tool (`ext_<name>`), behind
+   one core `Tool` with its own permission (`extensions`, granted only by the person, in
+   `policy.toml` for the roles that may use it). Each call runs `main.py` in `Sandbox`: arguments
+   as JSON on stdin, the result on stdout (capped, marked untrusted), the task's workspace as the
+   only writable folder, cleared environment, limits, journaled in `effects` like any call. Files
+   whose hashes differ from the approved ones → the tool is off until approved again.
+4. **Network (SC.4b), by the person's permission.** The sandbox's network is the host's, with its
+   loopback services (SearXNG, the registry), so an extension never gets it directly. It gets a
+   proxy run by code that lets through only the hosts the person approved for that extension, only
+   public addresses (checked as `core/web.py` checks them, then connected to), with size and time
+   limits, each request journaled. The window says plainly that a tool with network can send out
+   what it is given.
+5. `desman tools [list]|show NAME|add TASK|remove NAME|approve NAME`; catalog entries, manual,
+   12 languages. Removing an extension keeps its history.
+
+## 5. Measure (SC.5)
+
+L.7 (code tasks with hidden tests in `bench.py`, run by code) becomes the measure of SC.1–SC.4.
+After it, the Improvement Analyst may propose code changes from real failures (E.1) through the
+same path as SC.2; evaluation still decides nothing, the person applies.
+
+## Not now
+
+No automatic applying, ever. No change of protected files through this path (they stay with
+`protected approve` after a person's commit). No extension that runs outside the sandbox. No
+packages from PyPI inside the task (L.6, later): the project's own environment is enough to work
+on DESMAN.
