@@ -459,7 +459,11 @@ def _fetch_env(repo: Path) -> dict[str, str]:
         except ApplyError:
             command = None
     command = command or "ssh"
-    if "plink" in command.lower():
+    # Only OpenSSH takes -o; a wrapper script or plink keeps its command as it is.
+    first = (
+        command.split()[0].replace("\\", "/").rsplit("/", 1)[-1].lower() if command.split() else ""
+    )
+    if first not in ("ssh", "ssh.exe"):
         return _git_env(command)
     return _git_env(command + " -o BatchMode=yes")
 
@@ -861,6 +865,11 @@ def plan_update_revert(conn: sqlite3.Connection, *, repo: Path | None = None) ->
         "pyproject.toml" in files,
         db.SCHEMA_VERSION,
         tag=tag,
+        scripts_changed=(
+            _scripts(repo, last.base) != _scripts(repo, last.commit)
+            if "pyproject.toml" in files
+            else False
+        ),
     )
 
 
@@ -895,6 +904,9 @@ def _uv() -> str | None:
     return None
 
 
+REINSTALL_TIMEOUT = 1800
+
+
 def _reinstall(repo: Path, runner: Callable[..., subprocess.CompletedProcess[bytes]]) -> bool:
     try:
         uv = _uv()
@@ -920,7 +932,8 @@ def _reinstall(repo: Path, runner: Callable[..., subprocess.CompletedProcess[byt
         str(repo / "pyproject.toml"),
     ]
     try:
-        done = runner(args, cwd=repo, capture_output=True, timeout=300, check=False)
+        # Long: the person confirmed it, and killing uv midway could leave the environment broken.
+        done = runner(args, cwd=repo, capture_output=True, timeout=REINSTALL_TIMEOUT, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return False
     return done.returncode == 0

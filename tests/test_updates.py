@@ -888,6 +888,10 @@ def test_fetch_keeps_the_persons_ssh_command(
     assert applying._fetch_env(repo)["GIT_SSH_COMMAND"] == "ssh -i key -o BatchMode=yes"
     monkeypatch.setenv("GIT_SSH_COMMAND", "plink -batch")
     assert applying._fetch_env(repo)["GIT_SSH_COMMAND"] == "plink -batch"
+    monkeypatch.setenv("GIT_SSH_COMMAND", "~/bin/ssh-via-bastion.sh")
+    assert applying._fetch_env(repo)["GIT_SSH_COMMAND"] == "~/bin/ssh-via-bastion.sh"
+    monkeypatch.setenv("GIT_SSH_COMMAND", "C:\\Windows\\System32\\OpenSSH\\ssh.exe")
+    assert applying._fetch_env(repo)["GIT_SSH_COMMAND"].endswith("ssh.exe -o BatchMode=yes")
     monkeypatch.delenv("GIT_SSH_COMMAND")
     monkeypatch.setenv("GIT_SSH", "plink.exe")
     assert "GIT_SSH_COMMAND" not in applying._fetch_env(repo)
@@ -958,3 +962,5 @@ def test_window_says_when_launchers_change(
     assert "DESMAN's commands change in this update: re-run the installer afterwards." in (
         global_cli.update_lines(plan)
     )
+    applying.carry_out_update(conn, plan)
+    assert applying.plan_update_revert(conn, repo=repo).scripts_changed
