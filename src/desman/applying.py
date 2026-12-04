@@ -433,13 +433,30 @@ HOOKS_OFF = ("-c", f"core.hooksPath={os.devnull}")
 checked."""
 
 
-# Git never asks the person anything (a fetch from an origin that wants credentials fails).
-_GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+# Git never asks the person anything (a fetch from an origin that wants credentials fails):
+# no HTTPS prompt, no credential manager window, no ssh passphrase or host-key question.
+_GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "SSH_ASKPASS_REQUIRE": "never"}
+
+
+def _git_env() -> dict[str, str]:
+    env = {**os.environ, **_GIT_ENV}
+    env["GIT_SSH_COMMAND"] = (env.get("GIT_SSH_COMMAND") or "ssh") + " -o BatchMode=yes"
+    return env
+
+
+def _subcommand(args: tuple[str, ...]) -> str:
+    """The git subcommand, for messages: global options (and -c/-C values) come first."""
+    rest = iter(args)
+    for arg in rest:
+        if arg in ("-c", "-C"):
+            next(rest, None)
+        elif not arg.startswith("-"):
+            return arg
+    return args[0] if args else "git"
 
 
 def _git(where: Path, *args: str, stdin: str | None = None) -> str:
-    # The subcommand, for messages: global options such as --literal-pathspecs come first.
-    name = next((a for a in args if not a.startswith("-")), args[0])
+    name = _subcommand(args)
     try:
         done = subprocess.run(
             [
@@ -456,7 +473,7 @@ def _git(where: Path, *args: str, stdin: str | None = None) -> str:
             capture_output=True,
             timeout=evaluation.GIT_TIMEOUT,
             check=False,
-            env={**os.environ, **_GIT_ENV},
+            env=_git_env(),
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise ApplyError(f"git {name}: {e}") from e
@@ -884,6 +901,8 @@ def carry_out_update(
             except (ValueError, OSError) as e:
                 raise ApplyError(t("The release cannot be verified: {error}", error=e)) from e
         forward_update(plan.repo, plan.head, plan.target)
+        if plan.tag is not None:
+            forget_tag_preview(plan)
     else:
         assert plan.last is not None
         if conn.execute("PRAGMA user_version").fetchone()[0] > int(plan.last.details["schema"]):

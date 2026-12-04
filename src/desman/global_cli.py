@@ -29,7 +29,6 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta, tzinfo
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Final
 
@@ -38,6 +37,7 @@ import httpx
 from pydantic import BaseModel
 from rich.text import Text
 
+import desman
 from desman import applying, bench, net, providers, searxng, ui
 from desman.actions import open_user_db
 from desman.cli_args import FreeText
@@ -1571,8 +1571,6 @@ def update_command(
                 raise click.ClickException(str(e)) from e
         result = update_data(plan)
         done = install_update(conn, plan) if action != "show" else None
-        if done is not None and plan.tag is not None and action == "apply":
-            applying.forget_tag_preview(plan)
         if done is not None:
             result["application"] = done.model_dump(mode="json")
             warning = update_warning(done)
@@ -1675,10 +1673,8 @@ def report_upload(
     except ValueError as e:
         raise click.ClickException(t("This report cannot be sent: invalid contents.")) from e
     commit = report_commit()
-    try:
-        installed_version = version("desman-p")
-    except PackageNotFoundError:
-        installed_version = "unknown"
+    # The checkout's own version: a tag update moves the code, not the installed metadata.
+    installed_version = desman.__version__
     try:
         report = protocol.BugReport(
             text=text,

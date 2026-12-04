@@ -815,3 +815,25 @@ def test_tag_updates_stay_out_of_the_network_log(
 def test_command_hints_with_tag_placeholders_parse() -> None:
     for line in ("global update --apply TAG", "global update --show N|TAG"):
         assert commands.parse_line(line, None, dry_run=True) is not None
+
+
+def test_git_never_prompts_and_names_the_subcommand(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    env = applying._git_env()
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
+    assert env["GIT_SSH_COMMAND"] == "ssh -o BatchMode=yes"
+    monkeypatch.setenv("GIT_SSH_COMMAND", "ssh -i key")
+    assert applying._git_env()["GIT_SSH_COMMAND"] == "ssh -i key -o BatchMode=yes"
+    assert applying._subcommand(("-c", "versionsort.suffix=-", "tag", "--merged")) == "tag"
+    assert applying._subcommand(("--literal-pathspecs", "status")) == "status"
+
+
+def test_chat_apply_forgets_the_cli_preview(
+    conn: sqlite3.Connection,
+    tag_repo: tuple[Path, Path, str, str, Path, sign.NodeKey],
+) -> None:
+    repo, _, _, _, pub, _ = tag_repo
+    plan = applying.plan_update(conn, repo=repo, root=pub)
+    applying.remember_tag_preview(plan)
+    applying.carry_out_update(conn, plan)
+    assert git(repo, "for-each-ref", "refs/desman").strip() == ""
