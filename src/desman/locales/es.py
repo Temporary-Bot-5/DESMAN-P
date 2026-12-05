@@ -2467,7 +2467,6 @@ MESSAGES.update(
         "rate limited right now": "Límite de solicitudes alcanzado en este momento.",
         "The key could not be checked: no available model.": "No se pudo verificar la clave: no hay ningún modelo disponible.",
         'Put text with spaces in double quotes, e.g. "like this".': 'Pon el texto con espacios entre comillas dobles, por ejemplo "así se hace".',
-        "DESMAN is thinking… {seconds} s": "DESMAN está pensando… {seconds} s",
         "The note has control or text-direction characters; remove them.": "La nota tiene caracteres de control o de dirección del texto; elimínelos.",
         "DESMAN is up to date ({tag}).": "DESMAN está actualizado ({tag}).",
         "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "La versión {tag} consta como instalada, pero la copia se retrocedió a mano. Vuelve a ejecutar el instalador.",
@@ -2484,5 +2483,27 @@ MESSAGES.update(
         "DESMAN's own code cannot be changed from here: {error}": "El código propio de DESMAN no se puede cambiar desde aquí: {error}",
         "The work has a copy of DESMAN at {commit} in its folder {folder}/. Its change is checked there and never applied to your DESMAN by itself.": "El trabajo tiene una copia de DESMAN en {commit} en su carpeta {folder}/. Su cambio se comprueba allí y nunca se aplica por sí solo a tu DESMAN.",
         "GOAL is a change to DESMAN's own code: the work gets a copy of this DESMAN, runs its checks there and hands in a diff. Nothing is applied to your DESMAN by itself.": "GOAL es un cambio en el código propio de DESMAN: el trabajo recibe una copia de este DESMAN, ejecuta allí sus comprobaciones y entrega un diff. Nada se aplica por sí solo a tu DESMAN.",
+    }
+)
+
+MESSAGES.update(
+    {
+        "/{command} needs {argument}. Choose one:": "/{command} necesita {argument}. Elija uno:",
+        "/{command} needs {argument}. Type it:": "/{command} necesita {argument}. Escríbalo:",
+        "Nothing was run. Type /{command} --help to see what it needs.": "No se ejecutó nada. Escriba /{command} --help para ver qué necesita.",
+        "Choose from: {names}.": "Opciones: {names}.",
+        "{step} ({model})": "{step} ({model})",
+        "Asking {model}": "Preguntando a {model}",
+        "DESMAN is thinking": "DESMAN está pensando",
+        "{activity}… {seconds} s": "{activity}… {seconds} s",
+        "Retelling the task's result": "Resumiendo el resultado de la tarea",
+        "Running /{command}": "Ejecutando /{command}",
+        "Writing the answer": "Escribiendo la respuesta",
+        "Reading what /{command} gave": "Leyendo lo que dio /{command}",
+        "Thinking about your message": "Pensando en su mensaje",
+        "Rewriting the answer in your language": "Reescribiendo la respuesta en su idioma",
+        "Checking the answer against DESMAN's notes": "Comprobando la respuesta con las notas de DESMAN",
+        "Reading DESMAN's notes: {names}": "Leyendo las notas de DESMAN: {names}",
+        "Copied": "Copiado",
     }
 )

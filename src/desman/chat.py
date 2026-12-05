@@ -34,7 +34,9 @@ its windows (`/sessions`) take numbers.
 
 from __future__ import annotations
 
+import os
 import re
+import shlex
 import sqlite3
 import time
 from collections.abc import Callable
@@ -68,6 +70,7 @@ from desman import (
     wizard,
 )
 from desman.actions import result_file_texts, search_setup_hint, suggestion_lines
+from desman.cli_args import FreeText
 from desman.config import Config, ConfigError, open_config
 from desman.core import calls, choices, db, diag, nodes, operator
 from desman.core.context import CHARS_PER_TOKEN, estimate_tokens
@@ -590,6 +593,7 @@ class Chat:
             clock=self.sessions.clock,
             pending_files=self._pending_file_names(config),
         )
+        interlocutor.progress = ui.doing
         self._catch_up(interlocutor)  # so the model answers knowing how those tasks ended
         with ExitStack() as activity:
             activity.enter_context(ui.thinking(self.sessions.clock))
@@ -635,10 +639,20 @@ class Chat:
                     first = False
                     with (
                         provider_wait.waiting(
-                            sleep=self.sleep, clock=self.store.clock, announce=ui.provider_wait
+                            sleep=self.sleep,
+                            clock=self.store.clock,
+                            announce=ui.provider_wait,
+                            model=ui.model_in_use,
                         ) as waiting,
                         self._for(calls.Role.INTERLOCUTOR),
                     ):
+                        ui.doing(
+                            t("Writing the answer")
+                            if reply_only
+                            else t("Reading what /{command} gave", command=sent[-1][0])
+                            if sent
+                            else t("Thinking about your message")
+                        )
                         turn = (
                             interlocutor.reply_only(history)
                             if reply_only
@@ -1180,7 +1194,13 @@ class Chat:
                         t("Cannot use the tool policy: {error}", error=e)
                     ) from e
                 context.run_urls = tuple(run_urls)
-            made = entry.handler(context, args)
+            # A read the model asked for shows on the page's activity line while it runs (the
+            # terminal's spinner would clash with a command's own live display).
+            reading = not typed and kind is commands.Kind.READ and not ui.is_terminal_front()
+            with ui.thinking(self.sessions.clock) if reading else nullcontext():
+                if reading:
+                    ui.doing(t("Running /{command}", command=entry.name))
+                made = entry.handler(context, args)
             if isinstance(made, commands.Proposal):
                 needs_confirmation = (
                     not typed
@@ -1351,6 +1371,16 @@ class Chat:
             return
         try:
             parsed = commands.parse_line(line, config)
+        except click.MissingParameter as e:
+            given = self._missing_argument(e, config)
+            if given is not None:
+                self._typed(
+                    f"{line.rstrip()} {given}",
+                    in_place=in_place,
+                    report_session_id=report_session_id,
+                    report_from_chat=report_from_chat,
+                )
+            return
         except (commands.BadArgs, click.ClickException, ValueError) as e:
             message = e.format_message() if isinstance(e, click.ClickException) else str(e)
             ui.error(providers.redact_keys(message, config)[0])
@@ -1381,6 +1411,47 @@ class Chat:
             report_session_id=report_session_id,
             report_from_chat=report_from_chat,
         )
+
+    def _missing_argument(self, e: click.MissingParameter, config: Config) -> str | None:
+        """A typed command without one of its arguments (`/keys add`): the person picks it
+        from the values DESMAN knows, or types it; the words to add to the line, or None."""
+        param, ctx = e.param, e.ctx
+        message = providers.redact_keys(e.format_message(), config)[0]
+        if not isinstance(param, click.Argument) or ctx is None or ctx.info_name is None:
+            ui.error(message)
+            return None
+        command = ctx.info_name
+        name = param.human_readable_name
+        options = commands.missing_choices(command, param, config, self.store.conn)
+        try:
+            if options:
+                value = ui.select(
+                    t("/{command} needs {argument}. Choose one:", command=command, argument=name),
+                    options,
+                )
+            else:
+                value = ui.text(
+                    t("/{command} needs {argument}. Type it:", command=command, argument=name)
+                )
+        except (ui.Cancelled, click.Abort):
+            value = None
+        value = value.strip() if isinstance(value, str) else None
+        if not value:
+            ui.note(
+                t(
+                    "Nothing was run. Type /{command} --help to see what it needs.",
+                    command=command,
+                )
+            )
+            return None
+        if isinstance(param, FreeText):
+            return value
+        if value.startswith("-") or ("\n" in value) or (os.name == "nt" and '"' in value):
+            ui.error(message)
+            return None
+        if os.name != "nt":
+            return shlex.quote(value)
+        return f'"{value}"' if any(c.isspace() for c in value) else value
 
     def _confirmed(
         self, proposal: commands.Proposal, *, in_prompt: bool = False, explicit: bool = False
@@ -2189,11 +2260,15 @@ class Chat:
         try:
             with (
                 provider_wait.waiting(
-                    sleep=self.sleep, clock=self.store.clock, announce=ui.provider_wait
+                    sleep=self.sleep,
+                    clock=self.store.clock,
+                    announce=ui.provider_wait,
+                    model=ui.model_in_use,
                 ) as wait_state,
                 ui.thinking(self.sessions.clock),
                 self._for(calls.Role.INTERLOCUTOR),
             ):
+                ui.doing(t("Retelling the task's result"))
                 retold = interlocutor.retell(outcome)
         except (ProviderError, StructuredOutputError):
             ui.provider_limit(wait_state.limited_until)
@@ -3544,7 +3619,9 @@ def _render(message: Message, *, terminal: bool | None = None) -> Text:
     if message.cancelled_at is not None:
         message = message.model_copy(update={"text": message.text + " (" + t("Stopped") + ")"})
     if message.role is Role.USER:
-        return Text(ui.chat_user_marker() if terminal else "› ", style="key") + Text(message.text)
+        if not terminal:  # the page draws its own bubble around it
+            return Text(message.text)
+        return Text(ui.chat_user_marker(), style="key") + Text(message.text)
     if message.kind is not Kind.MESSAGE or message.role is Role.DESMAN:
         return Text(message.text, style="muted")
     return _render_reply(message.text, terminal=terminal)
@@ -3553,7 +3630,7 @@ def _render(message: Message, *, terminal: bool | None = None) -> Text:
 def _render_reply(text: str, *, terminal: bool) -> Text:
     with ui.chat_output():
         text = ui.chat_hint(actions.plain_math(text))
-    return ui.chat_reply(text) if terminal else Text(text)
+    return ui.chat_reply(text) if terminal else ui.ReplyText(text)
 
 
 def _paused_until(report: TaskReport) -> str | None:

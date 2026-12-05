@@ -465,10 +465,17 @@ function showPrompt(p, pending = false) {
         submit();
       }
     });
-    const send = button(form, p.kind === "line" ? "↑" : words.send, submit);
+    const send = button(form, p.kind === "line" ? "↑" : words.send, () => {
+      if (send.dataset.stop) { void post("/stop", {}); return; }
+      submit();
+    });
     send.title = words.send;
     send.setAttribute("aria-label", words.send);
     if (p.kind === "line") {
+      lineSend = send;
+      lineInput = input;
+      input.addEventListener("input", updateSend);
+      updateSend();
       if (Object.hasOwn(p.commands || {}, "/file")) {
         const picker = document.createElement("input");
         picker.type = "file";
@@ -559,6 +566,76 @@ function showPrompt(p, pending = false) {
   }
 }
 
+// While DESMAN answers, the send button of an empty line stops it, as in other chat apps;
+// typed text turns it back into send (the message waits for its turn).
+let busyNow = false;
+let lineSend = null;
+let lineInput = null;
+
+function updateSend() {
+  if (!lineSend?.isConnected) return;
+  const stop = busyNow && !lineInput.value.trim();
+  lineSend.textContent = stop ? "" : "↑";
+  if (stop) {
+    const square = text("span", "", lineSend);
+    square.className = "stop-square";
+  }
+  lineSend.classList.toggle("stop-send", stop);
+  lineSend.dataset.stop = stop ? "true" : "";
+  lineSend.title = stop ? words.stop : words.send;
+  lineSend.setAttribute("aria-label", lineSend.title);
+}
+
+function copyIcon() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const [x, y] of [[8, 8], [4, 4]]) {
+    const rect = document.createElementNS(ns, "rect");
+    rect.setAttribute("x", x); rect.setAttribute("y", y);
+    rect.setAttribute("width", 12); rect.setAttribute("height", 12); rect.setAttribute("rx", 2);
+    svg.append(rect);
+  }
+  return svg;
+}
+
+async function copyText(value, b) {
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = value;
+    area.setAttribute("readonly", "");
+    area.className = "copy-buffer";
+    document.body.append(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+  }
+  b.classList.add("copied");
+  b.title = words.copied;
+  setTimeout(() => { b.classList.remove("copied"); b.title = words.copy; }, 1500);
+}
+
+// One transcript entry: a person's message or DESMAN's reply gets a copy button under it.
+function transcriptEntry(parent, html, meta) {
+  const node = text("div", "", parent);
+  if (!meta) {
+    rich(node, html);
+    return;
+  }
+  node.className = meta.role === "user" ? "entry entry-user" : "entry entry-reply";
+  const body = text("div", "", node);
+  if (meta.role === "user") body.className = "user";
+  rich(body, meta.role === "user" ? html.replace(/\n$/, "") : html);
+  const copy = button(node, "", () => copyText(meta.copy, copy));
+  copy.className = "copy";
+  copy.append(copyIcon());
+  copy.title = words.copy;
+  copy.setAttribute("aria-label", words.copy);
+}
+
 function removeGreeting() {
   document.querySelectorAll(".greeting").forEach(n => n.remove());
 }
@@ -588,9 +665,11 @@ function event(e) {
 async function poll() {
   let thinkingSince = null;
   let thinkingLine = null;
+  let thinkingActivity = null;
 
-  function showThinking(started) {
+  function showThinking(started, activity = null) {
     thinkingSince = started;
+    thinkingActivity = activity;
     const transcript = $("messages");
     if (started == null) {
       thinkingLine?.remove();
@@ -612,7 +691,9 @@ async function poll() {
   function updateThinking() {
     if (sessionRejected || !thinkingLine || thinkingSince == null) return;
     const seconds = Math.max(0, Math.floor(Date.now() / 1000 - thinkingSince));
-    thinkingLine.lastElementChild.textContent = words.thinking.replace("{seconds}", seconds);
+    thinkingLine.lastElementChild.textContent = words.thinking
+      .replace("{activity}", thinkingActivity || words.thinking_default)
+      .replace("{seconds}", seconds);
   }
 
   const thinkingTimer = setInterval(updateThinking, 250);
@@ -645,19 +726,23 @@ async function poll() {
         replaced = true;
         transcriptVersion = data.transcript_version;
         transcript.replaceChildren();
-        for (const html of data.transcript) rich(text("div", "", transcript), html);
+        data.transcript.forEach((html, i) => transcriptEntry(transcript, html, data.transcript_meta?.[i]));
       }
       let live = data.session_live || data.live || "";
       if (data.turn?.state === "queued") {
         $("live").textContent = data.turn.reason || words.waiting_module.replace("{n}", data.turn.ahead);
       } else rich($("live"), live);
       showThinking(data.pending || data.ended ? null :
-        (data.turn ? data.turn.thinking_since : data.thinking_since));
+        (data.turn ? data.turn.thinking_since : data.thinking_since),
+        data.turn ? data.turn.activity : data.activity);
       canAttach = !!data.can_attach;
       showPrompt(data.pending || null, true);
       showPrompt(data.prompt);
       showAttachments(data.attached_files || [], data.prompt?.id);
-      $("stop").hidden = !data.busy;
+      busyNow = !!data.busy && !data.ended;
+      updateSend();
+      // The big Stop is left only for when no message line (and its button) is open.
+      $("stop").hidden = !busyNow || !!lineSend?.isConnected;
       ended ||= data.ended;
       if (ended) clearInterval(settingsTimer);
       const result = data.settings_result;
@@ -693,6 +778,7 @@ async function poll() {
   clearInterval(thinkingTimer);
   if (!sessionRejected) $("status").textContent = words.ended;
   $("prompt").replaceChildren();
+  busyNow = false;
   $("stop").hidden = true;
 }
 

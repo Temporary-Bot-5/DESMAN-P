@@ -146,6 +146,32 @@ class DesmanGroup(click.Group):
             command=(exc.ctx or ctx).command_path,
         )
 
+    @staticmethod
+    def _with_choices(ctx: click.Context, exc: click.UsageError) -> click.UsageError:
+        """A missing argument with the values DESMAN knows for it (`keys add` lists the
+        providers), so the person sees what to type."""
+        param = getattr(exc, "param", None)
+        if (
+            not isinstance(exc, click.MissingParameter)
+            or not isinstance(param, click.Argument)
+            or isinstance(param.type, click.Choice)  # Click lists those itself
+            or exc.message
+        ):
+            return exc
+        path = (exc.ctx or ctx).command_path.split()[1:]
+        try:
+            config = open_config().load()
+        except (ConfigError, OSError):
+            config = None
+        names = [str(c.value) for c in commands.missing_choices(" ".join(path), param, config)]
+        if not names:
+            return exc
+        return click.MissingParameter(
+            t("Choose from: {names}.", names=", ".join(names)),
+            ctx=exc.ctx,
+            param=param,
+        )
+
     def _diagnostic_start(self, args: list[str]) -> None:
         if not diag.enabled():
             return
@@ -200,6 +226,9 @@ class DesmanGroup(click.Group):
             return super().invoke(ctx)
         except click.UsageError as exc:
             self._usage_error(ctx, exc)
+            shown = self._with_choices(ctx, exc)
+            if shown is not exc:
+                raise shown from None
             raise
         except (
             click.exceptions.Exit,

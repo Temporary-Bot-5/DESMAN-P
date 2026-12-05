@@ -2508,7 +2508,6 @@ MESSAGES.update(
         "rate limited right now": "Зараз досягнуто ліміту частоти запитів.",
         "The key could not be checked: no available model.": "Не вдалося перевірити ключ: немає доступної моделі.",
         'Put text with spaces in double quotes, e.g. "like this".': 'Текст із пробілами беріть у подвійні лапки, наприклад "ось так".',
-        "DESMAN is thinking… {seconds} s": "DESMAN думає… {seconds} с",
         "The note has control or text-direction characters; remove them.": "У примітці є керівні символи або символи напрямку тексту; приберіть їх.",
         "DESMAN is up to date ({tag}).": "У DESMAN остання версія ({tag}).",
         "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "Реліз {tag} записано як встановлений, але копію повернули назад вручну. Запустіть інсталятор ще раз.",
@@ -2525,5 +2524,27 @@ MESSAGES.update(
         "DESMAN's own code cannot be changed from here: {error}": "Код самого DESMAN звідси змінити не можна: {error}",
         "The work has a copy of DESMAN at {commit} in its folder {folder}/. Its change is checked there and never applied to your DESMAN by itself.": "Робота має копію DESMAN на коміті {commit} у своїй теці {folder}/. Зміну перевіряють там, і сама до вашого DESMAN вона ніколи не застосовується.",
         "GOAL is a change to DESMAN's own code: the work gets a copy of this DESMAN, runs its checks there and hands in a diff. Nothing is applied to your DESMAN by itself.": "GOAL — зміна коду самого DESMAN: робота отримує копію цього DESMAN, запускає там його перевірки й здає diff. До вашого DESMAN нічого не застосовується само.",
+    }
+)
+
+MESSAGES.update(
+    {
+        "/{command} needs {argument}. Choose one:": "Для /{command} потрібен {argument}. Виберіть:",
+        "/{command} needs {argument}. Type it:": "Для /{command} потрібен {argument}. Введіть:",
+        "Nothing was run. Type /{command} --help to see what it needs.": "Нічого не запущено. Введіть /{command} --help, щоб дізнатися, що потрібно.",
+        "Choose from: {names}.": "Варіанти: {names}.",
+        "{step} ({model})": "{step} ({model})",
+        "Asking {model}": "Питаю {model}",
+        "DESMAN is thinking": "DESMAN думає",
+        "{activity}… {seconds} s": "{activity}… {seconds} с",
+        "Retelling the task's result": "Переказую результат завдання",
+        "Running /{command}": "Виконую /{command}",
+        "Writing the answer": "Пишу відповідь",
+        "Reading what /{command} gave": "Читаю, що видала /{command}",
+        "Thinking about your message": "Обмірковую ваше повідомлення",
+        "Rewriting the answer in your language": "Переписую відповідь вашою мовою",
+        "Checking the answer against DESMAN's notes": "Звіряю відповідь із нотатками DESMAN",
+        "Reading DESMAN's notes: {names}": "Читаю нотатки DESMAN: {names}",
+        "Copied": "Скопійовано",
     }
 )

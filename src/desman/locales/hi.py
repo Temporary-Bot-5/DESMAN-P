@@ -2452,7 +2452,6 @@ MESSAGES.update(
         "rate limited right now": "अनुरोधों की दर सीमा अभी पूरी हो गई है।",
         "The key could not be checked: no available model.": "कुंजी की जाँच नहीं हो सकी: कोई मॉडल उपलब्ध नहीं है।",
         'Put text with spaces in double quotes, e.g. "like this".': 'रिक्त स्थान वाले पाठ को दोहरे उद्धरण चिह्नों में रखें, जैसे "इस तरह"।',
-        "DESMAN is thinking… {seconds} s": "DESMAN सोच रहा है… {seconds} से",
         "The note has control or text-direction characters; remove them.": "नोट में नियंत्रण या पाठ-दिशा वर्ण हैं; उन्हें हटाएँ।",
         "DESMAN is up to date ({tag}).": "DESMAN नवीनतम है ({tag})।",
         "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "रिलीज़ {tag} इंस्टॉल के रूप में दर्ज है, लेकिन चेकआउट हाथ से पीछे किया गया। इंस्टॉलर फिर से चलाएँ।",
@@ -2469,5 +2468,27 @@ MESSAGES.update(
         "DESMAN's own code cannot be changed from here: {error}": "DESMAN का अपना कोड यहाँ से नहीं बदला जा सकता: {error}",
         "The work has a copy of DESMAN at {commit} in its folder {folder}/. Its change is checked there and never applied to your DESMAN by itself.": "इस काम के फ़ोल्डर {folder}/ में कमिट {commit} पर DESMAN की एक प्रति है। बदलाव वहीं जाँचा जाता है और आपके DESMAN पर कभी अपने-आप लागू नहीं होता।",
         "GOAL is a change to DESMAN's own code: the work gets a copy of this DESMAN, runs its checks there and hands in a diff. Nothing is applied to your DESMAN by itself.": "GOAL, DESMAN के अपने कोड में बदलाव है: काम को इस DESMAN की एक प्रति मिलती है, वह वहाँ इसकी जाँचें चलाता है और एक diff सौंपता है। आपके DESMAN पर अपने-आप कुछ भी लागू नहीं होता।",
+    }
+)
+
+MESSAGES.update(
+    {
+        "/{command} needs {argument}. Choose one:": "/{command} को {argument} चाहिए। एक चुनें:",
+        "/{command} needs {argument}. Type it:": "/{command} को {argument} चाहिए। लिखें:",
+        "Nothing was run. Type /{command} --help to see what it needs.": "कुछ नहीं चलाया गया। क्या चाहिए, यह देखने के लिए /{command} --help लिखें।",
+        "Choose from: {names}.": "विकल्प: {names}।",
+        "{step} ({model})": "{step} ({model})",
+        "Asking {model}": "{model} से पूछ रहा है",
+        "DESMAN is thinking": "DESMAN सोच रहा है",
+        "{activity}… {seconds} s": "{activity}… {seconds} से",
+        "Retelling the task's result": "कार्य का परिणाम बता रहा है",
+        "Running /{command}": "/{command} चला रहा है",
+        "Writing the answer": "उत्तर लिख रहा है",
+        "Reading what /{command} gave": "/{command} का परिणाम पढ़ रहा है",
+        "Thinking about your message": "आपके संदेश पर सोच रहा है",
+        "Rewriting the answer in your language": "उत्तर आपकी भाषा में फिर से लिख रहा है",
+        "Checking the answer against DESMAN's notes": "उत्तर को DESMAN के नोट्स से मिला रहा है",
+        "Reading DESMAN's notes: {names}": "DESMAN के नोट्स पढ़ रहा है: {names}",
+        "Copied": "कॉपी हो गया",
     }
 )

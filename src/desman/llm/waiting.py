@@ -23,6 +23,7 @@ class Wait:
     clock: Callable[[], datetime]
     announce: Callable[[float], None]
     deadline: datetime
+    model: Callable[[str], None] = lambda label: None
     immediate: int = 0
     limited_until: datetime | None = None
 
@@ -41,14 +42,23 @@ def waiting(
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     announce: Callable[[float], None] = lambda seconds: None,
+    model: Callable[[str], None] = lambda label: None,
 ) -> Iterator[Wait]:
-    """Share one wall-clock budget across every call of a lease-free operation."""
-    state = Wait(sleep, clock, announce, clock() + timedelta(seconds=PROVIDER_WAIT))
+    """Share one wall-clock budget across every call of a lease-free operation; `model` hears
+    which model each call goes to."""
+    state = Wait(sleep, clock, announce, clock() + timedelta(seconds=PROVIDER_WAIT), model=model)
     token = _wait.set(state)
     try:
         yield state
     finally:
         _wait.reset(token)
+
+
+def model_used(label: str) -> None:
+    """A call of the current lease-free operation goes to the model `label`."""
+    settings = _wait.get()
+    if settings is not None:
+        settings.model(label)
 
 
 def retry(call: Callable[[], T]) -> T:

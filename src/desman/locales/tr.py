@@ -2361,7 +2361,6 @@ MESSAGES.update(
         "rate limited right now": "Şu anda istek hızı sınırına ulaşıldı.",
         "The key could not be checked: no available model.": "Anahtar doğrulanamadı: kullanılabilir model yok.",
         'Put text with spaces in double quotes, e.g. "like this".': 'Boşluk içeren metni çift tırnak içine alın, örneğin "bunun gibi".',
-        "DESMAN is thinking… {seconds} s": "DESMAN düşünüyor… {seconds} sn",
         "The note has control or text-direction characters; remove them.": "Notta kontrol veya metin yönü karakterleri var; bunları kaldırın.",
         "DESMAN is up to date ({tag}).": "DESMAN güncel ({tag}).",
         "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "{tag} sürümü kurulu olarak kayıtlı, ancak kopya elle geri alınmış. Kurulum programını yeniden çalıştırın.",
@@ -2378,5 +2377,27 @@ MESSAGES.update(
         "DESMAN's own code cannot be changed from here: {error}": "DESMAN'ın kendi kodu buradan değiştirilemez: {error}",
         "The work has a copy of DESMAN at {commit} in its folder {folder}/. Its change is checked there and never applied to your DESMAN by itself.": "İşin {folder}/ klasöründe DESMAN'ın {commit} sürümünün bir kopyası var. Değişiklik orada denetlenir ve DESMAN'ınıza asla kendiliğinden uygulanmaz.",
         "GOAL is a change to DESMAN's own code: the work gets a copy of this DESMAN, runs its checks there and hands in a diff. Nothing is applied to your DESMAN by itself.": "GOAL, DESMAN'ın kendi kodunda bir değişikliktir: iş bu DESMAN'ın bir kopyasını alır, denetimlerini orada çalıştırır ve bir diff teslim eder. DESMAN'ınıza hiçbir şey kendiliğinden uygulanmaz.",
+    }
+)
+
+MESSAGES.update(
+    {
+        "/{command} needs {argument}. Choose one:": "/{command} için {argument} gerekli. Birini seçin:",
+        "/{command} needs {argument}. Type it:": "/{command} için {argument} gerekli. Yazın:",
+        "Nothing was run. Type /{command} --help to see what it needs.": "Hiçbir şey çalıştırılmadı. Neye ihtiyaç olduğunu görmek için /{command} --help yazın.",
+        "Choose from: {names}.": "Seçenekler: {names}.",
+        "{step} ({model})": "{step} ({model})",
+        "Asking {model}": "{model} soruluyor",
+        "DESMAN is thinking": "DESMAN düşünüyor",
+        "{activity}… {seconds} s": "{activity}… {seconds} sn",
+        "Retelling the task's result": "Görevin sonucu anlatılıyor",
+        "Running /{command}": "/{command} çalıştırılıyor",
+        "Writing the answer": "Yanıt yazılıyor",
+        "Reading what /{command} gave": "/{command} çıktısı okunuyor",
+        "Thinking about your message": "Mesajınız düşünülüyor",
+        "Rewriting the answer in your language": "Yanıt sizin dilinizde yeniden yazılıyor",
+        "Checking the answer against DESMAN's notes": "Yanıt DESMAN notlarıyla karşılaştırılıyor",
+        "Reading DESMAN's notes: {names}": "DESMAN notları okunuyor: {names}",
+        "Copied": "Kopyalandı",
     }
 )

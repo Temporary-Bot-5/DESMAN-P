@@ -2286,7 +2286,6 @@ MESSAGES.update(
         "rate limited right now": "当前已达到请求速率限制。",
         "The key could not be checked: no available model.": "无法验证密钥：没有可用的模型。",
         'Put text with spaces in double quotes, e.g. "like this".': '请将含空格的文本放在双引号内，例如 "像 这样"。',
-        "DESMAN is thinking… {seconds} s": "DESMAN 正在思考… {seconds} 秒",
         "The note has control or text-direction characters; remove them.": "备注中含有控制字符或文本方向字符，请删除它们。",
         "DESMAN is up to date ({tag}).": "DESMAN 已是最新版本（{tag}）。",
         "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "版本 {tag} 已记录为已安装，但检出被手动退回。请重新运行安装程序。",
@@ -2303,5 +2302,27 @@ MESSAGES.update(
         "DESMAN's own code cannot be changed from here: {error}": "无法从这里修改 DESMAN 自身的代码：{error}",
         "The work has a copy of DESMAN at {commit} in its folder {folder}/. Its change is checked there and never applied to your DESMAN by itself.": "这项工作在其文件夹 {folder}/ 中有一份提交 {commit} 的 DESMAN 副本。更改会在那里检查，绝不会自行应用到你的 DESMAN。",
         "GOAL is a change to DESMAN's own code: the work gets a copy of this DESMAN, runs its checks there and hands in a diff. Nothing is applied to your DESMAN by itself.": "GOAL 是对 DESMAN 自身代码的更改：工作会得到这个 DESMAN 的副本，在其中运行它的检查并提交 diff。不会自行对你的 DESMAN 应用任何内容。",
+    }
+)
+
+MESSAGES.update(
+    {
+        "/{command} needs {argument}. Choose one:": "/{command} 需要 {argument}。请选择：",
+        "/{command} needs {argument}. Type it:": "/{command} 需要 {argument}。请输入：",
+        "Nothing was run. Type /{command} --help to see what it needs.": "未运行任何内容。输入 /{command} --help 查看所需内容。",
+        "Choose from: {names}.": "可选：{names}。",
+        "{step} ({model})": "{step}（{model}）",
+        "Asking {model}": "正在询问 {model}",
+        "DESMAN is thinking": "DESMAN 正在思考",
+        "{activity}… {seconds} s": "{activity}… {seconds} 秒",
+        "Retelling the task's result": "正在复述任务结果",
+        "Running /{command}": "正在运行 /{command}",
+        "Writing the answer": "正在撰写回答",
+        "Reading what /{command} gave": "正在读取 /{command} 的结果",
+        "Thinking about your message": "正在思考你的消息",
+        "Rewriting the answer in your language": "正在用你的语言重写回答",
+        "Checking the answer against DESMAN's notes": "正在对照 DESMAN 的笔记检查回答",
+        "Reading DESMAN's notes: {names}": "正在读取 DESMAN 的笔记：{names}",
+        "Copied": "已复制",
     }
 )

@@ -447,6 +447,8 @@ def test_stored_transcript_follows_new_output(tmp_path: Path) -> None:
         "const $ = id => id === 'messages' ? messages : nodes[id];\n"
         "const text = (tag, value, parent) => { parent.append(); return {}; };\n"
         "const updateActions = () => {};\n"
+        "let busyNow = false, lineSend = null; const updateSend = () => {};\n"
+        "const transcriptEntry = (parent, html) => text('div', '', parent);\n"
         "const rich = () => {}, showPrompt = () => {}, updateBottomButton = () => {}, event = () => {};\n"
         "const document = {querySelector: () => null};\n"
         "let replies = [];\n"
@@ -499,3 +501,39 @@ def test_disabled_messenger_action_returns_not_found(panel_app: tuple[Server, St
     app, _ = panel_app
     assert app.handle("POST", "/action", headers(app), b'{"type":"messenger"}').status == 404
     assert "messenger" not in json.loads(app.handle("GET", "/strings.json", headers(app)).body)
+
+
+def test_send_button_stops_an_answer_only_with_an_empty_line(tmp_path: Path) -> None:
+    """While DESMAN answers, the empty line's send button is Stop; typing turns it back."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is needed for the browser regression")
+    source = Path("src/desman/gui/static/app.js").read_text(encoding="utf-8")
+    start = source.index("function updateSend()")
+    update = source[start : source.index("\n}\n", start) + 3]
+    script = tmp_path / "send.cjs"
+    script.write_text(
+        'const assert = require("node:assert/strict");\n'
+        "const words = {stop: 'Stop', send: 'Send'};\n"
+        "const text = (tag, value, parent) => ({className: ''});\n"
+        "const lineSend = {isConnected: true, textContent: '', title: '', dataset: {}, classes: new Set(),\n"
+        "  classList: {toggle(name, on) { on ? lineSend.classes.add(name) : lineSend.classes.delete(name); }},\n"
+        "  setAttribute() {}};\n"
+        "const lineInput = {value: ''};\n"
+        "let busyNow = false;\n"
+        + update
+        + """
+updateSend();
+assert.equal(lineSend.textContent, '↑'); assert.equal(lineSend.dataset.stop, '');
+busyNow = true; updateSend();
+assert.equal(lineSend.dataset.stop, 'true'); assert.equal(lineSend.title, 'Stop');
+assert.ok(lineSend.classes.has('stop-send'));
+lineInput.value = 'next question'; updateSend();
+assert.equal(lineSend.dataset.stop, ''); assert.equal(lineSend.title, 'Send');
+""",
+        encoding="utf-8",
+    )
+    subprocess.run([node, str(script)], check=True)

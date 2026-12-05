@@ -4026,6 +4026,48 @@ def _line_words(line: str, root: click.Group, windows: bool) -> tuple[list[str],
     return words, free_text
 
 
+def _one_line(text: str, width: int = 70) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= width else text[: width - 1] + "…"
+
+
+MISSING_CHOICES = 12
+"""At most this many recent tasks are offered for a TASK left out of a typed command."""
+
+
+def missing_choices(
+    command: str, param: click.Parameter, config: Config | None, conn: Any = None
+) -> list[ui.Choice]:
+    """What the person can pick for an argument left out of a typed command (`keys add`
+    without PROVIDER): empty when the values are open, so the chat asks for the text."""
+    kind = param.type
+    if isinstance(kind, click.Choice):
+        return [ui.Choice(str(c), str(c)) for c in kind.choices]
+    if param.name == "provider" and command in {
+        "keys add",
+        "keys remove",
+        "global donate",
+        "global undonate",
+        "global quota",
+    }:
+        keyed = [p for p in providers.CLOUD + providers.SERVICES if p.key_env is not None]
+        if command != "keys add" and config is not None:
+            held = [p for p in keyed if p.key_env and config.api_keys.get(p.key_env)]
+            keyed = held or keyed
+        return [ui.Choice(p.name, p.id, hint=p.id) for p in keyed]
+    if param.name == "task" and conn is not None:
+        rows = conn.execute(
+            "SELECT id, goal FROM tasks WHERE hidden_at IS NULL "
+            "ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (MISSING_CHOICES,),
+        ).fetchall()
+        return [
+            ui.Choice(_one_line(ui.clean(str(row[1]))), str(row[0]), hint=str(row[0])[:8])
+            for row in rows
+        ]
+    return []
+
+
 def parse_line(
     line: str, config: Config | None, *, windows: bool | None = None, dry_run: bool = False
 ) -> tuple[Entry, Args] | None:

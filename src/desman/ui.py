@@ -904,6 +904,10 @@ class ContextText(Text):
     """An exact request, displayed as a scrollable monospace block by the page."""
 
 
+class ReplyText(Text):
+    """A model's chat reply: the page shows its Markdown formatted (`gui.markdown`)."""
+
+
 _chat_output: ContextVar[bool] = ContextVar("chat_output", default=False)
 
 
@@ -1145,6 +1149,37 @@ _thinking_wait: ContextVar[Callable[[float], None] | None] = ContextVar(
 )
 
 
+_doing: ContextVar[Callable[[str | None, str | None], None] | None] = ContextVar(
+    "doing", default=None
+)
+
+
+def doing(step: str) -> None:
+    """Say what DESMAN does now (reading its notes, writing the answer) on the model-activity
+    line, while one is shown; nothing otherwise."""
+    hook = _doing.get()
+    if hook is not None:
+        hook(step, None)
+
+
+def model_in_use(label: str) -> None:
+    """Name the model the current call went to on the model-activity line, while one is shown."""
+    hook = _doing.get()
+    if hook is not None:
+        hook(None, label)
+
+
+def activity_text(step: str | None, model: str | None) -> str:
+    """The model-activity line's words, without the seconds."""
+    if step and model:
+        return t("{step} ({model})", step=step, model=model)
+    if step:
+        return step
+    if model:
+        return t("Asking {model}", model=model)
+    return t("DESMAN is thinking")
+
+
 @contextmanager
 def thinking(clock: Callable[[], datetime]) -> Iterator[None]:
     """Show model activity on the current front until that call returns."""
@@ -1155,9 +1190,12 @@ def thinking(clock: Callable[[], datetime]) -> Iterator[None]:
             yield
             return
         hook(clock().timestamp())
+        setter = getattr(front, "set_activity", None)
+        page_token = _doing.set(setter)
         try:
             yield
         finally:
+            _doing.reset(page_token)
             hook(None)
         return
     if not isinstance(front, TerminalFront) or front._live is not None:
@@ -1170,10 +1208,17 @@ def thinking(clock: Callable[[], datetime]) -> Iterator[None]:
     started = clock()
     waiting_until = started.timestamp()
     spinner = Spinner("dots", style="accent")
+    now_doing: list[str | None] = [None, None]
 
     def wait(seconds: float) -> None:
         nonlocal waiting_until
         waiting_until = clock().timestamp() + seconds
+
+    def set_activity(step: str | None, model: str | None) -> None:
+        if step is not None:
+            now_doing[0] = step
+        if model is not None:
+            now_doing[1] = model
 
     def render() -> Spinner:
         now = clock()
@@ -1182,16 +1227,22 @@ def thinking(clock: Callable[[], datetime]) -> Iterator[None]:
         message = (
             t("Waiting {seconds} s for a provider limit…", seconds=remaining)
             if remaining > 0
-            else t("DESMAN is thinking… {seconds} s", seconds=seconds)
+            else t(
+                "{activity}… {seconds} s",
+                activity=clean(activity_text(now_doing[0], now_doing[1])),
+                seconds=seconds,
+            )
         )
         spinner.update(text=Text(message))
         return spinner
 
     token = _thinking_wait.set(wait)
+    doing_token = _doing.set(set_activity)
     try:
         with Live(console=output, get_renderable=render, transient=True):
             yield
     finally:
+        _doing.reset(doing_token)
         _thinking_wait.reset(token)
 
 
