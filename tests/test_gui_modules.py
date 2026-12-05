@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from pathlib import Path
 from typing import Any, Literal
@@ -19,7 +20,7 @@ from desman.core.sessions import Role, Sessions
 from desman.core.store import Store
 from desman.gui import module_view
 from desman.gui.front import WebFront
-from desman.gui.server import Server, strings
+from desman.gui.server import MODULE_ICONS, Server, strings
 from desman.llm.openai_compat import key_id
 from helpers import make_config
 from test_gui import headers
@@ -35,7 +36,7 @@ def module_app(tmp_path: Path) -> Any:
     conn.close()
 
 
-@pytest.mark.parametrize("name", ["logo", "banner", "module"])
+@pytest.mark.parametrize("name", ["logo", "banner", "module", *MODULE_ICONS])
 def test_pixel_assets(module_app: Any, name: str) -> None:
     app, _ = module_app
     response = app.handle("GET", f"/img/{name}.png", headers(app))
@@ -43,6 +44,13 @@ def test_pixel_assets(module_app: Any, name: str) -> None:
     assert response.headers["Content-Type"] == "image/png"
     assert response.body.startswith(b"\x89PNG\r\n\x1a\n")
     assert "default-src 'self'" in response.headers["Content-Security-Policy"]
+
+
+def test_page_knows_the_same_module_icons() -> None:
+    source = Path("src/desman/gui/static/app.js").read_text(encoding="utf-8")
+    start = source.index("const MODULE_ICONS = [")
+    listed = re.findall(r'"([a-z_]+)"', source[start : source.index("];", start)])
+    assert tuple(listed) == MODULE_ICONS
 
 
 def test_module_snapshot_and_session_usage(module_app: Any) -> None:

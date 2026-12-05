@@ -1095,8 +1095,13 @@ function moduleCard(parent, m, placement = "modules") {
   const box = text("div", "", card); box.className = "module-box";
   const face = text("div", "", box); face.className = "module-face";
   const portrait = document.createElement("img");
-  portrait.src = `/img/${m.icon || "module"}.png`; portrait.alt = ""; face.append(portrait);
   const served = [...new Set((m.work || []).map(w => w.role))];
+  // Portraits by role (server.MODULE_ICONS serves the same files); any other role gets module.png.
+  const MODULE_ICONS = ["planner", "decomposer", "executor", "reviewer", "interlocutor",
+    "network_planner", "code", "text", "analysis"];
+  const shownRole = served[0] || m.role;
+  portrait.src = `/img/${MODULE_ICONS.includes(shownRole) ? shownRole : m.icon || "module"}.png`;
+  portrait.alt = ""; face.append(portrait);
   const roles = (served.length ? served : [m.role]).map(r => words[`role_${r}`] || r);
   const roleLabel = text("span", roles.length > 1 ? `${roles[0]} +${roles.length - 1}` : roles[0], face);
   roleLabel.className = "module-role"; roleLabel.title = roles.join("\n");

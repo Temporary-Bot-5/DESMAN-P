@@ -39,6 +39,20 @@ SECURITY = {
     "X-Content-Type-Options": "nosniff",
 }
 
+# Portraits of module cards, one per role; app.js lists the same names (a test checks it)
+# and shows module.png for any other role.
+MODULE_ICONS = (
+    "planner",
+    "decomposer",
+    "executor",
+    "reviewer",
+    "interlocutor",
+    "network_planner",
+    "code",
+    "text",
+    "analysis",
+)
+
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -46,6 +60,7 @@ ASSETS = {
     "/img/logo.png": ("img/logo.png", "image/png"),
     "/img/banner.png": ("img/banner.png", "image/png"),
     "/img/module.png": ("img/module.png", "image/png"),
+    **{f"/img/{name}.png": (f"img/{name}.png", "image/png") for name in MODULE_ICONS},
 }
 
 
