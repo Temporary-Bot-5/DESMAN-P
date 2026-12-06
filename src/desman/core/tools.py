@@ -180,6 +180,7 @@ _NAMED_SUBSCHEMAS: Final = (
     "patternProperties",
     "dependentSchemas",
     "dependencies",
+    "definitions",
 )
 
 
@@ -849,10 +850,9 @@ def run_command_tool(sandbox: Sandbox) -> Tool[RunCommandArgs]:
 
     return Tool(
         name=RUN_TOOL,
-        description="Run a program in an isolated sandbox without network or the host's files "
-        "(nothing can be "
-        "pip-installed; python3 -m pytest is there). Working directory: the task's workspace "
-        "/workspace, whose files stay for later subtasks. Time, memory, file size and the "
+        description="Run a program in an isolated sandbox without network or host files "
+        "outside its mounts (nothing can be pip-installed; python3 -m pytest is there). "
+        "Working directory: the task's workspace /workspace, writable, whose files stay for later subtasks. Time, memory, file size and the "
         "workspace's files and bytes are limited. The WebAssembly backend runs only python "
         "FILE.py, python -c CODE, python -m pytest or python -m unittest, without C extensions. "
         "Returns {exit_code, stdout, stderr, where}; output keeps its tail (stdout_cut / "
@@ -1066,7 +1066,7 @@ def suggest_model_tool(
         "when it would do this kind of work clearly better than the models at hand. Nothing is "
         "downloaded or changed; the person decides. Returns {model, size (download bytes), "
         "memory (bytes to run), fits (free memory; null: unknown), gated}. Do not wait for it: "
-        "finish the subtask.",
+        "finish the subtask with what you have.",
         args=SuggestModelArgs,
         permission=Permission.NETWORK,
         run=run,
