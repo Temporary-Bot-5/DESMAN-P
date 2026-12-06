@@ -209,6 +209,10 @@ def run_check(store: Store, config: Config, model: str, *, as_json: bool = False
             reasons, provider_stops = _case_failures(conn, config)
     except router.NoProvider as e:
         raise click.ClickException(str(e)) from e
+    except protected.Blocked as e:
+        raise click.ClickException(runs.blocked(e.changes)) from e
+    except protected.ProtectedError as e:
+        raise click.ClickException(t("Cannot check the protected files: {error}", error=e)) from e
     incomplete = {case.id for case in result.cases if case.status != TaskStatus.DONE}
     outcome = "failed"
     if bench.master_passed(result):

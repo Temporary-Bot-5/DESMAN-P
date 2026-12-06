@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from click.testing import CliRunner, Result
 
+from conftest import FakeClock
 from desman import bench_cli, bench_code, runs
 from desman.cli import cli
 from desman.config import open_config
@@ -23,7 +24,7 @@ from desman.core.sandbox import Sandbox
 from desman.core.stats import code_shares
 from desman.core.store import Store
 from desman.core.workspace import Workspace
-from desman.llm.fake import FakeLLM, RateLimit
+from desman.llm.fake import FakeLLM, RateLimit, Rejected
 from desman.planner import PLAN
 from helpers import make_config
 
@@ -258,26 +259,91 @@ def test_turning_commands_off_stops_before_the_code_runs(
     assert seen == [] and kept == [] and not result.cases[0].judged
 
 
-def test_a_short_pause_is_waited_for(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
-    from desman.core.coordinator import Coordinator
-    from desman.llm.waiting import PROVIDER_WAIT
+_FAKE = bench_code.fake
 
+
+class _FirstExecute:
+    """The scripted fake, but the first executor call gets `step` instead."""
+
+    name = "fake"
+
+    def __init__(self, step: Any) -> None:
+        self.fake = _FAKE()
+        self.first = FakeLLM(name="fake").on("Execute", step)
+        self.done = False
+
+    def complete(self, request: Any) -> Any:
+        if not self.done and request.prompt.startswith("Execute"):
+            self.done = True
+            return self.first.complete(request)
+        return self.fake.complete(request)
+
+
+def test_a_short_pause_is_waited_for(
+    store: Store, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
     judge(monkeypatch, lambda workspace, module: ReviewTestRun(ran=True, exit_code=0, passed=1))
-    given: list[dict[str, Any]] = []
-    real = Coordinator.run
-
-    def run(self: Coordinator, task_id: str, **kwargs: Any) -> Any:
-        given.append(kwargs)
-        return real(self, task_id, **kwargs)
-
-    monkeypatch.setattr(Coordinator, "run", run)
+    monkeypatch.setattr(bench_code, "fake", lambda: _FirstExecute(RateLimit(retry_after=30)))
     waits: list[float] = []
-    bench_code.run(
-        store, "fake", ready_sandbox(monkeypatch), cases=bench_code.CASES[:1], on_pause=waits.append
+    result = bench_code.run(
+        store,
+        "fake",
+        ready_sandbox(monkeypatch),
+        cases=bench_code.CASES[:2],
+        on_pause=waits.append,
+        sleep=clock.sleep,
     )
-    [kwargs] = given
-    assert kwargs["short_pause_seconds"] == PROVIDER_WAIT
-    assert kwargs["on_pause"] == waits.append
+    assert result.stopped is None and result.solved == 2
+    assert waits and 0 < waits[0] <= 30
+
+
+def test_a_provider_failing_a_task_stops_the_run_unjudged(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    judge(monkeypatch, lambda workspace, module: ReviewTestRun(ran=True, exit_code=0, passed=1))
+    step = {"description": "d", "acceptance_criteria": "c", "kind": "code", "depends_on": []}
+    good = '{"summary": "nothing written"}'
+    fake = (
+        FakeLLM(name="fake")
+        .on(PLAN, json.dumps({"subtasks": [step]}), repeat_last=True)
+        .on("Execute", good, Rejected(status=401), repeat_last=True)
+        .on("Review", '{"verdict": "retry", "feedback": "write the file"}', repeat_last=True)
+    )
+    monkeypatch.setattr(bench_code, "fake", lambda: fake)
+    kept: list[bench_code.CaseResult] = []
+    result = bench_code.run(store, "fake", ready_sandbox(monkeypatch), keep=kept.append)
+    assert result.stopped == "provider" and len(result.cases) == 1 and kept == []
+    [case] = result.cases
+    assert case.status in ("needs_human", "failed") and not case.judged
+
+
+def test_tests_passing_on_an_unfinished_task_say_why_unsolved(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    judge(monkeypatch, lambda workspace, module: ReviewTestRun(ran=True, exit_code=0, passed=4))
+    fake = bench_code.fake()
+    monkeypatch.setattr(bench_code, "fake", lambda: _Reviewing(fake))
+    result = bench_code.run(store, "fake", ready_sandbox(monkeypatch), cases=bench_code.CASES[:1])
+    [case] = result.cases
+    assert case.tested and not case.solved and case.judged
+    assert case.reason == f"the task ended {case.status}" and case.status != "done"
+
+
+class _Reviewing:
+    """The scripted fake whose reviewer always escalates (its own route comes first)."""
+
+    name = "fake"
+
+    def __init__(self, fake: FakeLLM) -> None:
+        self.fake = fake
+        self.reviewer = FakeLLM(name="fake").on(
+            "Review", '{"verdict": "escalate", "feedback": "unsure"}', repeat_last=True
+        )
+
+    def complete(self, request: Any) -> Any:
+        if request.prompt.startswith("Review"):
+            return self.reviewer.complete(request)
+        return self.fake.complete(request)
 
 
 def test_a_case_without_a_good_executor_call_names_the_model_but_is_not_kept(

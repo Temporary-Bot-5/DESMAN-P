@@ -44,8 +44,9 @@ which of their models writes code well.
    it spent quota on. A short pause (a per-minute limit, up to 15 minutes) is waited for, as in
    `desman run`. A case says nothing about the model, and is not kept, when a longer pause of a
    provider or of the sandbox left its task unfinished (the run stops there: the next cases
-   would meet the same limit), when no executor call of its task got an answer (a provider's
-   outage; the case shows the named model or the one the executor asks first), when the person
+   would meet the same limit), when a provider failed its task (a limit, an outage or a refusal
+   that used up the retries: the run stops there too), when no executor call of its task got
+   an answer (the case shows the named model or the one the executor asks first), when the person
    turned `shell_execution` off (the run stops before the work's code runs again), or when the
    hidden tests could not run for a reason outside the code (no sandbox, low disk space, a
    stopped run). A package outside the standard library or files over the sandbox's quota

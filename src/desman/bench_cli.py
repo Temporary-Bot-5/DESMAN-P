@@ -128,6 +128,8 @@ def run_code(
         raise click.ClickException(t("Cannot use the tool policy: {error}", error=e)) from e
     except protected.Blocked as e:
         raise click.ClickException(runs.blocked(e.changes)) from e
+    except protected.ProtectedError as e:
+        raise click.ClickException(t("Cannot check the protected files: {error}", error=e)) from e
     return {
         "run": keep.run,
         "version": result.version,
@@ -171,6 +173,13 @@ def print_run(data: dict[str, Any]) -> None:
             t(
                 "A provider’s limit paused a task, so the run stopped there. Try again later "
                 "or name another model."
+            )
+        )
+    elif stopped == "provider":
+        ui.warn(
+            t(
+                "A provider failed a task (a limit, an outage or a refusal), so the run stopped "
+                "there. Try again later or name another model."
             )
         )
     elif stopped == "sandbox":

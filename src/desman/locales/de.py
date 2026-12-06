@@ -2510,6 +2510,7 @@ MESSAGES.update(
 # ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
 MESSAGES.update(
     {
+        "A provider failed a task (a limit, an outage or a refusal), so the run stopped there. Try again later or name another model.": "Ein Anbieter hat eine Aufgabe scheitern lassen (Limit, Ausfall oder Ablehnung), daher endete der Lauf dort. Versuchen Sie es später oder nennen Sie ein anderes Modell.",
         "The sandbox paused a task, so the run stopped there. Try again later.": "Die Sandbox hat eine Aufgabe pausiert, daher endete der Lauf dort. Versuchen Sie es später.",
         "shell_execution was turned off, so the run stopped there.": "shell_execution wurde ausgeschaltet, daher endete der Lauf dort.",
         "DESMAN is installed in {folder}, which the sandbox can read, so the code being measured could read the hidden tests. Install DESMAN in your home folder.": "DESMAN ist in {folder} installiert, das die Sandbox lesen kann; der gemessene Code könnte also die versteckten Tests lesen. Installieren Sie DESMAN in Ihrem Home-Ordner.",

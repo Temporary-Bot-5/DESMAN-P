@@ -33,6 +33,7 @@ from desman.config import Config, Tuning
 from desman.core import calls, db
 from desman.core.coordinator import ReviewTestRun
 from desman.core.policy import Access, Permission, Role, default_policy
+from desman.core.retry import FailureKind
 from desman.core.sandbox import Sandbox
 from desman.core.states import TaskStatus
 from desman.core.store import Store
@@ -46,7 +47,7 @@ VERSION = 1
 """Of the case set; runs of different versions are not counted together."""
 
 Mode = Literal["fake", "real"]
-Stop = Literal["limit", "sandbox", "shell_off"]
+Stop = Literal["limit", "provider", "sandbox", "shell_off"]
 
 
 @dataclass(frozen=True)
@@ -624,7 +625,8 @@ class Result(BaseModel):
     cases: list[CaseResult]
     stopped: Stop | None = None
     """Why the cases after the last one were not run: a provider's limit or the sandbox paused
-    a task for longer than a short wait, or the person turned `shell_execution` off."""
+    a task for longer than a short wait, a provider failed a task (a limit, an outage or a
+    refusal that used up its retries), or the person turned `shell_execution` off."""
 
     @property
     def solved(self) -> int:
@@ -679,6 +681,7 @@ def run(
     keep: Callable[[CaseResult], None] | None = None,
     on_pause: Callable[[float], None] | None = None,
     on_sandbox_pause: Callable[[float, str], None] | None = None,
+    sleep: Callable[[float], None] | None = None,
     cases: tuple[CodeCase, ...] = CASES,
 ) -> Result:
     """Plan and work each case on `store` (a database of its own), then run its hidden tests.
@@ -686,7 +689,8 @@ def run(
     `load` reads the person's config live (their switches); `keep` gets each case as soon as
     it is judged, so a run that breaks off keeps what it did. A short pause (a provider's
     per-minute limit, up to `PROVIDER_WAIT`) is waited for, announced by `on_pause` and
-    `on_sandbox_pause`; a longer one ends the run, as does the person turning
+    `on_sandbox_pause` (`sleep`: how to wait, the coordinator's own by default); a longer
+    one ends the run, as does a provider failing a task or the person turning
     `shell_execution` off."""
     config = config if config is not None else Config()
     tuning = config.tuning if mode == "real" else Tuning()
@@ -706,6 +710,8 @@ def run(
         )
     live = None if load is None else runs._live_switches(config, load)
     coordinator = runs.coordinator(store, models, access(live), config, sandbox=sandbox)
+    if sleep is not None:
+        coordinator.sleep = sleep
     # Whom a case measures when no executor call of its task succeeded: the named model, or
     # the one the executor asks first.
     first = models.first(calls.Role.EXECUTOR)
@@ -737,6 +743,8 @@ def run(
             stop = "shell_off"
         elif ran.status is TaskStatus.ACTIVE:
             stop = "sandbox" if ran.sandbox_pause_reason is not None else "limit"
+        elif _provider_failed(store, task_id):
+            stop = "provider"
         if stop is not None:
             return Result(version=VERSION, mode=mode, cases=results, stopped=stop)
     return Result(version=VERSION, mode=mode, cases=results)
@@ -765,9 +773,11 @@ def _check(
         solved=False,
         provider=None if who is None else who[0],
         model=None if who is None else who[1],
-        # Unfinished (paused), or no executor call got an answer (a provider's outage): the
-        # case says nothing about how the model writes code.
-        judged=status is not TaskStatus.ACTIVE and found is not None,
+        # Unfinished (paused), no executor call got an answer, or a provider failed the task:
+        # the case says nothing about how the model writes code.
+        judged=status is not TaskStatus.ACTIVE
+        and found is not None
+        and not _provider_failed(store, task_id),
     )
     if status is TaskStatus.ACTIVE:
         return base.model_copy(update={"reason": "unfinished: the task was paused"})
@@ -799,7 +809,7 @@ def _check(
     verified = not run.report_missing and not run.report_unverified
     passed = verified and run.exit_code == 0 and failed == 0 and run.passed > 0
     if passed:
-        reason = None
+        reason = None if status is TaskStatus.DONE else f"the task ended {status.value}"
     elif run.timed_out or run.hang:
         reason = "the code hung: the hidden tests timed out"
     elif not verified:
@@ -819,6 +829,26 @@ def _check(
             "reason": None if reason is None else reason[:500],
         }
     )
+
+
+def _provider_failed(store: Store, task_id: str) -> bool:
+    """A subtask of the task last stopped (waiting for the person, or failed) for a reason that
+    is not the quality of its work: a provider's limit, outage or refusal, or interruptions."""
+    rows = store.conn.execute(
+        """SELECT json_extract(a.details_json, '$.failure') FROM audit_log a
+           WHERE a.task_id = ? AND a.subtask_id IS NOT NULL
+             AND a.to_status IN ('needs_human', 'failed')
+             AND a.seq = (SELECT MAX(seq) FROM audit_log b
+                          WHERE b.subtask_id = a.subtask_id AND b.to_status IS NOT NULL)""",
+        (task_id,),
+    ).fetchall()
+    # A review's failure is kept as the review itself (an object): that is the work's quality.
+    return any(row[0] in _PROVIDER_FAILURES for row in rows)
+
+
+_PROVIDER_FAILURES = frozenset(
+    kind.value for kind in FailureKind if kind is not FailureKind.QUALITY
+)
 
 
 # ── The scripted fake ────────────────────────────────────────────────────────
