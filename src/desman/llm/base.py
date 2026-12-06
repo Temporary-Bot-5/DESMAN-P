@@ -74,6 +74,13 @@ class Message(BaseModel):
     content: str
 
 
+def sendable(message: Message) -> Message:
+    """`message` as UTF-8 can carry it: a lone surrogate (a cut-off emoji escape in a model's
+    arguments, echoed by a call note, a stub or an error) would make the request fail."""
+    text = message.content.encode("utf-8", "replace").decode()
+    return message if text == message.content else message.model_copy(update={"content": text})
+
+
 class Request(BaseModel):
     model_config = ConfigDict(frozen=True)
 

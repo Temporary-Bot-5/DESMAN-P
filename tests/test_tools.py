@@ -467,8 +467,7 @@ def test_a_reply_with_a_cut_emoji_escape_and_cyrillic_goes_on_to_the_next_round(
 
 
 def test_every_message_sent_after_a_tool_round_is_valid_utf8() -> None:
-    from desman.agents import sendable
-    from desman.llm.base import Message
+    from desman.llm.base import Message, sendable
 
     clean = Message(role="assistant", content="Earlier call: write_file {'path': 'Привет'}")
     assert sendable(clean) is clean

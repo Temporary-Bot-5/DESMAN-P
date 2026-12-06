@@ -857,7 +857,8 @@ def run_command_tool(sandbox: Sandbox) -> Tool[RunCommandArgs]:
         "FILE.py, python -c CODE, python -m pytest or python -m unittest, without C extensions. "
         "Returns {exit_code, stdout, stderr, where}; output keeps its tail (stdout_cut / "
         "stderr_cut: cut); timed_out: true when killed (exit_code null); 128+N: killed by "
-        "signal N; workspace_full / stopped: over the quota or low disk, and what to do. "
+        "signal N; workspace_full: the workspace is over its quota, and what to do; stopped: "
+        "why the run was stopped (the workspace grew past the quota, or the disk ran low). "
         + SANDBOX_NOTE,
         args=RunCommandArgs,
         permission=Permission.SHELL,

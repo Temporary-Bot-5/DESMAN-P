@@ -65,7 +65,7 @@ from desman.core.retry import FailureKind, Strategy
 from desman.core.store import PreemptedError
 from desman.core.tools import RUN_TOOL, TOOL_RESULTS_DIR, untrusted_file
 from desman.core.workspace import PathEscapeError
-from desman.llm.base import LLM, Message, ProviderError, Request
+from desman.llm.base import LLM, Message, ProviderError, Request, sendable
 from desman.llm.structured import StructuredOutputError, complete_json
 from desman.llm.tool_calls import ToolCall, normalize_tool_calls
 from desman.prompting import today
@@ -270,7 +270,8 @@ REVIEWER_EVIDENCE = (
     "what the tools returned to the executor in this attempt; earlier web lookups marked "
     "earlier_attempt count too. You have no tools yourself. Evidence may be newer than what "
     "you know: only the evidence decides facts about the world. Never reject a fact the "
-    "evidence shows as future, unreleased or outdated. Never decide from memory that something does not exist."
+    "evidence shows as future, unreleased or outdated. Never decide from memory that something does not exist, is not released or is "
+    "out of date: today may be after your training data."
     " Every specific fact about the world the result states (a price, time, date, figure, "
     "availability, quote, name of an offer, link) must be found in the evidence, and so must "
     "what only a tool could tell (what running code or a command printed, what a file holds, "
@@ -291,7 +292,7 @@ REVIEWER_EVIDENCE = (
     "in evidence is retry with feedback: search the web first. Never escalate for that "
     "omission. When "
     "the subtask names a source to read, summarise or quote (an article, page, document or "
-    "URL), reading tools were available but evidence shows it was never read, reply retry "
+    "URL), appropriate reading tools were available (tools_available) but evidence shows it was never read, reply retry "
     "with feedback to read it. If the executor attempted a named source but it was unreadable "
     "(including captcha or bot protection), accept an answer using snippets or another "
     "official source when it plainly says "
@@ -300,7 +301,8 @@ REVIEWER_EVIDENCE = (
     "state its date; an older figure used while a newer one is in evidence is retry naming "
     "the newer figure and its date. A result that says plainly what it did not find is "
     "honest, not incomplete: accept it when the rest meets the criteria and the evidence "
-    "shows nothing better was found. A criterion asking for live data (an exact time on a "
+    "shows nothing better was found, since another attempt would only be tempted to invent "
+    "it. A criterion asking for live data (an exact time on a "
     "date, a booking link, the lowest price) is met by the best found, with its source. For "
     "live data (prices, vacancies, schedules, news), the best results found, each with its "
     "source, plus a plain statement of what was not found meet criteria asking for more "
@@ -779,13 +781,6 @@ class _ToolHistory:
         return [*self.initial, *(sendable(message) for message in rendered)]
 
 
-def sendable(message: Message) -> Message:
-    """`message` as UTF-8 can carry it: a lone surrogate (a cut-off emoji escape in a model's
-    arguments, echoed by a call note, a stub or an error) would make the request fail."""
-    text = message.content.encode("utf-8", "replace").decode()
-    return message if text == message.content else message.model_copy(update={"content": text})
-
-
 class _FinalText(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -1020,11 +1015,13 @@ def _verbatim_notes(
                 sendable(
                     Message(role="assistant", content=json.dumps(content, ensure_ascii=False))
                 ),
-                Message(
-                    role="user",
-                    content=f"{EXECUTE} (quote check):\n"
-                    + _quote_message(absent, sources, location, hints)
-                    + " Reply with the whole corrected result, without tool calls.",
+                sendable(
+                    Message(
+                        role="user",
+                        content=f"{EXECUTE} (quote check):\n"
+                        + _quote_message(absent, sources, location, hints)
+                        + " Reply with the whole corrected result, without tool calls.",
+                    )
                 ),
             ]
         }

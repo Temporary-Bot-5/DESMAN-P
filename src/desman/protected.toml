@@ -11,13 +11,13 @@
 # The tool policy and the code that enforces it.
 "policy.toml" = "6f58fcf36f2491d4db057192eeaf402d5ca62a26f1f513ffe558334070b08290"
 "core/policy.py" = "9abb5dfdf9f8c6a59f9ed9f835ca883527996dcdc82a38acfa3cefbb4de2fe30"
-"core/tools.py" = "7bca288a16cab6ee4ba1c948ddfda8e4b5a7b9ca31ae784b36574e59b78f80e2"
+"core/tools.py" = "0e84d24035429c748062de8372ee5507c66803a4eae4edaa45e909a30fb14e8a"
 "core/coordinator.py" = "f08004594e8bcda026fa58cb9f5b112a108153d452f48c843d5a3f78764a2854"
 "runs.py" = "f556ce40f7818534d94447c9f2e53a82154f49c4ef42364a00141fdb3a69192d"
 "core/web.py" = "21dc980b5b2122d387a8b72ed28227eedd6db684a2ebb32790c469ff94a30f9c"
 "core/webguard.py" = "ac1ad60cdfb9f9bcd23949c9ec767c34438e4cb4c04840bd6b6afb7e4125474a"
 # The reviewer (and the executor it judges).
-"agents.py" = "da2e010388fb96be8f0768ee7dde7d6f86b16ecb4b38b46bb9a2741d42e2cf6a"
+"agents.py" = "f24c60393e235aecc507ec69d7e09f832c949773458ce1d71f318d4aa03d2478"
 # Security rules: the sandbox for generated code, the workspace guard for files.
 "core/sandbox.py" = "0cd0c58501c7ef17f6ebeb461a71921dd88748263cd420fe7b1bd7d0caf5d61c"
 "core/seccomp.py" = "ad8bdca57118b7f2af27ad445525f8182d6ae7918c6e4ed79ec7aa9c0e3ef93a"

@@ -863,7 +863,7 @@ class Interlocutor:
         return Request(
             messages=[
                 base.Message(role="system", content=content + today(self.clock)),
-                base.Message(role="user", content=f"{heading}:\n{body}"),
+                base.sendable(base.Message(role="user", content=f"{heading}:\n{body}")),
             ]
         )
 
