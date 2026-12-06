@@ -7,7 +7,8 @@ line goes through) decides what becomes clickable and the address is always visi
 
 Replies talk about files and paths more than about italics, so an underscore is never emphasis
 (`src/desman/__init__.py` stays as written) and a backslash is never an escape
-(`C:\\Users\\me\\*.txt` keeps its backslashes); `*` and `**` still format.
+(`C:\\Users\\me\\*.txt` keeps its backslashes), nor is `&lt;` an entity; `*` and `**` still
+format.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ def _parser() -> MarkdownIt:
         "commonmark", {"html": False, "linkify": False, "typographer": False, "breaks": True}
     )
     md.enable(["table", "strikethrough"])
-    md.disable(["image", "escape"])
+    md.disable(["image", "escape", "entity"])
     rules = md.add_render_rule
 
     def link_open(self: Any, tokens: Sequence[Token], idx: int, options: Any, env: Any) -> str:

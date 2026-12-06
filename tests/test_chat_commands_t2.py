@@ -1127,3 +1127,22 @@ def test_typed_goal_that_reads_as_an_option_is_not_added(
     monkeypatch.setattr(ui, "text", lambda question, default="": "--help me write a script")
     Chat(sessions)._typed("task extend abc")
     assert "type the whole command instead" in capsys.readouterr().err
+
+
+def test_cancel_picker_offers_only_tasks_with_work_left(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = Store(sessions.conn)
+    spec = TaskSpec(goal="g", subtasks=[SubtaskSpec(description="d", acceptance_criteria="ok")])
+    finished = store.create_task(spec)
+    store.cancel_task(finished, "done with it")
+    open_task = store.create_task(spec)
+    offered: list[Any] = []
+
+    def select(question: str, choices: Any, default: Any = None) -> Any:
+        offered.extend(c.value for c in choices)
+        return None
+
+    monkeypatch.setattr(ui, "select", select)
+    Chat(sessions)._typed("cancel")
+    assert open_task in offered and finished not in offered

@@ -52,8 +52,9 @@ function text(tag, value, parent) {
 function linkEnd(url) {
   for (;;) {
     const last = url.at(-1);
-    if (".,;:!?".includes(last)) url = url.slice(0, -1);
+    if (".,;:!?。，、；：！？」』".includes(last)) url = url.slice(0, -1);
     else if (last === ")" && url.split("(").length < url.split(")").length) url = url.slice(0, -1);
+    else if (last === "）" && url.split("（").length < url.split("）").length) url = url.slice(0, -1);
     else return url;
   }
 }
@@ -479,7 +480,8 @@ function showPrompt(p, pending = false) {
       }
     });
     const send = button(form, p.kind === "line" ? "↑" : words.send, () => {
-      if (send.dataset.stop) { void post("/stop", {}); return; }
+      // Judged by the line as it is now: code may have filled it since the last update.
+      if (p.kind === "line" && busyNow && !input.value.trim()) { void post("/stop", {}); return; }
       submit();
     });
     send.title = words.send;
@@ -521,7 +523,7 @@ function showPrompt(p, pending = false) {
       let matches = [];
       let selected = -1;
       const close = () => { matches = []; selected = -1; suggestions.replaceChildren(); };
-      const choose = name => { input.value = name; resize(); close(); input.focus(); };
+      const choose = name => { input.value = name; resize(); close(); updateSend(); input.focus(); };
       const draw = () => {
         suggestions.replaceChildren();
         matches.forEach(([name, hint], i) => {
@@ -557,7 +559,7 @@ function showPrompt(p, pending = false) {
         if (e.key === "Tab") {
           selected = selected < 0 ? (e.shiftKey ? matches.length - 1 : 0) :
             (selected + (e.shiftKey ? -1 : 1) + matches.length) % matches.length;
-          input.value = matches[selected][0]; resize(); draw();
+          input.value = matches[selected][0]; resize(); draw(); updateSend();
           e.preventDefault(); return true;
         }
         return false;
@@ -625,8 +627,9 @@ async function copyText(value, b) {
     area.className = "copy-buffer";
     document.body.append(area);
     area.select();
-    document.execCommand("copy");
+    const copied = document.execCommand("copy");
     area.remove();
+    if (!copied) return;  // nothing reached the clipboard: no "Copied"
   }
   b.classList.add("copied");
   b.title = words.copied;

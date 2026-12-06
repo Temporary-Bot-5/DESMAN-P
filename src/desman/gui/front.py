@@ -55,6 +55,11 @@ def _copy_role(message: Any) -> str | None:
     return "reply" if message.role is Role.INTERLOCUTOR else None
 
 
+def _copy_meta(message: Any, redact: Callable[[str], str]) -> dict[str, str] | None:
+    role = _copy_role(message)
+    return None if role is None else {"role": role, "copy": redact(message.text)}
+
+
 def _file_id(file: Given) -> str:
     return hashlib.sha256(file.name.encode()).hexdigest()
 
@@ -72,7 +77,9 @@ class WebFront(ui.Front):
         self.runners: Runners | None = None
         self.database: Path | None = None
         self._changed: set[str] = set()
-        self._transcript_cache: tuple[tuple[Any, ...], list[str]] | None = None
+        self._transcript_cache: (
+            tuple[tuple[Any, ...], list[str], list[dict[str, str] | None]] | None
+        ) = None
         self.clock = clock
         self.worker_count = 3
         self.idle: Callable[[], None] | None = None
@@ -353,14 +360,16 @@ class WebFront(ui.Front):
                             )
                             for m in messages
                         ],
+                        # Who wrote each entry and its text, for the page's copy buttons.
+                        [
+                            None if i < hidden else _copy_meta(messages[i - hidden], self.redact)
+                            for i in range(hidden + len(messages))
+                        ],
                     )
-                result["transcript"] = self._transcript_cache[1]
-                # Who wrote each entry and its text, for the page's copy buttons.
-                result["transcript_meta"] = [None] * hidden + [
-                    {"role": role, "copy": self.redact(m.text)} if role else None
-                    for m in messages
-                    for role in [_copy_role(m)]
-                ]
+                cached = self._transcript_cache
+                assert cached is not None
+                result["transcript"] = cached[1]
+                result["transcript_meta"] = cached[2]
                 result["session_id"] = self.current
                 result["transcript_version"] = (
                     f"{hidden}:{cancelled}:{self.current}:{messages[0].seq if messages else 0}:{messages[-1].seq if messages else 0}:{config_stamp}:{language()}"

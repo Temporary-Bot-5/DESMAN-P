@@ -766,6 +766,12 @@ def test_page_formats_reply_markdown_as_untrusted_text(page: Harness) -> None:
     page.front.session(session, False)
     screen = "".join(page.front.poll(0, timeout=0)["transcript"])
     assert r"edit src/__init__.py or C:\me\*.txt" in screen
+    # An entity written as text is shown as written.
+    session = page.sessions.add(None, Role.USER, "html").session_id
+    page.sessions.add(session, Role.INTERLOCUTOR, "write &lt;br&gt; &amp; more")
+    page.front.session(session, False)
+    screen = "".join(page.front.poll(0, timeout=0)["transcript"])
+    assert "write &amp;lt;br&amp;gt; &amp;amp; more" in screen
 
 
 def test_handed_off_command_saved_once_before_terminal_output(page: Harness) -> None:

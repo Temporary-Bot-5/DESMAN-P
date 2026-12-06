@@ -4064,9 +4064,17 @@ def missing_choices(
             offered.append(ui.Choice(p.name, p.id, hint=p.id))
         return offered
     if param.name == "task" and conn is not None:
+        # Commands that act on running work offer only tasks with work left in them.
+        unfinished = command in {"cancel", "resume", "task pause"}
         rows = conn.execute(
-            "SELECT id, goal FROM tasks WHERE hidden_at IS NULL "
-            "ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            "SELECT id, goal FROM tasks WHERE hidden_at IS NULL"
+            + (
+                " AND EXISTS (SELECT 1 FROM subtasks s WHERE s.task_id = tasks.id"
+                " AND s.status NOT IN ('done', 'failed', 'cancelled', 'blocked'))"
+                if unfinished
+                else ""
+            )
+            + " ORDER BY created_at DESC, rowid DESC LIMIT ?",
             (MISSING_CHOICES,),
         ).fetchall()
         return [
