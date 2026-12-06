@@ -1166,7 +1166,7 @@ def _bench_code(ctx: Context, args: BenchCodeArgs) -> Proposal:
     bench_cli.sandbox_ready(config)
 
     def apply() -> Outcome:
-        result = bench_cli.run_code(ctx.store, ctx.config(), label)
+        result = bench_cli.run_code(ctx.store, ctx.config(), label, warn=False)
         bench_cli.print_run(result)
         return Outcome(result)
 

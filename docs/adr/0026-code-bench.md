@@ -22,19 +22,30 @@ which of their models writes code well.
    the reviewer (with its own tests, L.5) on a database of its own, in a folder next to the
    person's database. The executor gets the workspace and `run_command` in the sandbox, never
    the network or the person's files (`bench_code.access`). It runs only while the person's
-   `shell_execution` is on and the sandbox can run; otherwise the command refuses.
+   `shell_execution` is on and the sandbox can run; otherwise the command refuses. The switch
+   and the tool policy are read live: turned off mid-run, `run_command` stops at once. The goals
+   ask for the standard library only.
 3. **Judged by code, after the task.** When a case's task stops, code runs its hidden tests
    against the files the task left, through the reviewer's sandboxed runner (ADR 0019: a
    throwaway copy, an isolated pytest, a sealed JUnit report). Like the reviewer's run, this is
    code's own check, not a tool call. No model sees the hidden tests: they are in no prompt, and
    the run happens after the work is over. A case is solved when its task is done and every
-   hidden test passed in a verified run. The residual risk of ADR 0019 (code under test that
-   patches pytest in process) stays.
+   hidden test passed in a verified run. A run that hangs, crashes or leaves no verified
+   report counts against the code (the hidden tests are known to pass on the reference). The
+   residual risk of ADR 0019 (code under test that patches pytest in process) stays. With bwrap,
+   the sandbox can read the system's folders: if DESMAN is installed in one of them, the
+   command refuses, since the measured code could read the cases there.
 4. **Kept by model.** `desman bench code [PROVIDER/MODEL]` runs the set on the person's models
    (or one named model), spending their quota, and appends each case to `code_checks`
    (append-only): status, tests passed and failed, and the executor's model of the task's last
-   successful call. `desman stats` shows, for the newest case set and real runs, the share of
-   finished cases each model solved. A case a provider's limit left unfinished is not counted.
+   successful call (when none succeeded, the named model or the one the executor asks first,
+   so its failures count). Each case is kept as soon as it is judged, so a run broken off keeps
+   what it spent quota on. A case says nothing about the model, and is not kept, when a
+   provider's limit paused its task (the run stops there: the next cases would meet the same
+   limit) or when the hidden tests could not run for a reason outside the code (no sandbox, low
+   disk space, a stopped run). A package outside the standard library or files over the
+   sandbox's quota count against the code. `desman stats` shows, for the newest case set and
+   real runs, the share of the kept cases each model solved.
 5. **Protected.** `bench_code.py` and `bench_cli.py` are protected files: an agent cannot change
    the tests, their run or the record of it.
 6. **Not in `proposals evaluate` yet.** The proposal benchmark's `Result` is part of the

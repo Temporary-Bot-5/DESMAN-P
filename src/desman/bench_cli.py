@@ -16,6 +16,7 @@ from desman import bench_code, runs, ui
 from desman.config import Config
 from desman.config_cli import json_option, load_config
 from desman.core import db
+from desman.core.policy import PolicyError
 from desman.core.sandbox import Sandbox
 from desman.core.states import TaskStatus
 from desman.core.store import Store
@@ -36,7 +37,8 @@ def notice(model: str | None) -> str:
 
 
 def sandbox_ready(config: Config) -> Sandbox:
-    """The sandbox the cases' code runs in; refused while the person keeps commands off."""
+    """The sandbox the cases' code runs in; refused while the person keeps commands off, and
+    where the sandbox could read the hidden tests."""
     if not config.permissions.shell_execution:
         raise click.ClickException(
             t(
@@ -53,19 +55,30 @@ def sandbox_ready(config: Config) -> Sandbox:
                 reason=problem,
             )
         )
+    if (folder := bench_code.exposed(sandbox)) is not None:
+        raise click.ClickException(
+            t(
+                "DESMAN is installed in {folder}, which the sandbox can read, so the code being "
+                "measured could read the hidden tests. Install DESMAN in your home folder.",
+                folder=folder,
+            )
+        )
     return sandbox
 
 
 def run_code(
-    store: Store, config: Config, model: str | None, *, as_json: bool = False
+    store: Store, config: Config, model: str | None, *, as_json: bool = False, warn: bool = True
 ) -> dict[str, Any]:
-    """Run the cases on a database of their own next to the person's, keep the outcome in
-    theirs, and return it."""
+    """Run the cases on a database of their own next to the person's, keep each judged case
+    in theirs as it ends, and return the run. `warn`: say first that it spends quota (the
+    chat has said so in its window)."""
     label = None if model is None else valid_label(model, config)
     provider, model_id = (None, None) if label is None else label.split("/", 1)
     runs.guard(store)
     sandbox = sandbox_ready(config)
-    ui.warn(notice(label), stderr=as_json)
+    if warn:
+        ui.warn(notice(label), stderr=as_json)
+    keep = bench_code.Keeper(store.conn, bench_code.VERSION, "real")
     # Next to the person's database and workspaces: every sandbox backend can reach it.
     home = workspace_root_for(store.conn).parent
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -84,15 +97,19 @@ def run_code(
                 provider=provider,
                 model=model_id,
                 calls_conn=store.conn,
+                load=lambda: load_config().load(),
+                keep=keep,
             )
     except router.NoProvider as e:
         raise click.ClickException(str(e)) from e
-    number = bench_code.record(store.conn, result)
+    except PolicyError as e:
+        raise click.ClickException(t("Cannot use the tool policy: {error}", error=e)) from e
     return {
-        "run": number,
+        "run": keep.run,
         "version": result.version,
         "solved": result.solved,
         "total": len(result.cases),
+        "stopped": result.stopped,
         "cases": [case.model_dump(mode="json") for case in result.cases],
     }
 
@@ -124,6 +141,15 @@ def print_run(data: dict[str, Any]) -> None:
         )
     ui.out(table)
     ui.note(t("Solved: {solved} of {total}.", solved=data["solved"], total=data["total"]))
+    if data["stopped"]:
+        ui.warn(
+            t(
+                "A provider’s limit paused a task, so the run stopped there. Try again later "
+                "or name another model."
+            )
+        )
+    if any(not case["judged"] for case in data["cases"]):
+        ui.note(t("Cases that say nothing about the model are not counted in `desman stats`."))
     ui.note(t("`desman stats` shows the share each model solved."))
 
 

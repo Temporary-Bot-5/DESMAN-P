@@ -20,7 +20,9 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -518,7 +520,7 @@ CASES: tuple[CodeCase, ...] = (
     CodeCase(
         "roman",
         "roman.py",
-        "Create the Python file roman.py with two functions. to_roman(number) turns an int from 1 "
+        "Create the Python file roman.py, using only the standard library, with two functions. to_roman(number) turns an int from 1 "
         "to 3999 into an upper-case Roman numeral (4 is IV, 9 is IX, 1994 is MCMXCIV). "
         "from_roman(text) turns such a numeral back into the int, accepting only the canonical "
         "upper-case form that to_roman produces. Both raise ValueError for anything else: numbers "
@@ -529,7 +531,7 @@ CASES: tuple[CodeCase, ...] = (
     CodeCase(
         "intervals",
         "intervals.py",
-        "Create the Python file intervals.py with a function merge(intervals). It takes a list of "
+        "Create the Python file intervals.py, using only the standard library, with a function merge(intervals). It takes a list of "
         "(start, end) pairs of numbers, in any order, and returns a new list of (start, end) "
         "tuples sorted by start in which overlapping intervals, and intervals that touch (one "
         "ends where the next starts), are merged into one. The input list is not changed; an "
@@ -541,7 +543,7 @@ CASES: tuple[CodeCase, ...] = (
     CodeCase(
         "calc",
         "calc.py",
-        "Create the Python file calc.py with a function evaluate(expression) that computes an "
+        "Create the Python file calc.py, using only the standard library, with a function evaluate(expression) that computes an "
         "arithmetic expression given as a string: non-negative integer and decimal numbers "
         "(like 12 or 3.5), the operators + - * /, unary minus, and parentheses, with the usual "
         "precedence (* and / before + and -, left to right within a level); spaces are allowed "
@@ -554,7 +556,7 @@ CASES: tuple[CodeCase, ...] = (
     CodeCase(
         "lru",
         "lru.py",
-        "Create the Python file lru.py with a class LRUCache(capacity) that keeps at most "
+        "Create the Python file lru.py, using only the standard library, with a class LRUCache(capacity) that keeps at most "
         "capacity items. get(key, default=None) returns the stored value or default, and counts "
         "as a use of the key; put(key, value) adds or replaces a value and counts as a use; when "
         "adding a new key would exceed the capacity, the least recently used key is removed. "
@@ -566,7 +568,7 @@ CASES: tuple[CodeCase, ...] = (
     CodeCase(
         "wordfreq",
         "wordfreq.py",
-        "Create the Python file wordfreq.py with a function top_words(text, n). A word is a run "
+        "Create the Python file wordfreq.py, using only the standard library, with a function top_words(text, n). A word is a run "
         "of letters of any alphabet, and may contain single apostrophes between letters (don't, "
         "rock'n'roll); digits, underscores and other characters separate words. Words are "
         "compared ignoring case and returned in lower case. It returns a list of (word, count) "
@@ -578,7 +580,7 @@ CASES: tuple[CodeCase, ...] = (
     CodeCase(
         "csvstats",
         "csvstats.py",
-        "Create the Python file csvstats.py with a function column_stats(csv_text, column). "
+        "Create the Python file csvstats.py, using only the standard library, with a function column_stats(csv_text, column). "
         "csv_text is CSV text with a header row, quoted the way Python's csv module reads it; "
         "column is a header name. It returns a dict with the keys count, min, max and mean over "
         "the cells of that column that hold a number (an integer or decimal, surrounding spaces "
@@ -607,23 +609,55 @@ class CaseResult(BaseModel):
     """The executor's model on the task's last successful call: whom the case measures."""
     reason: str | None = Field(default=None, max_length=500)
     """Why the hidden tests did not run, or which of them failed (stored as it is, English)."""
+    judged: bool = True
+    """False: the case says nothing about the model, so it is not kept: its task was left
+    unfinished by a provider's limit, or the hidden tests could not run for a reason outside the
+    code (no sandbox, low disk space, a stopped run)."""
 
 
 class Result(BaseModel):
     version: int
     mode: Mode
     cases: list[CaseResult]
+    stopped: bool = False
+    """A provider's limit paused a case: the cases after it were not run."""
 
     @property
     def solved(self) -> int:
         return sum(case.solved for case in self.cases)
 
 
-def access() -> Access:
+def access(read_switches: Callable[[], frozenset[Permission]] | None = None) -> Access:
     """The executor's tools for the cases: the task's workspace and `run_command` in the sandbox,
     never the network or the person's files. The caller has checked that the person's
-    `shell_execution` is on and the sandbox can run."""
-    return Access(default_policy(), Role.EXECUTOR, {Permission.SHELL})
+    `shell_execution` is on and the sandbox can run; `read_switches` (the person's switches,
+    read live) turns `run_command` off as soon as they turn it off. The tool policy is read
+    live too, like any run's."""
+    live = read_switches
+    return Access(
+        default_policy(),
+        Role.EXECUTOR,
+        {Permission.SHELL},
+        read_policy=default_policy,
+        read_switches=None if live is None else (lambda: live() & {Permission.SHELL}),
+    )
+
+
+def exposed(sandbox: Sandbox) -> str | None:
+    """Where the sandbox could read this file (and so the hidden tests and references), or
+    None. bwrap binds the system's folders read-only: DESMAN installed in one of them (a
+    system-wide pip) would show the cases to the code being measured. Docker, WSL and WASI see
+    only the workspace."""
+    if sandbox.backend != "bwrap":
+        return None
+    here = Path(__file__).resolve()
+    for folder in ("/usr", *_SYSTEM_FOLDERS):
+        if here.is_relative_to(folder):
+            return folder
+    return None
+
+
+_SYSTEM_FOLDERS = ("/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc")
 
 
 def run(
@@ -635,10 +669,15 @@ def run(
     provider: str | None = None,
     model: str | None = None,
     calls_conn: sqlite3.Connection | None = None,
+    load: Callable[[], Config] | None = None,
+    keep: Callable[[CaseResult], None] | None = None,
     cases: tuple[CodeCase, ...] = CASES,
 ) -> Result:
     """Plan and work each case on `store` (a database of its own), then run its hidden tests.
-    Real mode uses the person's models (`config`) and records the calls in `calls_conn`."""
+    Real mode uses the person's models (`config`) and records the calls in `calls_conn`.
+    `load` reads the person's config live (their switches); `keep` gets each case as soon as
+    it is judged, so a run that breaks off keeps what it did. A case a provider's limit
+    pauses ends the run."""
     config = config if config is not None else Config()
     tuning = config.tuning if mode == "real" else Tuning()
     if mode == "fake":
@@ -655,8 +694,16 @@ def run(
             cache=False,
             task_conn=store.conn if shared else None,
         )
-    coordinator = runs.coordinator(store, models, access(), config, sandbox=sandbox)
-    results = []
+    live = None if load is None else runs._live_switches(config, load)
+    coordinator = runs.coordinator(store, models, access(live), config, sandbox=sandbox)
+    # Whom a case measures when no executor call of its task succeeded: the named model, or
+    # the one the executor asks first.
+    first = models.first(calls.Role.EXECUTOR)
+    if provider is not None and model is not None:
+        named: tuple[str, str] | None = (provider, model)
+    else:
+        named = None if first is None else (first.provider.id, first.model)
+    results: list[CaseResult] = []
     for case in cases:
         with calls.for_(calls.Purpose(calls.Role.PLANNER)):
             planned = plan(
@@ -665,7 +712,12 @@ def run(
         spec = runs.tuned_spec(planned.spec, tuning)
         task_id = store.create_task(spec, details=planned.details() | {"code_bench": case.id})
         status = coordinator.run(task_id).status
-        results.append(_check(store, sandbox, case, task_id, status))
+        result = _check(store, sandbox, case, task_id, status, named)
+        results.append(result)
+        if keep is not None and result.judged:
+            keep(result)
+        if status is TaskStatus.ACTIVE:
+            return Result(version=VERSION, mode=mode, cases=results, stopped=True)
     return Result(version=VERSION, mode=mode, cases=results)
 
 
@@ -675,43 +727,59 @@ def _check(
     case: CodeCase,
     task_id: str,
     status: TaskStatus,
+    named: tuple[str, str] | None,
 ) -> CaseResult:
     found = store.conn.execute(
         "SELECT provider, model FROM model_calls WHERE task_id = ? AND role = ? "
         "AND error_kind IS NULL ORDER BY seq DESC LIMIT 1",
         (task_id, calls.Role.EXECUTOR.value),
     ).fetchone()
-    who = {"provider": found[0], "model": found[1]} if found is not None else {}
-    base = {"id": case.id, "status": status.value, **who}
+    who = (found[0], found[1]) if found is not None else named
+    base = CaseResult(
+        id=case.id,
+        status=status.value,
+        tested=False,
+        solved=False,
+        provider=None if who is None else who[0],
+        model=None if who is None else who[1],
+        judged=status is not TaskStatus.ACTIVE,
+    )
     workspace = Workspace(workspace_root_for(store.conn), task_id)
     if not workspace.exists(case.file):
-        return CaseResult(**base, tested=False, solved=False, reason=f"{case.file} not written")
+        return base.model_copy(update={"reason": f"{case.file} not written"})
     [*_, last] = store.list_subtasks(task_id)
     run: ReviewTestRun = runs._run_review_tests(sandbox, last, workspace, case.tests, 1)
-    verified = run.ran and not run.report_missing and not run.report_unverified
-    if not verified:
-        why = (
-            run.reason_not_run
-            or run.collection_setup_error
-            or ("the hidden tests timed out" if run.timed_out else "no verified test report")
+    if run.sandbox_unavailable or run.disk_low or run.stopped or not run.ran:
+        why = run.reason_not_run or run.stopped or "the hidden tests could not run"
+        # The code's own doing (a package outside the standard library, files over the
+        # sandbox's quota) counts against it; anything else says nothing about the model.
+        own = run.ran is False and bool(run.missing_packages or run.copy_over_quota)
+        return base.model_copy(
+            update={"reason": why[:500], "judged": base.judged and own and not run.disk_low}
         )
-        return CaseResult(**base, tested=False, solved=False, reason=why[:500])
     failed = run.failed + run.errors
-    passed = run.exit_code == 0 and failed == 0 and run.passed > 0
-    failure = (
-        run.executor_setup_error
-        or run.script_import_error
-        or (run.hang and "the code hung")
-        or ("failing: " + ", ".join(run.failing) if run.failing else "the hidden tests failed")
-    )
-    reason = None if passed else failure[:500]
-    return CaseResult(
-        **base,
-        tested=True,
-        solved=passed and status is TaskStatus.DONE,
-        passed=run.passed,
-        failed=failed,
-        reason=reason,
+    verified = not run.report_missing and not run.report_unverified
+    passed = verified and run.exit_code == 0 and failed == 0 and run.passed > 0
+    if passed:
+        reason = None
+    elif run.timed_out or run.hang:
+        reason = "the code hung: the hidden tests timed out"
+    elif not verified:
+        reason = "no verified test report: the code under test crashed or interfered"
+    else:
+        reason = (
+            run.executor_setup_error
+            or run.script_import_error
+            or ("failing: " + ", ".join(run.failing) if run.failing else "the hidden tests failed")
+        )
+    return base.model_copy(
+        update={
+            "tested": True,
+            "solved": passed and status is TaskStatus.DONE,
+            "passed": run.passed,
+            "failed": max(failed, 0 if passed else 1),
+            "reason": None if reason is None else reason[:500],
+        }
     )
 
 
@@ -762,19 +830,30 @@ def fake() -> FakeLLM:
 # ── Keeping runs ─────────────────────────────────────────────────────────────
 
 
-def record(conn: sqlite3.Connection, result: Result) -> int:
-    """Keep a run's cases in the person's database (`code_checks`, append-only); returns the
-    run's number. `desman stats` reads them (`core.stats.code_shares`)."""
-    with db.transaction(conn):
-        run = conn.execute("SELECT COALESCE(MAX(run), 0) + 1 FROM code_checks").fetchone()[0]
-        conn.executemany(
-            "INSERT INTO code_checks (run, version, mode, case_id, status, tested, solved, "
-            "passed, failed, provider, model, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [
+class Keeper:
+    """Keeps a run's judged cases in the person's database (`code_checks`, append-only), each
+    as soon as it is judged; `desman stats` reads them (`core.stats.code_shares`)."""
+
+    def __init__(self, conn: sqlite3.Connection, version: int, mode: Mode) -> None:
+        self.conn = conn
+        self.version = version
+        self.mode = mode
+        self.run: int | None = None
+        """The run's number, given with its first case."""
+
+    def __call__(self, case: CaseResult) -> None:
+        with db.transaction(self.conn):
+            if self.run is None:
+                row = self.conn.execute("SELECT COALESCE(MAX(run), 0) + 1 FROM code_checks")
+                self.run = int(row.fetchone()[0])
+            self.conn.execute(
+                "INSERT INTO code_checks (run, version, mode, case_id, status, tested, solved, "
+                "passed, failed, provider, model, reason) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
-                    run,
-                    result.version,
-                    result.mode,
+                    self.run,
+                    self.version,
+                    self.mode,
                     case.id,
                     case.status,
                     int(case.tested),
@@ -784,8 +863,14 @@ def record(conn: sqlite3.Connection, result: Result) -> int:
                     case.provider,
                     case.model,
                     case.reason,
-                )
-                for case in result.cases
-            ],
-        )
-    return int(run)
+                ),
+            )
+
+
+def record(conn: sqlite3.Connection, result: Result) -> int | None:
+    """Keep a finished run's judged cases; returns the run's number (None: nothing judged)."""
+    keeper = Keeper(conn, result.version, result.mode)
+    for case in result.cases:
+        if case.judged:
+            keeper(case)
+    return keeper.run

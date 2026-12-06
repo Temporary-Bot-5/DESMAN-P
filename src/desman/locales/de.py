@@ -2510,6 +2510,9 @@ MESSAGES.update(
 # ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
 MESSAGES.update(
     {
+        "DESMAN is installed in {folder}, which the sandbox can read, so the code being measured could read the hidden tests. Install DESMAN in your home folder.": "DESMAN ist in {folder} installiert, das die Sandbox lesen kann; der gemessene Code könnte also die versteckten Tests lesen. Installieren Sie DESMAN in Ihrem Home-Ordner.",
+        "A provider’s limit paused a task, so the run stopped there. Try again later or name another model.": "Das Limit eines Anbieters hat eine Aufgabe pausiert, daher endete der Lauf dort. Versuchen Sie es später oder nennen Sie ein anderes Modell.",
+        "Cases that say nothing about the model are not counted in `desman stats`.": "Fälle, die nichts über das Modell aussagen, werden in `desman stats` nicht gezählt.",
         "Code tasks with hidden tests": "Code-Aufgaben mit versteckten Tests",
         "Hidden tests": "Versteckte Tests",
         "Measure how well DESMAN works.": "Messen, wie gut DESMAN arbeitet.",

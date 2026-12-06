@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import shutil
+import os
 import sqlite3
 import subprocess
 import sys
@@ -23,6 +23,8 @@ from desman.core.sandbox import Sandbox
 from desman.core.stats import code_shares
 from desman.core.store import Store
 from desman.core.workspace import Workspace
+from desman.llm.fake import FakeLLM, RateLimit
+from desman.planner import PLAN
 from helpers import make_config
 
 # ── The cases themselves ─────────────────────────────────────────────────────
@@ -128,25 +130,69 @@ def test_hidden_tests_never_reach_a_model(store: Store, monkeypatch: pytest.Monk
 
 
 @pytest.mark.parametrize(
-    ("run", "tested", "solved", "reason"),
+    ("run", "tested", "solved", "judged", "reason"),
     [
-        (ReviewTestRun(ran=True, exit_code=0, passed=3), True, True, None),
+        (ReviewTestRun(ran=True, exit_code=0, passed=3), True, True, True, None),
         (
             ReviewTestRun(ran=True, exit_code=1, passed=2, failed=1, failing=["test_a::x"]),
             True,
             False,
+            True,
             "failing: test_a::x",
         ),
         (
             ReviewTestRun(ran=True, exit_code=1, errors=1, executor_setup_error="SyntaxError"),
             True,
             False,
+            True,
             "SyntaxError",
         ),
-        (ReviewTestRun(ran=True, exit_code=0, passed=0), True, False, "the hidden tests failed"),
-        (ReviewTestRun(ran=True, report_unverified=True, passed=9), False, False, "no verified"),
-        (ReviewTestRun(ran=True, timed_out=True, report_missing=True), False, False, "timed out"),
-        (ReviewTestRun(ran=False, reason_not_run="no sandbox"), False, False, "no sandbox"),
+        (
+            ReviewTestRun(ran=True, exit_code=0, passed=0),
+            True,
+            False,
+            True,
+            "the hidden tests failed",
+        ),
+        (
+            ReviewTestRun(ran=True, exit_code=0, report_unverified=True, passed=9),
+            True,
+            False,
+            True,
+            "no verified",
+        ),
+        (
+            ReviewTestRun(ran=True, timed_out=True, report_missing=True),
+            True,
+            False,
+            True,
+            "timed out",
+        ),
+        # The code's own doing counts against it.
+        (
+            ReviewTestRun(ran=False, reason_not_run="needs numpy", missing_packages=["numpy"]),
+            False,
+            False,
+            True,
+            "needs numpy",
+        ),
+        (
+            ReviewTestRun(ran=False, reason_not_run="too large", copy_over_quota="too large"),
+            False,
+            False,
+            True,
+            "too large",
+        ),
+        # Anything else says nothing about the model.
+        (
+            ReviewTestRun(ran=False, reason_not_run="no sandbox", sandbox_unavailable=True),
+            False,
+            False,
+            False,
+            "no sandbox",
+        ),
+        (ReviewTestRun(ran=True, disk_low=True, stopped="low disk"), False, False, False, "low"),
+        (ReviewTestRun(ran=True, stopped="stopped"), False, False, False, "stopped"),
     ],
 )
 def test_what_counts_as_solved(
@@ -155,13 +201,20 @@ def test_what_counts_as_solved(
     run: ReviewTestRun,
     tested: bool,
     solved: bool,
+    judged: bool,
     reason: str | None,
 ) -> None:
     judge(monkeypatch, lambda workspace, module: run)
-    result = bench_code.run(store, "fake", ready_sandbox(monkeypatch), cases=bench_code.CASES[:1])
+    kept: list[bench_code.CaseResult] = []
+    result = bench_code.run(
+        store, "fake", ready_sandbox(monkeypatch), cases=bench_code.CASES[:1], keep=kept.append
+    )
     [case] = result.cases
-    assert (case.tested, case.solved) == (tested, solved)
+    assert (case.tested, case.solved, case.judged) == (tested, solved, judged)
     assert case.reason == reason if reason is None else reason in (case.reason or "")
+    assert kept == ([case] if judged else [])
+    if tested and not solved:
+        assert case.failed >= 1
 
 
 def test_a_file_not_written_is_not_solved(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -170,15 +223,80 @@ def test_a_file_not_written_is_not_solved(store: Store, monkeypatch: pytest.Monk
     result = bench_code.run(store, "fake", ready_sandbox(monkeypatch), cases=(other,))
     [case] = result.cases
     assert not case.tested and not case.solved and case.reason == "other.py not written"
-    assert seen == []
+    assert case.judged and seen == []
 
 
-@pytest.mark.skipif(shutil.which("bwrap") is None, reason="needs bubblewrap")
+def test_a_paused_case_ends_the_run_unjudged(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    judge(monkeypatch, lambda workspace, module: ReviewTestRun(ran=True, exit_code=0, passed=1))
+    step = {"description": "d", "acceptance_criteria": "c", "kind": "code", "depends_on": []}
+    fake = (
+        FakeLLM(name="fake")
+        .on(PLAN, json.dumps({"subtasks": [step]}), repeat_last=True)
+        .on("Execute", RateLimit(retry_after=3600), repeat_last=True)
+    )
+    monkeypatch.setattr(bench_code, "fake", lambda: fake)
+    kept: list[bench_code.CaseResult] = []
+    result = bench_code.run(store, "fake", ready_sandbox(monkeypatch), keep=kept.append)
+    assert result.stopped and len(result.cases) == 1 and kept == []
+    [case] = result.cases
+    assert case.status == "active" and not case.judged
+
+
+def test_a_case_without_a_good_executor_call_counts_for_the_named_model(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    judge(monkeypatch, lambda workspace, module: ReviewTestRun(ran=True, exit_code=0, passed=1))
+    other = bench_code.CodeCase("other", "other.py", "Explain what a list is.", "", "")
+    monkeypatch.setattr(runs, "models", lambda *a, **k: runs.Models(bench_code.fake(), None))
+    result = bench_code.run(
+        store,
+        "real",
+        ready_sandbox(monkeypatch),
+        provider="groq",
+        model="m1",
+        cases=(other,),
+    )
+    [case] = result.cases
+    assert (case.provider, case.model) == ("groq", "m1")
+
+
+def test_switches_are_read_live() -> None:
+    from desman.core.policy import Permission
+    from desman.core.tools import builtin_registry
+
+    on = {Permission.SHELL, Permission.NETWORK}
+    access = bench_code.access(lambda: frozenset(on))
+    run_command = builtin_registry().get("run_command")
+    web = builtin_registry().get("web_search")
+    assert run_command is not None and web is not None
+    assert access.refusal(run_command) is None
+    assert access.refusal(web) is not None  # never the network, whatever the person allows
+    on.clear()
+    assert access.refusal(run_command) is not None
+
+
+def test_cases_hidden_where_the_sandbox_could_read_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Box:
+        backend = "bwrap"
+
+    box: Any = Box()
+    monkeypatch.setattr(bench_code, "__file__", "/usr/lib/python3/dist-packages/x/bench_code.py")
+    assert bench_code.exposed(box) == "/usr"
+    Box.backend = "docker"
+    assert bench_code.exposed(box) is None
+    Box.backend = "bwrap"
+    monkeypatch.setattr(bench_code, "__file__", "/home/someone/desman/src/desman/bench_code.py")
+    assert bench_code.exposed(box) is None
+
+
+PROBLEM = Sandbox().unavailable() if sys.platform.startswith("linux") else "Linux only"
+if PROBLEM is not None and os.environ.get("DESMAN_REQUIRE_SANDBOX"):  # set in CI
+    raise RuntimeError(f"DESMAN_REQUIRE_SANDBOX is set, but there is no sandbox: {PROBLEM}")
+
+
+@pytest.mark.skipif(PROBLEM is not None, reason=f"no sandbox here: {PROBLEM}")
 def test_fake_run_in_the_real_sandbox(store: Store) -> None:
-    sandbox = Sandbox()
-    if sandbox.unavailable() is not None:
-        pytest.skip(sandbox.unavailable() or "")
-    result = bench_code.run(store, "fake", sandbox, cases=bench_code.CASES[:2])
+    result = bench_code.run(store, "fake", Sandbox(), cases=bench_code.CASES[:2])
     assert [c.solved for c in result.cases] == [True, True]
     assert result.cases[0].passed == 28
 
@@ -296,12 +414,11 @@ def test_command_runs_records_and_stats_show_the_share(monkeypatch: pytest.Monke
             mode=mode,
             folder=Path(store.conn.execute("PRAGMA database_list").fetchone()[2]).parent,
         )
-        assert kwargs["calls_conn"] is not store.conn
-        return bench_code.Result(
-            version=bench_code.VERSION,
-            mode="real",
-            cases=[case("roman", True), case("calc", False)],
-        )
+        assert kwargs["calls_conn"] is not store.conn and kwargs["load"]().permissions
+        cases = [case("roman", True), case("calc", False)]
+        for each in cases:
+            kwargs["keep"](each)
+        return bench_code.Result(version=bench_code.VERSION, mode="real", cases=cases)
 
     monkeypatch.setattr(bench_code, "run", run)
     result = desman("bench", "code", "groq/m1", "--json")
