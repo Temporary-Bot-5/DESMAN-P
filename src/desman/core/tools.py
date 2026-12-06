@@ -159,9 +159,20 @@ class Tool(Generic[A]):
         }
 
 
-_SUBSCHEMA: Final = ("items", "additionalProperties", "not", "contains")
+_SUBSCHEMA: Final = (
+    "items",
+    "additionalProperties",
+    "not",
+    "contains",
+    "if",
+    "then",
+    "else",
+    "propertyNames",
+    "unevaluatedProperties",
+    "unevaluatedItems",
+)
 _SUBSCHEMAS: Final = ("anyOf", "allOf", "oneOf", "prefixItems")
-_NAMED_SUBSCHEMAS: Final = ("properties", "$defs", "patternProperties")
+_NAMED_SUBSCHEMAS: Final = ("properties", "$defs", "patternProperties", "dependentSchemas")
 
 
 def _compact_schema(schema: Any) -> Any:
@@ -175,16 +186,22 @@ def _compact_schema(schema: Any) -> Any:
     for key, value in schema.items():
         if key == "title":
             continue
-        if key in _SUBSCHEMA:
+        if key in _SUBSCHEMA and not isinstance(value, list):
             out[key] = _compact_schema(value)
-        elif key in _SUBSCHEMAS and isinstance(value, list):
+        elif key in (*_SUBSCHEMAS, "items") and isinstance(value, list):
             out[key] = [_compact_schema(item) for item in value]
         elif key in _NAMED_SUBSCHEMAS and isinstance(value, dict):
             out[key] = {name: _compact_schema(item) for name, item in value.items()}
         else:
             out[key] = value
     options = out.get("anyOf")
-    if isinstance(options, list) and len(options) == 2 and {"type": "null"} in options:
+    if (
+        isinstance(options, list)
+        and len(options) == 2
+        and {"type": "null"} in options
+        and "default" in out
+        and out["default"] is None  # null only means "left out"
+    ):
         (kept,) = [option for option in options if option != {"type": "null"}]
         if isinstance(kept, dict):
             del out["anyOf"]
@@ -824,7 +841,8 @@ def run_command_tool(sandbox: Sandbox) -> Tool[RunCommandArgs]:
 
     return Tool(
         name=RUN_TOOL,
-        description="Run a program in an isolated sandbox without network (nothing can be "
+        description="Run a program in an isolated sandbox without network or the host's files "
+        "(nothing can be "
         "pip-installed; python3 -m pytest is there). Working directory: the task's workspace "
         "/workspace, whose files stay for later subtasks. Time, memory, file size and the "
         "workspace's files and bytes are limited. The WebAssembly backend runs only python "

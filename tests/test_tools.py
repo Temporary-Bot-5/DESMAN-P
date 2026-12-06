@@ -464,3 +464,30 @@ def test_a_reply_with_a_cut_emoji_escape_and_cyrillic_goes_on_to_the_next_round(
     reply = llm.calls[1].messages[2].content
     assert "Привет" in reply  # unescaped: Cyrillic is not six characters a letter
     reply.encode("utf-8")  # the lone surrogate was replaced, so the request can be sent
+
+
+def test_every_message_sent_after_a_tool_round_is_valid_utf8() -> None:
+    from desman.agents import sendable
+    from desman.llm.base import Message
+
+    clean = Message(role="assistant", content="Earlier call: write_file {'path': 'Привет'}")
+    assert sendable(clean) is clean
+    cut = Message(role="assistant", content="Earlier call: write_file {'path': 'a\ud83d'}")
+    assert sendable(cut).content.encode("utf-8") == b"Earlier call: write_file {'path': 'a?'}"
+
+
+def test_a_meaningful_null_and_nested_schema_keywords_stay_right() -> None:
+    shown = tools_module._compact_schema(
+        {
+            "title": "A",
+            "properties": {
+                "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": 10},
+                "pair": {"items": [{"title": "x", "type": "string"}]},
+            },
+            "if": {"title": "c", "properties": {"limit": {"const": 1}}},
+            "then": {"title": "t"},
+        }
+    )
+    assert "anyOf" in shown["properties"]["limit"]  # null is a value here, not "left out"
+    assert shown["properties"]["pair"] == {"items": [{"type": "string"}]}
+    assert shown["if"] == {"properties": {"limit": {"const": 1}}} and shown["then"] == {}
