@@ -159,19 +159,30 @@ class Tool(Generic[A]):
         }
 
 
+_SUBSCHEMA: Final = ("items", "additionalProperties", "not", "contains")
+_SUBSCHEMAS: Final = ("anyOf", "allOf", "oneOf", "prefixItems")
+_NAMED_SUBSCHEMAS: Final = ("properties", "$defs", "patternProperties")
+
+
 def _compact_schema(schema: Any) -> Any:
     """A JSON schema without what tells a model nothing: generated titles, and `anyOf` with null
-    for an optional argument (its default null says it may be left out). Arguments are still
-    validated against the full model."""
-    if isinstance(schema, list):
-        return [_compact_schema(item) for item in schema]
+    for an optional argument (its default null says it may be left out). Only schema keywords
+    are walked: data (default, enum, const, examples) and property names stay as they are.
+    Arguments are still validated against the full model."""
     if not isinstance(schema, dict):
         return schema
-    out = {k: _compact_schema(v) for k, v in schema.items() if k != "title"}
-    if "properties" in schema:  # property names are data here, never schema keywords
-        out["properties"] = {
-            name: _compact_schema(value) for name, value in schema["properties"].items()
-        }
+    out: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key == "title":
+            continue
+        if key in _SUBSCHEMA:
+            out[key] = _compact_schema(value)
+        elif key in _SUBSCHEMAS and isinstance(value, list):
+            out[key] = [_compact_schema(item) for item in value]
+        elif key in _NAMED_SUBSCHEMAS and isinstance(value, dict):
+            out[key] = {name: _compact_schema(item) for name, item in value.items()}
+        else:
+            out[key] = value
     options = out.get("anyOf")
     if isinstance(options, list) and len(options) == 2 and {"type": "null"} in options:
         (kept,) = [option for option in options if option != {"type": "null"}]
