@@ -644,7 +644,9 @@ class _ToolHistory:
             )
 
         self.rounds.append(latest)
-        self.replies.append(Message(role="assistant", content=json.dumps(reply)))
+        self.replies.append(
+            Message(role="assistant", content=json.dumps(reply, ensure_ascii=False))
+        )
         earlier = [entry for batch in self.rounds[:-1] for entry in batch]
         latest_run = next(
             (entry for entry in reversed(earlier + latest) if entry.call.tool == RUN_TOOL),
@@ -1268,7 +1270,7 @@ def _ask(llm: LLM, system: str, heading: str, payload: dict[str, Any], schema: t
 
 
 def _request(system: str, heading: str, payload: dict[str, Any], temperature: float) -> Request:
-    body = json.dumps(payload, ensure_ascii=False, indent=2)
+    body = json.dumps(payload, ensure_ascii=False)
     return Request(
         messages=[
             Message(role="system", content=system),
