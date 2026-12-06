@@ -269,8 +269,8 @@ REVIEWER_EVIDENCE = (
     "of the subtasks it depends on, the nodes of DESMAN's knowledge tree it was given, and "
     "what the tools returned to the executor in this attempt; earlier web lookups marked "
     "earlier_attempt count too. You have no tools yourself. Evidence may be newer than what "
-    "you know: only the evidence decides facts about the world. Never reject one as future, "
-    "unreleased or outdated. Never decide from memory that something does not exist."
+    "you know: only the evidence decides facts about the world. Never reject a fact the "
+    "evidence shows as future, unreleased or outdated. Never decide from memory that something does not exist."
     " Every specific fact about the world the result states (a price, time, date, figure, "
     "availability, quote, name of an offer, link) must be found in the evidence, and so must "
     "what only a tool could tell (what running code or a command printed, what a file holds, "
@@ -287,7 +287,7 @@ REVIEWER_EVIDENCE = (
     "feature or product does not exist or is unsupported, made without evidence and with no "
     "web lookup attempt at all for this subtask, is retry; if lookups were attempted (even "
     "failed or no engine), a claim marked as from memory is acceptable, and so it is without "
-    "web tools. A lookup subtask with no web lookup attempt "
+    "web tools. A lookup subtask with web tools available but no web lookup attempt "
     "in evidence is retry with feedback: search the web first. Never escalate for that "
     "omission. When "
     "the subtask names a source to read, summarise or quote (an article, page, document or "
@@ -644,9 +644,9 @@ class _ToolHistory:
             )
 
         self.rounds.append(latest)
-        # Unescaped: Cyrillic as \uXXXX costs six times the room (`sendable` on the way out).
+        # Unescaped: Cyrillic as \uXXXX costs six times the room.
         self.replies.append(
-            Message(role="assistant", content=json.dumps(reply, ensure_ascii=False))
+            sendable(Message(role="assistant", content=json.dumps(reply, ensure_ascii=False)))
         )
         earlier = [entry for batch in self.rounds[:-1] for entry in batch]
         latest_run = next(
@@ -1284,7 +1284,7 @@ def _request(system: str, heading: str, payload: dict[str, Any], temperature: fl
     return Request(
         messages=[
             Message(role="system", content=system),
-            Message(role="user", content=f"{heading}:\n{body}"),
+            sendable(Message(role="user", content=f"{heading}:\n{body}")),
         ],
         temperature=temperature,
     )

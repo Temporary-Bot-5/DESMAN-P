@@ -170,9 +170,17 @@ _SUBSCHEMA: Final = (
     "propertyNames",
     "unevaluatedProperties",
     "unevaluatedItems",
+    "additionalItems",
+    "contentSchema",
 )
 _SUBSCHEMAS: Final = ("anyOf", "allOf", "oneOf", "prefixItems")
-_NAMED_SUBSCHEMAS: Final = ("properties", "$defs", "patternProperties", "dependentSchemas")
+_NAMED_SUBSCHEMAS: Final = (
+    "properties",
+    "$defs",
+    "patternProperties",
+    "dependentSchemas",
+    "dependencies",
+)
 
 
 def _compact_schema(schema: Any) -> Any:
