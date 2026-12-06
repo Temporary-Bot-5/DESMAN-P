@@ -2783,5 +2783,7 @@ MESSAGES.update(
         "Checking the answer against DESMAN's notes": "Сверяю ответ с заметками DESMAN",
         "Reading DESMAN's notes: {names}": "Читаю заметки DESMAN: {names}",
         "Copied": "Скопировано",
+        "Other… (type it)": "Другое… (ввести)",
+        "{argument} cannot start with a dash or hold a line break or a double quote here: type the whole command instead.": "{argument} здесь не может начинаться с дефиса или содержать перенос строки или двойную кавычку: введите команду целиком.",
     }
 )

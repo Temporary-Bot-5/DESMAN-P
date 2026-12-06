@@ -47,6 +47,17 @@ function text(tag, value, parent) {
 }
 
 // Linkify text nodes only; Rich HTML has already been escaped by the server.
+// An address in prose ends before closing punctuation: "(https://a.b/c)." links a.b/c, while
+// a bracket the address opened itself (wiki/Foo_(bar)) stays part of it.
+function linkEnd(url) {
+  for (;;) {
+    const last = url.at(-1);
+    if (".,;:!?".includes(last)) url = url.slice(0, -1);
+    else if (last === ")" && url.split("(").length < url.split(")").length) url = url.slice(0, -1);
+    else return url;
+  }
+}
+
 function linkify(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = [];
@@ -61,10 +72,12 @@ function linkify(root) {
     let last = 0;
     const fragment = document.createDocumentFragment();
     while ((match = regex.exec(node.data))) {
+      const url = linkEnd(match[0]);
+      regex.lastIndex = match.index + url.length;
       fragment.append(document.createTextNode(node.data.slice(last, match.index)));
       const a = document.createElement("a");
-      a.href = match[0];
-      a.textContent = match[0];
+      a.href = url;
+      a.textContent = url;
       a.rel = "noopener noreferrer";
       a.target = "_blank";
       fragment.append(a);
@@ -691,9 +704,10 @@ async function poll() {
   function updateThinking() {
     if (sessionRejected || !thinkingLine || thinkingSince == null) return;
     const seconds = Math.max(0, Math.floor(Date.now() / 1000 - thinkingSince));
+    // Functions, so "$&" or "{seconds}" inside the activity stay as they are.
     thinkingLine.lastElementChild.textContent = words.thinking
-      .replace("{activity}", thinkingActivity || words.thinking_default)
-      .replace("{seconds}", seconds);
+      .replace("{seconds}", () => String(seconds))
+      .replace("{activity}", () => thinkingActivity || words.thinking_default);
   }
 
   const thinkingTimer = setInterval(updateThinking, 250);

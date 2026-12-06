@@ -2550,5 +2550,7 @@ MESSAGES.update(
         "Checking the answer against DESMAN's notes": "Sprawdzam odpowiedź w notatkach DESMAN",
         "Reading DESMAN's notes: {names}": "Czytam notatki DESMAN: {names}",
         "Copied": "Skopiowano",
+        "Other… (type it)": "Inne… (wpisz)",
+        "{argument} cannot start with a dash or hold a line break or a double quote here: type the whole command instead.": "{argument} nie może tu zaczynać się od myślnika ani zawierać podziału wiersza lub cudzysłowu: wpisz całe polecenie.",
     }
 )

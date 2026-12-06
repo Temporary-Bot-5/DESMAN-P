@@ -12,7 +12,7 @@ import pytest
 from click.testing import CliRunner
 
 from conftest import FakeClock
-from desman import actions, commands, ui
+from desman import actions, commands, global_cli, ui
 from desman.chat import Chat
 from desman.cli import cli
 from desman.config import Config, open_config
@@ -1073,7 +1073,7 @@ def test_typed_command_offers_recent_tasks(
 
     monkeypatch.setattr(ui, "select", select)
     Chat(sessions)._typed("task pin")
-    assert [c.value for c in offered] == [task_id]
+    assert [c.value for c in offered][:-1] == [task_id]  # and "Other… (type it)"
     assert "\x1b" not in offered[0].label
 
 
@@ -1082,3 +1082,35 @@ def test_cli_missing_argument_lists_values() -> None:
     assert result.exit_code == 2
     assert "Missing argument 'PROVIDER'" in result.output
     assert "Choose from:" in result.output and "groq" in result.output
+
+
+def test_typed_command_picker_lets_another_value_be_typed(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    typed: list[str] = []
+    lent = open_config().load()
+    lent.network.donated["ollama"] = global_cli.DEFAULT_DONATION
+    open_config().save(lent)
+
+    def select(question: str, choices: Any, default: Any = None) -> Any:
+        assert [c.value for c in choices][0] == "ollama"  # what is lent, not every key
+        return choices[-1].value  # "Other… (type it)"
+
+    def text(question: str, default: str = "") -> str:
+        typed.append(question)
+        return "-x"
+
+    monkeypatch.setattr(ui, "select", select)
+    monkeypatch.setattr(ui, "text", text)
+    Chat(sessions)._typed("global undonate")
+    assert typed == ["/global undonate needs PROVIDER. Type it:"]
+
+
+def test_keys_remove_without_keys_asks_for_text(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+    monkeypatch.setattr(ui, "select", lambda *a, **k: pytest.fail("no key to choose from"))
+    monkeypatch.setattr(ui, "text", lambda question, default="": asked.append(question) or "")
+    Chat(sessions)._typed("keys remove")
+    assert asked == ["/keys remove needs PROVIDER. Type it:"]

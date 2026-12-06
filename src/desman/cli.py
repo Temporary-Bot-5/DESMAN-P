@@ -158,7 +158,11 @@ class DesmanGroup(click.Group):
             or exc.message
         ):
             return exc
-        path = (exc.ctx or ctx).command_path.split()[1:]
+        path: list[str] = []
+        level: click.Context | None = exc.ctx or ctx
+        while level is not None and level.parent is not None:  # the program's own name left out
+            path.insert(0, level.info_name or "")
+            level = level.parent
         try:
             config = open_config().load()
         except (ConfigError, OSError):

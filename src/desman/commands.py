@@ -4043,18 +4043,26 @@ def missing_choices(
     kind = param.type
     if isinstance(kind, click.Choice):
         return [ui.Choice(str(c), str(c)) for c in kind.choices]
-    if param.name == "provider" and command in {
-        "keys add",
-        "keys remove",
-        "global donate",
-        "global undonate",
-        "global quota",
-    }:
+    if param.name == "provider" and command in {"keys add", "keys remove"}:
         keyed = [p for p in providers.CLOUD + providers.SERVICES if p.key_env is not None]
-        if command != "keys add" and config is not None:
-            held = [p for p in keyed if p.key_env and config.api_keys.get(p.key_env)]
-            keyed = held or keyed
+        if command == "keys remove":  # only the providers with a key to remove
+            keyed = [
+                p for p in keyed if config is not None and config.api_keys.get(p.key_env or "")
+            ]
         return [ui.Choice(p.name, p.id, hint=p.id) for p in keyed]
+    if param.name == "provider" and command in {"global undonate", "global quota"}:
+        lent = [] if config is None else list(config.network.donated)
+        return [ui.Choice(name, name) for name in lent]
+    if param.name == "provider" and command == "global donate" and config is not None:
+        search = providers.find_keyed(protocol.SEARCH_PROVIDER)
+        offered: list[ui.Choice] = []
+        for p in (*providers.PROVIDERS, search):
+            try:
+                global_cli.donatable(config, p.id)
+            except click.ClickException:
+                continue
+            offered.append(ui.Choice(p.name, p.id, hint=p.id))
+        return offered
     if param.name == "task" and conn is not None:
         rows = conn.execute(
             "SELECT id, goal FROM tasks WHERE hidden_at IS NULL "

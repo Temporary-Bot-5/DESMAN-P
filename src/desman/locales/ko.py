@@ -2367,5 +2367,7 @@ MESSAGES.update(
         "Checking the answer against DESMAN's notes": "DESMAN 노트와 답변을 대조하는 중",
         "Reading DESMAN's notes: {names}": "DESMAN 노트를 읽는 중: {names}",
         "Copied": "복사됨",
+        "Other… (type it)": "기타… (직접 입력)",
+        "{argument} cannot start with a dash or hold a line break or a double quote here: type the whole command instead.": "{argument}은(는) 여기서 하이픈으로 시작하거나 줄바꿈, 큰따옴표를 포함할 수 없습니다. 명령 전체를 입력하세요.",
     }
 )

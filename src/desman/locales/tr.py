@@ -2399,5 +2399,7 @@ MESSAGES.update(
         "Checking the answer against DESMAN's notes": "Yanıt DESMAN notlarıyla karşılaştırılıyor",
         "Reading DESMAN's notes: {names}": "DESMAN notları okunuyor: {names}",
         "Copied": "Kopyalandı",
+        "Other… (type it)": "Diğer… (yazın)",
+        "{argument} cannot start with a dash or hold a line break or a double quote here: type the whole command instead.": "{argument} burada tireyle başlayamaz, satır sonu veya çift tırnak içeremez: komutun tamamını yazın.",
     }
 )

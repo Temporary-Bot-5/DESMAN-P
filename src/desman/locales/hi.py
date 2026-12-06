@@ -2490,5 +2490,7 @@ MESSAGES.update(
         "Checking the answer against DESMAN's notes": "उत्तर को DESMAN के नोट्स से मिला रहा है",
         "Reading DESMAN's notes: {names}": "DESMAN के नोट्स पढ़ रहा है: {names}",
         "Copied": "कॉपी हो गया",
+        "Other… (type it)": "अन्य… (लिखें)",
+        "{argument} cannot start with a dash or hold a line break or a double quote here: type the whole command instead.": "{argument} यहाँ डैश से शुरू नहीं हो सकता, न उसमें लाइन ब्रेक या डबल कोट हो सकता है: पूरा कमांड लिखें।",
     }
 )

@@ -2509,5 +2509,7 @@ MESSAGES.update(
         "Checking the answer against DESMAN's notes": "Vérifie la réponse dans les notes de DESMAN",
         "Reading DESMAN's notes: {names}": "Lit les notes de DESMAN : {names}",
         "Copied": "Copié",
+        "Other… (type it)": "Autre… (le saisir)",
+        "{argument} cannot start with a dash or hold a line break or a double quote here: type the whole command instead.": "{argument} ne peut pas commencer par un tiret ni contenir de saut de ligne ou de guillemet double ici : tapez la commande entière.",
     }
 )

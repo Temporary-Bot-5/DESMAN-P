@@ -537,3 +537,30 @@ assert.equal(lineSend.dataset.stop, ''); assert.equal(lineSend.title, 'Send');
         encoding="utf-8",
     )
     subprocess.run([node, str(script)], check=True)
+
+
+def test_linkify_leaves_closing_punctuation_out_of_an_address(tmp_path: Path) -> None:
+    """A reply's "docs (https://a.b/c)." links https://a.b/c, not "https://a.b/c).";
+    a bracket the address opened itself stays."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is needed for the browser regression")
+    source = Path("src/desman/gui/static/app.js").read_text(encoding="utf-8")
+    start = source.index("function linkEnd(url)")
+    end = source[start : source.index("\n}\n", start) + 3]
+    script = tmp_path / "links.cjs"
+    script.write_text(
+        'const assert = require("node:assert/strict");\n'
+        + end
+        + """
+assert.equal(linkEnd('https://a.b/c).'), 'https://a.b/c');
+assert.equal(linkEnd('https://a.b/c)'), 'https://a.b/c');
+assert.equal(linkEnd('https://en.wikipedia.org/wiki/Foo_(bar)'), 'https://en.wikipedia.org/wiki/Foo_(bar)');
+assert.equal(linkEnd('https://a.b/c?x=1'), 'https://a.b/c?x=1');
+""",
+        encoding="utf-8",
+    )
+    subprocess.run([node, str(script)], check=True)

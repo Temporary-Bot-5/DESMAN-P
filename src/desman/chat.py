@@ -1423,13 +1423,19 @@ class Chat:
         command = ctx.info_name
         name = param.human_readable_name
         options = commands.missing_choices(command, param, config, self.store.conn)
+        other = object()  # the values offered are not all there are: one can be typed
+        if options and not isinstance(param.type, click.Choice):
+            options = [*options, ui.Choice(t("Other… (type it)"), other)]
         try:
-            if options:
-                value = ui.select(
+            value = (
+                ui.select(
                     t("/{command} needs {argument}. Choose one:", command=command, argument=name),
                     options,
                 )
-            else:
+                if options
+                else other
+            )
+            if value is other:
                 value = ui.text(
                     t("/{command} needs {argument}. Type it:", command=command, argument=name)
                 )
@@ -1447,7 +1453,13 @@ class Chat:
         if isinstance(param, FreeText):
             return value
         if value.startswith("-") or ("\n" in value) or (os.name == "nt" and '"' in value):
-            ui.error(message)
+            ui.error(
+                t(
+                    "{argument} cannot start with a dash or hold a line break or a double "
+                    "quote here: type the whole command instead.",
+                    argument=name,
+                )
+            )
             return None
         if os.name != "nt":
             return shlex.quote(value)

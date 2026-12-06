@@ -2500,5 +2500,7 @@ MESSAGES.update(
         "Checking the answer against DESMAN's notes": "Conferindo a resposta com as notas do DESMAN",
         "Reading DESMAN's notes: {names}": "Lendo as notas do DESMAN: {names}",
         "Copied": "Copiado",
+        "Other… (type it)": "Outro… (digitar)",
+        "{argument} cannot start with a dash or hold a line break or a double quote here: type the whole command instead.": "{argument} não pode começar com hífen nem conter quebra de linha ou aspas duplas aqui: digite o comando inteiro.",
     }
 )
