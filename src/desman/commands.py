@@ -3794,6 +3794,8 @@ def for_model(about: bool = True, *, operator_access: bool = True) -> str:
             if not operator_access or not about:
                 continue
         excluded = ("file",) if entry.name == "run" else ()
+        if not about:  # filled in by code for the decision buttons, never by the model
+            excluded += ("if_version",)
         signature = _signature(entry.args, excluded, compact=not about)
         if about:
             # A command without arguments shows none: an empty "{}" ended up in replies.
