@@ -2328,3 +2328,31 @@ MESSAGES.update(
         "This {argument} cannot be added for you: type the whole command instead.": "无法替你添加这个 {argument}：请输入完整命令。",
     }
 )
+
+# ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
+MESSAGES.update(
+    {
+        "The hidden tests could not run (no sandbox, or too little disk space), so the run stopped there. Try again later.": "隐藏测试无法运行（没有沙箱或磁盘空间不足），因此运行在此停止。请稍后再试。",
+        "A provider failed a task (a limit, an outage or a refusal), so the run stopped there. Try again later or name another model.": "提供商导致任务失败（限额、故障或拒绝），因此运行在此停止。请稍后再试或指定其他模型。",
+        "The sandbox paused a task, so the run stopped there. Try again later.": "沙箱暂停了一个任务，因此运行在此停止。请稍后再试。",
+        "shell_execution was turned off, so the run stopped there.": "shell_execution 已关闭，因此运行在此停止。",
+        "DESMAN is installed in {folder}, which the sandbox can read, so the code being measured could read the hidden tests. Install DESMAN in your home folder.": "DESMAN 安装在沙箱可读取的 {folder} 中，被测代码可能读到隐藏测试。请把 DESMAN 安装在你的主目录中。",
+        "A provider’s limit paused a task, so the run stopped there. Try again later or name another model.": "提供商的限额暂停了一个任务，因此运行在此停止。请稍后再试或指定其他模型。",
+        "Cases that say nothing about the model are not counted in `desman stats`.": "不能说明模型情况的用例不计入 `desman stats`。",
+        "Code tasks with hidden tests (newest set, all runs)": "带隐藏测试的代码任务（最新用例集，全部运行）",
+        "Hidden tests": "隐藏测试",
+        "Measure how well DESMAN works.": "衡量 DESMAN 的工作效果。",
+        "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "在你的模型（或指定的一个模型）上运行带隐藏测试的代码任务，并保存结果供 `desman stats` 使用。会消耗提供商的配额；需要 shell_execution 和沙箱。",
+        "Run the code tasks with hidden tests on your models. This spends their quota.": "在你的模型上运行带隐藏测试的代码任务。这会消耗它们的配额。",
+        "Run the code tasks with hidden tests on {model}. This spends its provider’s quota.": "在 {model} 上运行带隐藏测试的代码任务。这会消耗其提供商的配额。",
+        "Solved: {solved} of {total}.": "已解决：{solved}/{total}。",
+        "The code tasks run the code they produce: turn on shell_execution first (`desman permissions`).": "代码任务会运行它们生成的代码：请先开启 shell_execution（`desman permissions`）。",
+        "There is no sandbox to run code in ({reason}). Set it up with `desman sandbox setup`.": "没有可运行代码的沙箱（{reason}）。请用 `desman sandbox setup` 设置。",
+        "`desman stats` shows the share each model solved.": "`desman stats` 会显示每个模型解决的比例。",
+        "not run": "未运行",
+        "runs": "运行次数",
+        "solved": "已解决",
+        "unfinished": "未完成",
+        "{passed} passed, {failed} failed": "{passed} 个通过，{failed} 个失败",
+    }
+)

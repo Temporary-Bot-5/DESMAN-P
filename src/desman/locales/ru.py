@@ -2787,3 +2787,31 @@ MESSAGES.update(
         "This {argument} cannot be added for you: type the whole command instead.": "Этот {argument} нельзя добавить за вас: введите команду целиком.",
     }
 )
+
+# ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
+MESSAGES.update(
+    {
+        "The hidden tests could not run (no sandbox, or too little disk space), so the run stopped there. Try again later.": "Скрытые тесты не удалось запустить (нет песочницы или мало места на диске), поэтому прогон на этом остановлен. Попробуйте позже.",
+        "A provider failed a task (a limit, an outage or a refusal), so the run stopped there. Try again later or name another model.": "Провайдер сорвал задачу (лимит, сбой или отказ), поэтому прогон на ней остановлен. Попробуйте позже или назовите другую модель.",
+        "The sandbox paused a task, so the run stopped there. Try again later.": "Песочница приостановила задачу, поэтому прогон на ней остановлен. Попробуйте позже.",
+        "shell_execution was turned off, so the run stopped there.": "shell_execution выключен, поэтому прогон на этом остановлен.",
+        "DESMAN is installed in {folder}, which the sandbox can read, so the code being measured could read the hidden tests. Install DESMAN in your home folder.": "DESMAN установлен в {folder}, а эту папку видит песочница, так что проверяемый код мог бы прочитать скрытые тесты. Установите DESMAN в домашнюю папку.",
+        "A provider’s limit paused a task, so the run stopped there. Try again later or name another model.": "Лимит провайдера приостановил задачу, поэтому прогон на ней остановлен. Попробуйте позже или назовите другую модель.",
+        "Cases that say nothing about the model are not counted in `desman stats`.": "Случаи, которые ничего не говорят о модели, не учитываются в `desman stats`.",
+        "Code tasks with hidden tests (newest set, all runs)": "Задачи на код со скрытыми тестами (новый набор, все прогоны)",
+        "Hidden tests": "Скрытые тесты",
+        "Measure how well DESMAN works.": "Измерить, насколько хорошо работает DESMAN.",
+        "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "Запустить задачи на код со скрытыми тестами на ваших моделях (или на одной названной модели) и сохранить итог для `desman stats`. Тратит квоту провайдеров; нужны shell_execution и песочница.",
+        "Run the code tasks with hidden tests on your models. This spends their quota.": "Запустить задачи на код со скрытыми тестами на ваших моделях. Это тратит их квоту.",
+        "Run the code tasks with hidden tests on {model}. This spends its provider’s quota.": "Запустить задачи на код со скрытыми тестами на {model}. Это тратит квоту её провайдера.",
+        "Solved: {solved} of {total}.": "Решено: {solved} из {total}.",
+        "The code tasks run the code they produce: turn on shell_execution first (`desman permissions`).": "Задачи на код запускают написанный ими код: сначала включите shell_execution (`desman permissions`).",
+        "There is no sandbox to run code in ({reason}). Set it up with `desman sandbox setup`.": "Нет песочницы для запуска кода ({reason}). Настройте её командой `desman sandbox setup`.",
+        "`desman stats` shows the share each model solved.": "`desman stats` показывает долю решённых каждой моделью.",
+        "not run": "не запускались",
+        "runs": "прогоны",
+        "solved": "решено",
+        "unfinished": "не закончено",
+        "{passed} passed, {failed} failed": "{passed} прошло, {failed} не прошло",
+    }
+)

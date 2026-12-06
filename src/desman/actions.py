@@ -11,9 +11,9 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import click
 from rich.text import Text
@@ -42,6 +42,9 @@ from desman.core.workspace import PathEscapeError, Workspace, workspace_root_for
 from desman.i18n import t, tn
 from desman.llm import hub
 from desman.result_prose import prose_key, unwrap
+
+if TYPE_CHECKING:
+    from desman.bench_code import CodeShare
 
 
 def _newer_database(path: Path) -> click.ClickException:
@@ -868,8 +871,36 @@ def print_cancelled(result: Cancelled) -> None:
 # ── stats ────────────────────────────────────────────────────────────────────
 
 
-def print_stats(stats: Stats, since: str) -> None:
-    """`desman stats` for the person (ROADMAP 5.2); `since` as they gave it (e.g. 7d, all)."""
+def stats_json(stats: Stats, code: list[CodeShare]) -> dict[str, Any]:
+    """`desman stats --json`: the stats of the window and, for all time, the code tasks'
+    share solved by model (`desman bench code`)."""
+    return stats.as_json() | {"code_bench": [asdict(share) for share in code]}
+
+
+def print_code_shares(code: list[CodeShare]) -> None:
+    table = ui.table(
+        t("model"),
+        t("solved"),
+        t("tasks"),
+        "%",
+        t("runs"),
+        title=t("Code tasks with hidden tests (newest set, all runs)"),
+    )
+    for share in code:
+        table.add_row(
+            Text(f"{share.provider}/{share.model}"),
+            str(share.solved),
+            str(share.cases),
+            _share(share.solved, share.cases),
+            str(share.runs),
+        )
+    ui.out("")
+    ui.out(table)
+
+
+def print_stats(stats: Stats, since: str, code: list[CodeShare] | None = None) -> None:
+    """`desman stats` for the person (ROADMAP 5.2); `since` as they gave it (e.g. 7d, all).
+    `code`: the code tasks' share solved by model, for all time (ROADMAP L.7)."""
     everything = since == "all"
     ui.out(
         Text(
@@ -879,6 +910,8 @@ def print_stats(stats: Stats, since: str) -> None:
     )
     if stats.empty:
         ui.note(t("Nothing has run yet.") if everything else t("Nothing ran in that time."))
+        if code:
+            print_code_shares(code)
         return
     if stats.tasks:
         ui.out(
@@ -987,6 +1020,8 @@ def print_stats(stats: Stats, since: str) -> None:
             )
         ui.out("")
         ui.out(table)
+    if code:
+        print_code_shares(code)
 
 
 def _counts(counts: dict[str, int]) -> str:

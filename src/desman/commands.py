@@ -40,6 +40,8 @@ from rich.text import Text
 from desman import (
     actions,
     applying,
+    bench_cli,
+    bench_code,
     config_cli,
     diag_report,
     diagnostics_cli,
@@ -450,6 +452,10 @@ class MasterArgs(Args):
     model: master_cli.MasterInputLabel
 
 
+class BenchCodeArgs(Args):
+    model: master_cli.MasterInputLabel | None = None
+
+
 class ModuleHoldArgs(Args):
     source: str = Field(pattern=r"^(?:[0-9a-f]{12}|ollama|llamacpp)$")
     model: str = Field(pattern=r"^[a-z0-9_-]+/\S+$", max_length=200)
@@ -841,8 +847,9 @@ def _usage(ctx: Context, args: UsageArgs) -> Outcome:
 def _stats(ctx: Context, args: StatsArgs) -> Outcome:
     window = config_cli.parse_window(args.since)
     result = collect(ctx.store.conn, None if window is None else datetime.now(UTC) - window)
-    actions.print_stats(result, args.since)
-    return Outcome(result.as_json())
+    code = bench_code.shares(ctx.store.conn)
+    actions.print_stats(result, args.since, code)
+    return Outcome(actions.stats_json(result, code))
 
 
 def _keys_list(ctx: Context, args: NoArgs) -> Outcome:
@@ -1152,6 +1159,22 @@ def _master_check(ctx: Context, args: MasterArgs) -> Proposal:
         return Outcome(result)
 
     return Proposal([master_cli.check_notice(args.model)], apply)
+
+
+def _bench_code(ctx: Context, args: BenchCodeArgs) -> Proposal:
+    config = ctx.config()
+    label = None if args.model is None else master_cli.valid_label(args.model, config)
+    bench_cli.sandbox_ready(config)
+
+    def apply() -> Outcome:
+        # Warned again here: a typed /bench code runs without a window.
+        result = bench_cli.run_code(ctx.store, ctx.config(), label)
+        bench_cli.print_run(result)
+        # The interlocutor (maybe a model being measured) gets no word of the hidden tests.
+        cases = [{k: v for k, v in c.items() if k != "reason"} for c in result["cases"]]
+        return Outcome(result | {"cases": cases})
+
+    return Proposal([bench_cli.notice(label)], apply)
 
 
 def _master_decision(ctx: Context, args: MasterArgs, *, admit: bool) -> Outcome | Proposal:
@@ -3286,6 +3309,15 @@ CATALOG: tuple[Entry, ...] = (
         MasterArgs,
         Kind.CHANGE,
         lambda ctx, args: _master_decision(ctx, args, admit=False),
+    ),
+    Entry(
+        "bench code",
+        "Run code tasks with hidden tests run by code on the person's models (or one named "
+        "provider/model) and keep the share solved for stats. Spends quota; needs "
+        "shell_execution and the sandbox.",
+        BenchCodeArgs,
+        Kind.CHANGE,
+        _bench_code,
     ),
     Entry(
         "nodes list",

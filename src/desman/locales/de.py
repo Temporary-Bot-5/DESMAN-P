@@ -2506,3 +2506,31 @@ MESSAGES.update(
         "This {argument} cannot be added for you: type the whole command instead.": "Dieses {argument} kann nicht für Sie ergänzt werden: geben Sie den ganzen Befehl ein.",
     }
 )
+
+# ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
+MESSAGES.update(
+    {
+        "The hidden tests could not run (no sandbox, or too little disk space), so the run stopped there. Try again later.": "Die versteckten Tests konnten nicht laufen (keine Sandbox oder zu wenig Speicherplatz), daher endete der Lauf dort. Versuchen Sie es später.",
+        "A provider failed a task (a limit, an outage or a refusal), so the run stopped there. Try again later or name another model.": "Ein Anbieter hat eine Aufgabe scheitern lassen (Limit, Ausfall oder Ablehnung), daher endete der Lauf dort. Versuchen Sie es später oder nennen Sie ein anderes Modell.",
+        "The sandbox paused a task, so the run stopped there. Try again later.": "Die Sandbox hat eine Aufgabe pausiert, daher endete der Lauf dort. Versuchen Sie es später.",
+        "shell_execution was turned off, so the run stopped there.": "shell_execution wurde ausgeschaltet, daher endete der Lauf dort.",
+        "DESMAN is installed in {folder}, which the sandbox can read, so the code being measured could read the hidden tests. Install DESMAN in your home folder.": "DESMAN ist in {folder} installiert, das die Sandbox lesen kann; der gemessene Code könnte also die versteckten Tests lesen. Installieren Sie DESMAN in Ihrem Home-Ordner.",
+        "A provider’s limit paused a task, so the run stopped there. Try again later or name another model.": "Das Limit eines Anbieters hat eine Aufgabe pausiert, daher endete der Lauf dort. Versuchen Sie es später oder nennen Sie ein anderes Modell.",
+        "Cases that say nothing about the model are not counted in `desman stats`.": "Fälle, die nichts über das Modell aussagen, werden in `desman stats` nicht gezählt.",
+        "Code tasks with hidden tests (newest set, all runs)": "Code-Aufgaben mit versteckten Tests (neuester Satz, alle Läufe)",
+        "Hidden tests": "Versteckte Tests",
+        "Measure how well DESMAN works.": "Messen, wie gut DESMAN arbeitet.",
+        "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "Die Code-Aufgaben mit versteckten Tests auf Ihren Modellen (oder einem genannten Modell) ausführen und das Ergebnis für `desman stats` speichern. Verbraucht das Kontingent der Anbieter; benötigt shell_execution und die Sandbox.",
+        "Run the code tasks with hidden tests on your models. This spends their quota.": "Die Code-Aufgaben mit versteckten Tests auf Ihren Modellen ausführen. Das verbraucht deren Kontingent.",
+        "Run the code tasks with hidden tests on {model}. This spends its provider’s quota.": "Die Code-Aufgaben mit versteckten Tests auf {model} ausführen. Das verbraucht das Kontingent seines Anbieters.",
+        "Solved: {solved} of {total}.": "Gelöst: {solved} von {total}.",
+        "The code tasks run the code they produce: turn on shell_execution first (`desman permissions`).": "Die Code-Aufgaben führen den erzeugten Code aus: Schalten Sie zuerst shell_execution ein (`desman permissions`).",
+        "There is no sandbox to run code in ({reason}). Set it up with `desman sandbox setup`.": "Es gibt keine Sandbox, um Code auszuführen ({reason}). Richten Sie sie mit `desman sandbox setup` ein.",
+        "`desman stats` shows the share each model solved.": "`desman stats` zeigt den Anteil, den jedes Modell gelöst hat.",
+        "not run": "nicht ausgeführt",
+        "runs": "Läufe",
+        "solved": "gelöst",
+        "unfinished": "nicht beendet",
+        "{passed} passed, {failed} failed": "{passed} bestanden, {failed} fehlgeschlagen",
+    }
+)

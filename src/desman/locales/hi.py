@@ -2494,3 +2494,31 @@ MESSAGES.update(
         "This {argument} cannot be added for you: type the whole command instead.": "यह {argument} आपके लिए जोड़ा नहीं जा सकता: पूरा कमांड लिखें।",
     }
 )
+
+# ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
+MESSAGES.update(
+    {
+        "The hidden tests could not run (no sandbox, or too little disk space), so the run stopped there. Try again later.": "छिपे परीक्षण नहीं चल सके (सैंडबॉक्स नहीं है या डिस्क में जगह कम है), इसलिए रन वहीं रुक गया। बाद में फिर कोशिश करें।",
+        "A provider failed a task (a limit, an outage or a refusal), so the run stopped there. Try again later or name another model.": "प्रदाता के कारण एक कार्य विफल हुआ (सीमा, रुकावट या इनकार), इसलिए रन वहीं रुक गया। बाद में फिर कोशिश करें या कोई दूसरा मॉडल चुनें।",
+        "The sandbox paused a task, so the run stopped there. Try again later.": "सैंडबॉक्स ने एक कार्य रोक दिया, इसलिए रन वहीं रुक गया। बाद में फिर कोशिश करें।",
+        "shell_execution was turned off, so the run stopped there.": "shell_execution बंद कर दिया गया, इसलिए रन वहीं रुक गया।",
+        "DESMAN is installed in {folder}, which the sandbox can read, so the code being measured could read the hidden tests. Install DESMAN in your home folder.": "DESMAN {folder} में स्थापित है, जिसे सैंडबॉक्स पढ़ सकता है, इसलिए मापा जा रहा कोड छिपे परीक्षण पढ़ सकता है। DESMAN को अपने होम फ़ोल्डर में स्थापित करें।",
+        "A provider’s limit paused a task, so the run stopped there. Try again later or name another model.": "प्रदाता की सीमा ने एक कार्य रोक दिया, इसलिए रन वहीं रुक गया। बाद में फिर कोशिश करें या कोई दूसरा मॉडल चुनें।",
+        "Cases that say nothing about the model are not counted in `desman stats`.": "जो मामले मॉडल के बारे में कुछ नहीं बताते, वे `desman stats` में नहीं गिने जाते।",
+        "Code tasks with hidden tests (newest set, all runs)": "छिपे परीक्षणों वाले कोड कार्य (नवीनतम सेट, सभी रन)",
+        "Hidden tests": "छिपे परीक्षण",
+        "Measure how well DESMAN works.": "मापें कि DESMAN कितना अच्छा काम करता है।",
+        "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "छिपे परीक्षणों वाले कोड कार्य आपके मॉडलों (या किसी एक नामित मॉडल) पर चलाता है और परिणाम `desman stats` के लिए रखता है। प्रदाताओं का कोटा खर्च होता है; shell_execution और सैंडबॉक्स चाहिए।",
+        "Run the code tasks with hidden tests on your models. This spends their quota.": "छिपे परीक्षणों वाले कोड कार्य आपके मॉडलों पर चलाएँ। इससे उनका कोटा खर्च होता है।",
+        "Run the code tasks with hidden tests on {model}. This spends its provider’s quota.": "छिपे परीक्षणों वाले कोड कार्य {model} पर चलाएँ। इससे उसके प्रदाता का कोटा खर्च होता है।",
+        "Solved: {solved} of {total}.": "हल हुए: {total} में से {solved}।",
+        "The code tasks run the code they produce: turn on shell_execution first (`desman permissions`).": "कोड कार्य अपना बनाया कोड चलाते हैं: पहले shell_execution चालू करें (`desman permissions`)।",
+        "There is no sandbox to run code in ({reason}). Set it up with `desman sandbox setup`.": "कोड चलाने के लिए कोई सैंडबॉक्स नहीं है ({reason})। इसे `desman sandbox setup` से सेट करें।",
+        "`desman stats` shows the share each model solved.": "`desman stats` दिखाता है कि हर मॉडल ने कितना हिस्सा हल किया।",
+        "not run": "नहीं चले",
+        "runs": "रन",
+        "solved": "हल हुए",
+        "unfinished": "अधूरा",
+        "{passed} passed, {failed} failed": "{passed} पास, {failed} फ़ेल",
+    }
+)

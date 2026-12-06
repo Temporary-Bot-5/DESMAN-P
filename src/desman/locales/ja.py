@@ -2359,3 +2359,31 @@ MESSAGES.update(
         "This {argument} cannot be added for you: type the whole command instead.": "この {argument} は代わりに追加できません。コマンド全体を入力してください。",
     }
 )
+
+# ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
+MESSAGES.update(
+    {
+        "The hidden tests could not run (no sandbox, or too little disk space), so the run stopped there. Try again later.": "隠しテストを実行できなかった（サンドボックスがない、またはディスク容量不足）ため、実行はそこで止まりました。後で再試行してください。",
+        "A provider failed a task (a limit, an outage or a refusal), so the run stopped there. Try again later or name another model.": "プロバイダーがタスクを失敗させた（制限、障害、または拒否）ため、実行はそこで止まりました。後で再試行するか、別のモデルを指定してください。",
+        "The sandbox paused a task, so the run stopped there. Try again later.": "サンドボックスがタスクを一時停止したため、実行はそこで止まりました。後で再試行してください。",
+        "shell_execution was turned off, so the run stopped there.": "shell_execution がオフにされたため、実行はそこで止まりました。",
+        "DESMAN is installed in {folder}, which the sandbox can read, so the code being measured could read the hidden tests. Install DESMAN in your home folder.": "DESMAN はサンドボックスから読める {folder} にインストールされているため、測定対象のコードが隠しテストを読めてしまいます。DESMAN をホームフォルダーにインストールしてください。",
+        "A provider’s limit paused a task, so the run stopped there. Try again later or name another model.": "プロバイダーの制限でタスクが一時停止したため、実行はそこで止まりました。後で再試行するか、別のモデルを指定してください。",
+        "Cases that say nothing about the model are not counted in `desman stats`.": "モデルについて何も示さないケースは `desman stats` に数えられません。",
+        "Code tasks with hidden tests (newest set, all runs)": "隠しテスト付きのコード課題（最新セット、全実行）",
+        "Hidden tests": "隠しテスト",
+        "Measure how well DESMAN works.": "DESMAN がどれだけうまく動くかを測ります。",
+        "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "隠しテスト付きのコード課題をあなたのモデル（または指定した 1 つのモデル）で実行し、結果を `desman stats` 用に保存します。プロバイダーのクォータを消費します。shell_execution とサンドボックスが必要です。",
+        "Run the code tasks with hidden tests on your models. This spends their quota.": "隠しテスト付きのコード課題をあなたのモデルで実行します。クォータを消費します。",
+        "Run the code tasks with hidden tests on {model}. This spends its provider’s quota.": "隠しテスト付きのコード課題を {model} で実行します。そのプロバイダーのクォータを消費します。",
+        "Solved: {solved} of {total}.": "解決: {total} 件中 {solved} 件。",
+        "The code tasks run the code they produce: turn on shell_execution first (`desman permissions`).": "コード課題は生成したコードを実行します。先に shell_execution をオンにしてください（`desman permissions`）。",
+        "There is no sandbox to run code in ({reason}). Set it up with `desman sandbox setup`.": "コードを実行するサンドボックスがありません（{reason}）。`desman sandbox setup` で設定してください。",
+        "`desman stats` shows the share each model solved.": "`desman stats` に各モデルの解決率が表示されます。",
+        "not run": "未実行",
+        "runs": "実行回数",
+        "solved": "解決",
+        "unfinished": "未完了",
+        "{passed} passed, {failed} failed": "{passed} 件成功、{failed} 件失敗",
+    }
+)

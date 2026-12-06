@@ -17,7 +17,7 @@ from rich.text import Text
 from desman import bench, providers, runs, ui
 from desman.config import Config, ConfigManager, MasterChoices, ModelLabel, Tuning
 from desman.config_cli import json_option, load_config
-from desman.core import db, operator
+from desman.core import db, operator, protected
 from desman.core.retry import FailureKind
 from desman.core.states import SubtaskStatus, TaskStatus
 from desman.core.store import Store
@@ -195,6 +195,8 @@ def run_check(store: Store, config: Config, model: str, *, as_json: bool = False
             tempfile.TemporaryDirectory(prefix="desman-master-") as folder,
             closing(db.open_db(Path(folder) / "desman.db")) as conn,
         ):
+            # Checked against the person's approval of the protected files, not the shipped one.
+            protected.carry(store.conn, conn)
             tuning = Tuning(models=config.tuning.models, keys=config.tuning.keys)
             result = bench.run(
                 Store(conn),
@@ -207,6 +209,10 @@ def run_check(store: Store, config: Config, model: str, *, as_json: bool = False
             reasons, provider_stops = _case_failures(conn, config)
     except router.NoProvider as e:
         raise click.ClickException(str(e)) from e
+    except protected.Blocked as e:
+        raise click.ClickException(runs.blocked(e.changes)) from e
+    except protected.ProtectedError as e:
+        raise click.ClickException(t("Cannot check the protected files: {error}", error=e)) from e
     incomplete = {case.id for case in result.cases if case.status != TaskStatus.DONE}
     outcome = "failed"
     if bench.master_passed(result):

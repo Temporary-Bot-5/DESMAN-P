@@ -23,6 +23,7 @@ from pydantic import ValidationError
 from desman import (
     __version__,
     actions,
+    bench_code,
     commands,
     documents,
     i18n,
@@ -35,6 +36,7 @@ from desman import (
     ui,
 )
 from desman.actions import find_task, open_existing, open_user_db, print_report
+from desman.bench_cli import bench
 from desman.chat import Chat
 from desman.cli_args import FreeText
 from desman.config import Config, ConfigError, ConfigManager, MasterChoices, Tuning, open_config
@@ -417,6 +419,7 @@ cli.add_command(interface)
 cli.add_command(behaviour)
 cli.add_command(tuning)
 cli.add_command(master)
+cli.add_command(bench)
 cli.add_command(modules)
 cli.add_command(models)
 cli.add_command(search)
@@ -1567,12 +1570,13 @@ def stats_command(since: str, db_path: Path | None, as_json: bool) -> None:
     store = open_existing(db_path)
     try:
         result = collect(store.conn, None if window is None else datetime.now(UTC) - window)
+        code = bench_code.shares(store.conn)
     finally:
         store.conn.close()
     if as_json:
-        click.echo(json.dumps(result.as_json(), ensure_ascii=False, indent=2))
+        click.echo(json.dumps(actions.stats_json(result, code), ensure_ascii=False, indent=2))
         return
-    actions.print_stats(result, since)
+    actions.print_stats(result, since, code)
 
 
 @cli.command("inbox")

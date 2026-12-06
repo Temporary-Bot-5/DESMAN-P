@@ -2403,3 +2403,31 @@ MESSAGES.update(
         "This {argument} cannot be added for you: type the whole command instead.": "Bu {argument} sizin yerinize eklenemez: komutun tamamını yazın.",
     }
 )
+
+# ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
+MESSAGES.update(
+    {
+        "The hidden tests could not run (no sandbox, or too little disk space), so the run stopped there. Try again later.": "Gizli testler çalıştırılamadı (sanal alan yok veya disk alanı az), bu yüzden çalıştırma orada durdu. Daha sonra deneyin.",
+        "A provider failed a task (a limit, an outage or a refusal), so the run stopped there. Try again later or name another model.": "Bir sağlayıcı bir görevi başarısız kıldı (sınır, kesinti veya ret), bu yüzden çalıştırma orada durdu. Daha sonra deneyin veya başka bir model belirtin.",
+        "The sandbox paused a task, so the run stopped there. Try again later.": "Sanal alan bir görevi duraklattı, bu yüzden çalıştırma orada durdu. Daha sonra deneyin.",
+        "shell_execution was turned off, so the run stopped there.": "shell_execution kapatıldı, bu yüzden çalıştırma orada durdu.",
+        "DESMAN is installed in {folder}, which the sandbox can read, so the code being measured could read the hidden tests. Install DESMAN in your home folder.": "DESMAN, sanal alanın okuyabildiği {folder} içine kurulu; ölçülen kod gizli testleri okuyabilir. DESMAN'ı ev klasörünüze kurun.",
+        "A provider’s limit paused a task, so the run stopped there. Try again later or name another model.": "Bir sağlayıcının sınırı bir görevi duraklattı, bu yüzden çalıştırma orada durdu. Daha sonra deneyin veya başka bir model belirtin.",
+        "Cases that say nothing about the model are not counted in `desman stats`.": "Model hakkında bir şey söylemeyen durumlar `desman stats` içinde sayılmaz.",
+        "Code tasks with hidden tests (newest set, all runs)": "Gizli testli kod görevleri (en yeni set, tüm çalıştırmalar)",
+        "Hidden tests": "Gizli testler",
+        "Measure how well DESMAN works.": "DESMAN'ın ne kadar iyi çalıştığını ölç.",
+        "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "Gizli testli kod görevlerini modellerinizde (veya adı verilen tek bir modelde) çalıştırır ve sonucu `desman stats` için saklar. Sağlayıcıların kotasını harcar; shell_execution ve sanal alan gerekir.",
+        "Run the code tasks with hidden tests on your models. This spends their quota.": "Gizli testli kod görevlerini modellerinizde çalıştır. Bu, kotalarını harcar.",
+        "Run the code tasks with hidden tests on {model}. This spends its provider’s quota.": "Gizli testli kod görevlerini {model} üzerinde çalıştır. Bu, sağlayıcısının kotasını harcar.",
+        "Solved: {solved} of {total}.": "Çözülen: {solved} / {total}.",
+        "The code tasks run the code they produce: turn on shell_execution first (`desman permissions`).": "Kod görevleri ürettikleri kodu çalıştırır: önce shell_execution'ı açın (`desman permissions`).",
+        "There is no sandbox to run code in ({reason}). Set it up with `desman sandbox setup`.": "Kod çalıştırmak için sanal alan yok ({reason}). `desman sandbox setup` ile kurun.",
+        "`desman stats` shows the share each model solved.": "`desman stats` her modelin çözdüğü payı gösterir.",
+        "not run": "çalıştırılmadı",
+        "runs": "çalıştırmalar",
+        "solved": "çözülen",
+        "unfinished": "bitmedi",
+        "{passed} passed, {failed} failed": "{passed} geçti, {failed} kaldı",
+    }
+)

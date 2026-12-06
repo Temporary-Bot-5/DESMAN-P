@@ -920,6 +920,32 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     ALTER TABLE tasks ADD COLUMN self_base TEXT
         CHECK (self_base IS NULL OR (length(self_base) = 40 AND self_base NOT GLOB '*[^0-9a-f]*'));
     """,
+    # 57: code tasks with hidden tests, one row per case of a `desman bench code` run (L.7,
+    # ADR 0026). Evidence of how well a model writes code: never changed or removed.
+    """
+    CREATE TABLE code_checks (
+        id         INTEGER PRIMARY KEY,
+        run        INTEGER NOT NULL CHECK (run > 0),
+        checked_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        version    INTEGER NOT NULL,
+        mode       TEXT NOT NULL CHECK (mode IN ('fake', 'real')),
+        case_id    TEXT NOT NULL,
+        status     TEXT NOT NULL,
+        tested     INTEGER NOT NULL CHECK (tested IN (0, 1)),
+        solved     INTEGER NOT NULL CHECK (solved IN (0, 1) AND solved <= tested),
+        passed     INTEGER NOT NULL CHECK (passed >= 0),
+        failed     INTEGER NOT NULL CHECK (failed >= 0),
+        provider   TEXT,
+        model      TEXT,
+        reason     TEXT,
+        UNIQUE (run, case_id)
+    ) STRICT;
+    CREATE INDEX code_checks_model ON code_checks(version, provider, model);
+    CREATE TRIGGER code_checks_no_update BEFORE UPDATE ON code_checks
+        BEGIN SELECT RAISE(ABORT, 'code_checks is append-only'); END;
+    CREATE TRIGGER code_checks_no_delete BEFORE DELETE ON code_checks
+        BEGIN SELECT RAISE(ABORT, 'code_checks is append-only'); END;
+    """,
 )
 
 SCHEMA_VERSION: Final = len(MIGRATIONS)
