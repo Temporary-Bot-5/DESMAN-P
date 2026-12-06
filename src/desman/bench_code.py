@@ -617,6 +617,9 @@ class CaseResult(BaseModel):
     """False: the case says nothing about the model, so it is not kept: its task was left
     unfinished by a provider's limit, or the hidden tests could not run for a reason outside the
     code (no sandbox, low disk space, a stopped run)."""
+    infrastructure: bool = False
+    """The hidden tests could not run for a reason outside the code (no sandbox, low disk
+    space, a stopped run): the next cases would meet it too."""
 
 
 class Result(BaseModel):
@@ -745,6 +748,8 @@ def run(
             stop = "sandbox" if ran.sandbox_pause_reason is not None else "limit"
         elif _provider_failed(store, task_id):
             stop = "provider"
+        elif not result.judged and result.infrastructure:
+            stop = "sandbox"
         if stop is not None:
             return Result(version=VERSION, mode=mode, cases=results, stopped=stop)
     return Result(version=VERSION, mode=mode, cases=results)
@@ -801,19 +806,23 @@ def _check(
             update={
                 "reason": why[:500],
                 "judged": base.judged and own,
+                "infrastructure": not own,
                 "tested": run.ran and own,
                 "failed": 1 if run.ran and own else 0,
             }
         )
     failed = run.failed + run.errors
     verified = not run.report_missing and not run.report_unverified
-    passed = verified and run.exit_code == 0 and failed == 0 and run.passed > 0
+    # None of the hidden tests skips by itself: a skip is the code under test's doing.
+    passed = verified and run.exit_code == 0 and failed == 0 and run.skipped == 0 and run.passed > 0
     if passed:
         reason = None if status is TaskStatus.DONE else f"the task ended {status.value}"
     elif run.timed_out or run.hang:
         reason = "the code hung: the hidden tests timed out"
     elif not verified:
         reason = "no verified test report: the code under test crashed or interfered"
+    elif run.skipped:
+        reason = f"{run.skipped} hidden tests were skipped by the code under test"
     else:
         reason = (
             run.executor_setup_error
@@ -825,30 +834,37 @@ def _check(
             "tested": True,
             "solved": passed and status is TaskStatus.DONE,
             "passed": run.passed,
-            "failed": max(failed, 0 if passed else 1),
+            "failed": max(failed + run.skipped, 0 if passed else 1),
             "reason": None if reason is None else reason[:500],
         }
     )
 
 
 def _provider_failed(store: Store, task_id: str) -> bool:
-    """A subtask of the task last stopped (waiting for the person, or failed) for a reason that
-    is not the quality of its work: a provider's limit, outage or refusal, or interruptions."""
-    rows = store.conn.execute(
-        """SELECT json_extract(a.details_json, '$.failure') FROM audit_log a
-           WHERE a.task_id = ? AND a.subtask_id IS NOT NULL
-             AND a.to_status IN ('needs_human', 'failed')
-             AND a.seq = (SELECT MAX(seq) FROM audit_log b
-                          WHERE b.subtask_id = a.subtask_id AND b.to_status IS NOT NULL)""",
+    """A provider, not the work, ended the task: a subtask last stopped (waiting for the person,
+    or failed) for a limit or an outage, or for an interruption or a refusal while the task's
+    latest model call had failed. The same kinds also come from the work itself (a package the
+    tests cannot have, tests that cannot run): then the latest call got its answer."""
+    kinds = {
+        row[0]
+        for row in store.conn.execute(
+            """SELECT json_extract(a.details_json, '$.failure') FROM audit_log a
+               WHERE a.task_id = ? AND a.subtask_id IS NOT NULL
+                 AND a.to_status IN ('needs_human', 'failed')
+                 AND a.seq = (SELECT MAX(seq) FROM audit_log b
+                              WHERE b.subtask_id = a.subtask_id AND b.to_status IS NOT NULL)""",
+            (task_id,),
+        )
+    }
+    if kinds & {FailureKind.LIMIT.value, FailureKind.OUTAGE.value}:
+        return True
+    if not kinds & {FailureKind.TRANSIENT.value, FailureKind.PERMANENT.value}:
+        return False
+    last = store.conn.execute(
+        "SELECT error_kind FROM model_calls WHERE task_id = ? ORDER BY seq DESC LIMIT 1",
         (task_id,),
-    ).fetchall()
-    # A review's failure is kept as the review itself (an object): that is the work's quality.
-    return any(row[0] in _PROVIDER_FAILURES for row in rows)
-
-
-_PROVIDER_FAILURES = frozenset(
-    kind.value for kind in FailureKind if kind is not FailureKind.QUALITY
-)
+    ).fetchone()
+    return last is not None and last[0] is not None
 
 
 # ── The scripted fake ────────────────────────────────────────────────────────
@@ -942,3 +958,37 @@ def record(conn: sqlite3.Connection, result: Result) -> int | None:
         if case.judged:
             keeper(case)
     return keeper.run
+
+
+# ── The share solved, by model ───────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class CodeShare:
+    """How a model did on the cases, over the runs kept in `code_checks`."""
+
+    provider: str
+    model: str
+    cases: int
+    """Cases kept for it (judged), over all runs."""
+    solved: int
+    """Done, and every hidden test passed."""
+    runs: int
+    last: str
+    """When it was last checked."""
+
+
+def shares(conn: sqlite3.Connection) -> list[CodeShare]:
+    """The share of cases each model solved, over the real runs of the newest case set (runs of
+    an older set are other tasks, so they are not counted together); best first. What `desman
+    stats` shows: part of the measure, so here, in a protected file."""
+    rows = conn.execute(
+        """SELECT provider, model, COUNT(*), SUM(solved), COUNT(DISTINCT run), MAX(checked_at)
+           FROM code_checks
+           WHERE mode = 'real' AND provider IS NOT NULL AND model IS NOT NULL
+             AND status != 'active'
+             AND version = (SELECT MAX(version) FROM code_checks WHERE mode = 'real')
+           GROUP BY provider, model"""
+    ).fetchall()
+    found = [CodeShare(r[0], r[1], r[2], r[3], r[4], r[5]) for r in rows]
+    return sorted(found, key=lambda s: (-s.solved / s.cases, -s.cases, s.provider, s.model))

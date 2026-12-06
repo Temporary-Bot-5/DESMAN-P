@@ -52,8 +52,11 @@ which of their models writes code well.
    stopped run). A package outside the standard library or files over the sandbox's quota
    count against the code. `desman stats` shows, for the newest case set and
    real runs, the share of the kept cases each model solved.
-5. **Protected.** `bench_code.py` and `bench_cli.py` are protected files: an agent cannot change
-   the tests, their run or the record of it.
+5. **Protected.** `bench_code.py` (the cases, their run, the record and the share read back
+   for `desman stats`) and `bench_cli.py` are protected files: an agent cannot change the
+   tests, their run or the record of it. A skipped hidden test counts as a failure (none skips
+   by itself). A provider's failure is told from the work's by the task's latest model call:
+   a refusal or interruption while it failed is the provider's.
 6. **Not in `proposals evaluate` yet.** The proposal benchmark's `Result` is part of the
    registry's protocol (G.7b checks compare it). The code set joins the evaluation of code
    proposals in SC.2, with a version of its own; until then the proposal benchmark and its

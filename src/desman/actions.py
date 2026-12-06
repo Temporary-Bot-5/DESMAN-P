@@ -13,7 +13,7 @@ import re
 import sqlite3
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import click
 from rich.text import Text
@@ -35,13 +35,16 @@ from desman.core.report import (
     task_summaries,
 )
 from desman.core.states import Actor, SubtaskStatus, TaskStatus, allowed_targets
-from desman.core.stats import CodeShare, Stats
+from desman.core.stats import Stats
 from desman.core.store import StaleStateError, Store
 from desman.core.tools import FILE_WRITE_TOOLS
 from desman.core.workspace import PathEscapeError, Workspace, workspace_root_for
 from desman.i18n import t, tn
 from desman.llm import hub
 from desman.result_prose import prose_key, unwrap
+
+if TYPE_CHECKING:
+    from desman.bench_code import CodeShare
 
 
 def _newer_database(path: Path) -> click.ClickException:

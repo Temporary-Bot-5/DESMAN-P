@@ -15,13 +15,12 @@ import pytest
 from click.testing import CliRunner, Result
 
 from conftest import FakeClock
-from desman import bench_cli, bench_code, runs
+from desman import bench, bench_cli, bench_code, runs
 from desman.cli import cli
 from desman.config import open_config
 from desman.core import db
 from desman.core.coordinator import ReviewTestRun
 from desman.core.sandbox import Sandbox
-from desman.core.stats import code_shares
 from desman.core.store import Store
 from desman.core.workspace import Workspace
 from desman.llm.fake import FakeLLM, RateLimit, Rejected
@@ -169,6 +168,13 @@ def test_hidden_tests_never_reach_a_model(store: Store, monkeypatch: pytest.Monk
             True,
             "timed out",
         ),
+        (
+            ReviewTestRun(ran=True, exit_code=0, passed=5, skipped=2),
+            True,
+            False,
+            True,
+            "skipped by the code",
+        ),
         # The code's own doing counts against it.
         (
             ReviewTestRun(ran=False, reason_not_run="needs numpy", missing_packages=["numpy"]),
@@ -297,6 +303,41 @@ def test_a_short_pause_is_waited_for(
     assert waits and 0 < waits[0] <= 30
 
 
+class _LoggingFailures:
+    """A fake whose failed calls are in the call log, as a real provider's are."""
+
+    name = "fake"
+
+    def __init__(self, llm: FakeLLM, store: Store) -> None:
+        from desman.core import calls
+
+        self.llm = llm
+        self.record = calls.recorder(store.conn)
+
+    def complete(self, request: Any) -> Any:
+        from desman.llm.openai_compat import CallRecord
+
+        try:
+            return self.llm.complete(request)
+        except Exception as e:
+            self.record(
+                CallRecord(
+                    provider="fake",
+                    model="fake-model",
+                    key_id=None,
+                    prompt_hash="h",
+                    response_hash=None,
+                    prompt_tokens=0,
+                    completion_tokens=0,
+                    latency_ms=0,
+                    http_status=401,
+                    error_kind="rejected",
+                    error=str(e),
+                )
+            )
+            raise
+
+
 def test_a_provider_failing_a_task_stops_the_run_unjudged(
     store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -309,7 +350,7 @@ def test_a_provider_failing_a_task_stops_the_run_unjudged(
         .on("Execute", good, Rejected(status=401), repeat_last=True)
         .on("Review", '{"verdict": "retry", "feedback": "write the file"}', repeat_last=True)
     )
-    monkeypatch.setattr(bench_code, "fake", lambda: fake)
+    monkeypatch.setattr(bench_code, "fake", lambda: _LoggingFailures(fake, store))
     kept: list[bench_code.CaseResult] = []
     result = bench_code.run(store, "fake", ready_sandbox(monkeypatch), keep=kept.append)
     assert result.stopped == "provider" and len(result.cases) == 1 and kept == []
@@ -344,6 +385,52 @@ class _Reviewing:
         if request.prompt.startswith("Review"):
             return self.reviewer.complete(request)
         return self.fake.complete(request)
+
+
+def test_tests_that_cannot_run_stop_the_run(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    down = ReviewTestRun(ran=False, reason_not_run="no sandbox", sandbox_unavailable=True)
+    judge(monkeypatch, lambda workspace, module: down)
+    result = bench_code.run(store, "fake", ready_sandbox(monkeypatch))
+    assert result.stopped == "sandbox" and len(result.cases) == 1
+    assert result.cases[0].infrastructure and not result.cases[0].judged
+
+
+def test_a_refusal_caused_by_the_work_is_not_a_providers(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reviewer's required tests need a package: a permanent failure with every model call
+    answered. The case counts against the code, and the run goes on."""
+    from desman.core.models import SubtaskSpec, TaskSpec
+    from desman.core.retry import FailureKind
+    from desman.core.states import Actor, SubtaskStatus
+
+    task = store.create_task(
+        TaskSpec(goal="g", subtasks=[SubtaskSpec(description="d", acceptance_criteria="c")])
+    )
+    [sub] = store.list_subtasks(task)
+    claimed = store.claim("w", task_id=task)
+    assert claimed is not None
+    calls_ok = bench.Recorded(FakeLLM(name="x").on("", "ok"), store.conn)
+    from desman.core import calls as call_log
+    from desman.llm.base import Message, Request
+
+    with call_log.for_(call_log.Purpose(call_log.Role.EXECUTOR, task, sub.id)):
+        calls_ok.complete(Request(messages=[Message(role="user", content="hi")]))
+    store.record_failure(
+        claimed.id,
+        SubtaskStatus.RUNNING,
+        Actor.EXECUTOR,
+        FailureKind.PERMANENT,
+        lease=claimed.lease_token,
+        reason="needs numpy",
+    )
+    assert not bench_code._provider_failed(store, task)
+    store.conn.execute(
+        "INSERT INTO model_calls (provider, model, task_id, prompt_hash, latency_ms, error_kind) "
+        "VALUES ('p', 'm', ?, 'h', 0, 'server')",
+        (task,),
+    )
+    assert bench_code._provider_failed(store, task)
 
 
 def test_a_case_without_a_good_executor_call_names_the_model_but_is_not_kept(
@@ -470,7 +557,7 @@ def case(
 def test_shares_count_finished_real_cases_of_the_newest_set() -> None:
     conn = db.open_db()
     try:
-        assert code_shares(conn) == []
+        assert bench_code.shares(conn) == []
         real = bench_code.Result(
             version=1,
             mode="real",
@@ -485,13 +572,13 @@ def test_shares_count_finished_real_cases_of_the_newest_set() -> None:
         assert bench_code.record(conn, real) == 1
         assert bench_code.record(conn, real) == 2
         bench_code.record(conn, bench_code.Result(version=1, mode="fake", cases=[case("a", True)]))
-        shares = code_shares(conn)
+        shares = bench_code.shares(conn)
         assert [(s.model, s.solved, s.cases, s.runs) for s in shares] == [
             ("m2", 2, 2, 2),
             ("m1", 2, 4, 2),
         ]
         bench_code.record(conn, bench_code.Result(version=2, mode="real", cases=[case("a", False)]))
-        assert [(s.model, s.solved, s.cases) for s in code_shares(conn)] == [("m1", 0, 1)]
+        assert [(s.model, s.solved, s.cases) for s in bench_code.shares(conn)] == [("m1", 0, 1)]
         with pytest.raises(sqlite3.DatabaseError, match="append-only"):
             conn.execute("UPDATE code_checks SET solved = 1")
         with pytest.raises(sqlite3.DatabaseError, match="append-only"):
@@ -510,7 +597,7 @@ def test_a_database_from_before_code_checks_upgrades(tmp_path: Path) -> None:
         )
         conn.commit()
         assert db.migrate(conn) == len(db.MIGRATIONS) - 56
-        assert code_shares(conn) == []
+        assert bench_code.shares(conn) == []
         assert conn.execute("SELECT COUNT(*) FROM master_checks").fetchone()[0] == 1
     finally:
         conn.close()

@@ -41,6 +41,7 @@ from desman import (
     actions,
     applying,
     bench_cli,
+    bench_code,
     config_cli,
     diag_report,
     diagnostics_cli,
@@ -81,7 +82,7 @@ from desman.core import choices, db, nodes, proposals
 from desman.core.models import Kind as SubtaskKind
 from desman.core.report import inbox, task_report, task_summaries
 from desman.core.states import SubtaskStatus, TaskStatus
-from desman.core.stats import code_shares, collect
+from desman.core.stats import collect
 from desman.core.store import Store
 from desman.i18n import t, tn
 from desman.llm import hub
@@ -846,7 +847,7 @@ def _usage(ctx: Context, args: UsageArgs) -> Outcome:
 def _stats(ctx: Context, args: StatsArgs) -> Outcome:
     window = config_cli.parse_window(args.since)
     result = collect(ctx.store.conn, None if window is None else datetime.now(UTC) - window)
-    code = code_shares(ctx.store.conn)
+    code = bench_code.shares(ctx.store.conn)
     actions.print_stats(result, args.since, code)
     return Outcome(actions.stats_json(result, code))
 

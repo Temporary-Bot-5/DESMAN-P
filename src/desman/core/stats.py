@@ -381,37 +381,3 @@ def _models(conn: sqlite3.Connection, w: _Window) -> list[ModelUse]:
         )
         for r in rows
     ]
-
-
-# ── Code tasks with hidden tests (ROADMAP L.7) ───────────────────────────────
-
-
-@dataclass(frozen=True)
-class CodeShare:
-    """How a model did on the code tasks of `desman bench code` (`desman.bench_code`)."""
-
-    provider: str
-    model: str
-    cases: int
-    """Cases it worked to an end (not left paused by a provider's limit), over all runs."""
-    solved: int
-    """Done, and every hidden test passed."""
-    runs: int
-    last: str
-    """When it was last checked."""
-
-
-def code_shares(conn: sqlite3.Connection) -> list[CodeShare]:
-    """The share of code tasks each model solved, over the real runs of the newest case set
-    (runs of an older set are other tasks, so they are not counted together); best first.
-    Not part of `Stats`: these are checks the person ran, not the work in a window."""
-    rows = conn.execute(
-        """SELECT provider, model, COUNT(*), SUM(solved), COUNT(DISTINCT run), MAX(checked_at)
-           FROM code_checks
-           WHERE mode = 'real' AND provider IS NOT NULL AND model IS NOT NULL
-             AND status != 'active'
-             AND version = (SELECT MAX(version) FROM code_checks WHERE mode = 'real')
-           GROUP BY provider, model"""
-    ).fetchall()
-    shares = [CodeShare(r[0], r[1], r[2], r[3], r[4], r[5]) for r in rows]
-    return sorted(shares, key=lambda s: (-s.solved / s.cases, -s.cases, s.provider, s.model))

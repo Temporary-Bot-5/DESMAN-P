@@ -48,7 +48,8 @@ src/desman/
 ├── bench_code.py  # Code tasks with hidden tests (L.7, ADR 0026): six goals asking for one
 │                  #   Python file, worked with tools on a DB of its own; code runs each case's
 │                  #   hidden pytest module after the task (the reviewer's sandboxed runner),
-│                  #   no model sees it; record() keeps a run in `code_checks`. Protected
+│                  #   no model sees it; Keeper keeps judged cases in `code_checks`, shares()
+│                  #   reads the share solved by model for `stats`. Protected
 ├── bench_cli.py   # `bench code [PROVIDER/MODEL]`: runs bench_code on the person's models
 │                  #   (shell_execution + sandbox required), keeps it for `stats`
 ├── evaluation.py  # `proposals evaluate`: current version and proposed one (diff + settings)

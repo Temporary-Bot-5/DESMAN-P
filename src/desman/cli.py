@@ -23,6 +23,7 @@ from pydantic import ValidationError
 from desman import (
     __version__,
     actions,
+    bench_code,
     commands,
     documents,
     i18n,
@@ -60,7 +61,7 @@ from desman.core.report import InboxWatch, TaskReport, inbox, task_report
 from desman.core.sandbox import Sandbox
 from desman.core.sessions import Sessions
 from desman.core.states import SubtaskStatus, TaskStatus
-from desman.core.stats import code_shares, collect
+from desman.core.stats import collect
 from desman.core.store import DEFAULT_LEASE_SECONDS, Store
 from desman.core.web import Web
 from desman.core.workspace import PathEscapeError, Workspace, workspace_root_for
@@ -1569,7 +1570,7 @@ def stats_command(since: str, db_path: Path | None, as_json: bool) -> None:
     store = open_existing(db_path)
     try:
         result = collect(store.conn, None if window is None else datetime.now(UTC) - window)
-        code = code_shares(store.conn)
+        code = bench_code.shares(store.conn)
     finally:
         store.conn.close()
     if as_json:
