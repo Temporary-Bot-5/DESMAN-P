@@ -293,6 +293,7 @@ Modules not drawn in the tree above (the first line of each one's docstring).
 - `documents.py` — Split long task inputs into exact slices and build the work that reads them.
 - `gui/app.py` — Run the page dispatcher, session runners and supervised task workers.
 - `gui/front.py` — Thread-safe browser events and synchronous input for the front in ADR 0005.
+- `gui/markdown.py` — A chat reply's Markdown as escaped HTML (no raw HTML, images or anchors; links shown as text + address).
 - `gui/module_view.py` — One safe card per section/source/model, with short work references (ADR 0008).
 - `gui/panels.py` — Read-only panel snapshots; no application authority is held by the HTTP thread.
 - `gui/runners.py` — Session-owned synchronous turns, dispatched independently of the browser input loop.

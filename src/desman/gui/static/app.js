@@ -47,6 +47,18 @@ function text(tag, value, parent) {
 }
 
 // Linkify text nodes only; Rich HTML has already been escaped by the server.
+// An address in prose ends before closing punctuation: "(https://a.b/c)." links a.b/c, while
+// a bracket the address opened itself (wiki/Foo_(bar)) stays part of it.
+function linkEnd(url) {
+  for (;;) {
+    const last = url.at(-1);
+    if (".,;:!?。，、；：！？」』".includes(last)) url = url.slice(0, -1);
+    else if (last === ")" && url.split("(").length < url.split(")").length) url = url.slice(0, -1);
+    else if (last === "）" && url.split("（").length < url.split("）").length) url = url.slice(0, -1);
+    else return url;
+  }
+}
+
 function linkify(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = [];
@@ -61,10 +73,12 @@ function linkify(root) {
     let last = 0;
     const fragment = document.createDocumentFragment();
     while ((match = regex.exec(node.data))) {
+      const url = linkEnd(match[0]);
+      regex.lastIndex = match.index + url.length;
       fragment.append(document.createTextNode(node.data.slice(last, match.index)));
       const a = document.createElement("a");
-      a.href = match[0];
-      a.textContent = match[0];
+      a.href = url;
+      a.textContent = url;
       a.rel = "noopener noreferrer";
       a.target = "_blank";
       fragment.append(a);
@@ -465,10 +479,18 @@ function showPrompt(p, pending = false) {
         submit();
       }
     });
-    const send = button(form, p.kind === "line" ? "↑" : words.send, submit);
+    const send = button(form, p.kind === "line" ? "↑" : words.send, () => {
+      // Judged by the line as it is now: code may have filled it since the last update.
+      if (p.kind === "line" && busyNow && !input.value.trim()) { void post("/stop", {}); return; }
+      submit();
+    });
     send.title = words.send;
     send.setAttribute("aria-label", words.send);
     if (p.kind === "line") {
+      lineSend = send;
+      lineInput = input;
+      input.addEventListener("input", updateSend);
+      updateSend();
       if (Object.hasOwn(p.commands || {}, "/file")) {
         const picker = document.createElement("input");
         picker.type = "file";
@@ -501,7 +523,7 @@ function showPrompt(p, pending = false) {
       let matches = [];
       let selected = -1;
       const close = () => { matches = []; selected = -1; suggestions.replaceChildren(); };
-      const choose = name => { input.value = name; resize(); close(); input.focus(); };
+      const choose = name => { input.value = name; resize(); close(); updateSend(); input.focus(); };
       const draw = () => {
         suggestions.replaceChildren();
         matches.forEach(([name, hint], i) => {
@@ -537,7 +559,7 @@ function showPrompt(p, pending = false) {
         if (e.key === "Tab") {
           selected = selected < 0 ? (e.shiftKey ? matches.length - 1 : 0) :
             (selected + (e.shiftKey ? -1 : 1) + matches.length) % matches.length;
-          input.value = matches[selected][0]; resize(); draw();
+          input.value = matches[selected][0]; resize(); draw(); updateSend();
           e.preventDefault(); return true;
         }
         return false;
@@ -557,6 +579,79 @@ function showPrompt(p, pending = false) {
     (p.kind === "confirm" && p.later ? buttons[buttons.length - 1] : buttons[0])
       ?.focus({preventScroll: true});
   }
+}
+
+// While DESMAN answers, the send button of an empty line stops it, as in other chat apps;
+// typed text turns it back into send (the message waits for its turn).
+let busyNow = false;
+let lineSend = null;
+let lineInput = null;
+
+function updateSend() {
+  if (!lineSend?.isConnected) return;
+  const stop = busyNow && !lineInput.value.trim();
+  lineSend.textContent = stop ? "" : "↑";
+  if (stop) {
+    const square = text("span", "", lineSend);
+    square.className = "stop-square";
+  }
+  lineSend.classList.toggle("stop-send", stop);
+  lineSend.dataset.stop = stop ? "true" : "";
+  lineSend.title = stop ? words.stop : words.send;
+  lineSend.setAttribute("aria-label", lineSend.title);
+  // A draft typed during an answer keeps the separate Stop in view.
+  $("stop").hidden = !busyNow || stop;
+}
+
+function copyIcon() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const [x, y] of [[8, 8], [4, 4]]) {
+    const rect = document.createElementNS(ns, "rect");
+    rect.setAttribute("x", x); rect.setAttribute("y", y);
+    rect.setAttribute("width", 12); rect.setAttribute("height", 12); rect.setAttribute("rx", 2);
+    svg.append(rect);
+  }
+  return svg;
+}
+
+async function copyText(value, b) {
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = value;
+    area.setAttribute("readonly", "");
+    area.className = "copy-buffer";
+    document.body.append(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    if (!copied) return;  // nothing reached the clipboard: no "Copied"
+  }
+  b.classList.add("copied");
+  b.title = words.copied;
+  setTimeout(() => { b.classList.remove("copied"); b.title = words.copy; }, 1500);
+}
+
+// One transcript entry: a person's message or DESMAN's reply gets a copy button under it.
+function transcriptEntry(parent, html, meta) {
+  const node = text("div", "", parent);
+  if (!meta) {
+    rich(node, html);
+    return;
+  }
+  node.className = meta.role === "user" ? "entry entry-user" : "entry entry-reply";
+  const body = text("div", "", node);
+  if (meta.role === "user") body.className = "user";
+  rich(body, meta.role === "user" ? html.replace(/\n$/, "") : html);
+  const copy = button(node, "", () => copyText(meta.copy, copy));
+  copy.className = "copy";
+  copy.append(copyIcon());
+  copy.title = words.copy;
+  copy.setAttribute("aria-label", words.copy);
 }
 
 function removeGreeting() {
@@ -588,9 +683,11 @@ function event(e) {
 async function poll() {
   let thinkingSince = null;
   let thinkingLine = null;
+  let thinkingActivity = null;
 
-  function showThinking(started) {
+  function showThinking(started, activity = null) {
     thinkingSince = started;
+    thinkingActivity = activity;
     const transcript = $("messages");
     if (started == null) {
       thinkingLine?.remove();
@@ -612,7 +709,10 @@ async function poll() {
   function updateThinking() {
     if (sessionRejected || !thinkingLine || thinkingSince == null) return;
     const seconds = Math.max(0, Math.floor(Date.now() / 1000 - thinkingSince));
-    thinkingLine.lastElementChild.textContent = words.thinking.replace("{seconds}", seconds);
+    // Functions, so "$&" or "{seconds}" inside the activity stay as they are.
+    thinkingLine.lastElementChild.textContent = words.thinking
+      .replace("{seconds}", () => String(seconds))
+      .replace("{activity}", () => thinkingActivity || words.thinking_default);
   }
 
   const thinkingTimer = setInterval(updateThinking, 250);
@@ -645,19 +745,23 @@ async function poll() {
         replaced = true;
         transcriptVersion = data.transcript_version;
         transcript.replaceChildren();
-        for (const html of data.transcript) rich(text("div", "", transcript), html);
+        data.transcript.forEach((html, i) => transcriptEntry(transcript, html, data.transcript_meta?.[i]));
       }
       let live = data.session_live || data.live || "";
       if (data.turn?.state === "queued") {
         $("live").textContent = data.turn.reason || words.waiting_module.replace("{n}", data.turn.ahead);
       } else rich($("live"), live);
       showThinking(data.pending || data.ended ? null :
-        (data.turn ? data.turn.thinking_since : data.thinking_since));
+        (data.turn ? data.turn.thinking_since : data.thinking_since),
+        data.turn ? data.turn.activity : data.activity);
       canAttach = !!data.can_attach;
       showPrompt(data.pending || null, true);
       showPrompt(data.prompt);
       showAttachments(data.attached_files || [], data.prompt?.id);
-      $("stop").hidden = !data.busy;
+      busyNow = !!data.busy && !data.ended;
+      // The big Stop is left for when no message line is open, or it holds a draft.
+      $("stop").hidden = !busyNow;
+      updateSend();
       ended ||= data.ended;
       if (ended) clearInterval(settingsTimer);
       const result = data.settings_result;
@@ -693,6 +797,7 @@ async function poll() {
   clearInterval(thinkingTimer);
   if (!sessionRejected) $("status").textContent = words.ended;
   $("prompt").replaceChildren();
+  busyNow = false;
   $("stop").hidden = true;
 }
 

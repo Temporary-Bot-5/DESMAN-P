@@ -74,7 +74,7 @@ from desman.core.context import CHARS_PER_TOKEN, estimate_tokens
 from desman.core.profile import MAX_NOTES, NOTE_CHARS, Note
 from desman.core.sessions import History, Kind, Message, Role
 from desman.core.states import SubtaskStatus
-from desman.i18n import CATALOGS
+from desman.i18n import CATALOGS, t
 from desman.llm import base
 from desman.llm.base import LLM, Request
 from desman.llm.structured import StructuredOutputError, complete_json
@@ -619,6 +619,8 @@ class Interlocutor:
         none is shown and none may be proposed."""
         self.remember: AddNode | ChangeNode | None = None
         """What the last retelling proposed to keep as a node of the person's, if anything."""
+        self.progress: Callable[[str], None] = lambda step: None
+        """Hears each step of a turn in the person's words (the chat's activity line)."""
 
     @property
     def tree(self) -> tuple[knowledge.Node, ...]:
@@ -641,6 +643,7 @@ class Interlocutor:
                 else ""
             )
             if wrong_script(latest, text):
+                self.progress(t("Rewriting the answer in your language"))
                 request = request.model_copy(
                     update={
                         "messages": [
@@ -715,6 +718,7 @@ class Interlocutor:
                     ]
                 }
             )
+            self.progress(t("Checking the answer against DESMAN's notes"))
             with contextlib.suppress(StructuredOutputError, base.ProviderError):
                 correction_started = time.monotonic()
                 corrected = complete_json(self.llm, correction, FirstTurn, heading=CHAT).root
@@ -739,6 +743,10 @@ class Interlocutor:
             texts = opened(
                 [p for p in lookup.nodes if p not in found], KNOWLEDGE_TOKENS - used, self.tree
             )
+            self.progress(
+                t("Reading DESMAN's notes: {names}", names=", ".join(lookup.nodes[:3]))
+                + ("…" if len(lookup.nodes) > 3 else "")
+            )
             found.update(texts)
             self.opened = list(found)
             diag.event(
@@ -756,6 +764,7 @@ class Interlocutor:
             again = round_ == 1 and any(p.endswith("/") for p in lookup.nodes)
             request = self._request(INTERLOCUTOR_SYSTEM, CHAT, payload, looked_up=True, again=again)
             if not again:
+                self.progress(t("Writing the answer"))
                 answer = complete_json(self.llm, request, Turn, heading=CHAT).root
                 break
             started = time.monotonic()

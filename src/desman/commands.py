@@ -4026,6 +4026,68 @@ def _line_words(line: str, root: click.Group, windows: bool) -> tuple[list[str],
     return words, free_text
 
 
+def _one_line(text: str, width: int = 70) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= width else text[: width - 1] + "…"
+
+
+MISSING_CHOICES = 12
+"""At most this many recent tasks are offered for a TASK left out of a typed command."""
+
+
+def missing_choices(
+    command: str, param: click.Parameter, config: Config | None, conn: Any = None
+) -> list[ui.Choice]:
+    """What the person can pick for an argument left out of a typed command (`keys add`
+    without PROVIDER): empty when the values are open, so the chat asks for the text."""
+    kind = param.type
+    if isinstance(kind, click.Choice):
+        return [ui.Choice(str(c), str(c)) for c in kind.choices]
+    if param.name == "provider" and command in {"keys add", "keys remove"}:
+        keyed = [p for p in providers.CLOUD + providers.SERVICES if p.key_env is not None]
+        if command == "keys remove":  # only the providers with a key to remove
+            keyed = [
+                p for p in keyed if config is not None and config.api_keys.get(p.key_env or "")
+            ]
+        return [ui.Choice(p.name, p.id, hint=p.id) for p in keyed]
+    if param.name == "provider" and command in {"global undonate", "global quota"}:
+        lent = [] if config is None else list(config.network.donated)
+        return [ui.Choice(name, name) for name in lent]
+    if param.name == "provider" and command == "global donate" and config is not None:
+        search = providers.find_keyed(protocol.SEARCH_PROVIDER)
+        offered: list[ui.Choice] = []
+        for p in (*providers.PROVIDERS, search):
+            try:
+                global_cli.donatable(config, p.id)
+            except click.ClickException:
+                continue
+            offered.append(ui.Choice(p.name, p.id, hint=p.id))
+        return offered
+    if param.name == "task" and conn is not None:
+        # Commands that act on running work offer only tasks with work left in them.
+        unfinished = command in {"cancel", "resume", "task pause"}
+        rows = conn.execute(
+            "SELECT id, goal FROM tasks WHERE hidden_at IS NULL"
+            + (
+                " AND EXISTS (SELECT 1 FROM subtasks s WHERE s.task_id = tasks.id"
+                " AND s.status NOT IN ('done', 'failed', 'cancelled', 'blocked'))"
+                if unfinished
+                else ""
+            )
+            + " ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (MISSING_CHOICES,),
+        ).fetchall()
+        return [
+            ui.Choice(
+                _one_line(ui.clean(providers.redact_keys(str(row[1]), config)[0])),
+                str(row[0]),
+                hint=str(row[0])[:8],
+            )
+            for row in rows
+        ]
+    return []
+
+
 def parse_line(
     line: str, config: Config | None, *, windows: bool | None = None, dry_run: bool = False
 ) -> tuple[Entry, Args] | None:

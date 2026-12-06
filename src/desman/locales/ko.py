@@ -2329,7 +2329,6 @@ MESSAGES.update(
         "rate limited right now": "현재 요청 속도 제한에 도달했습니다.",
         "The key could not be checked: no available model.": "사용 가능한 모델이 없어 키를 확인하지 못했습니다.",
         'Put text with spaces in double quotes, e.g. "like this".': '공백이 있는 텍스트는 큰따옴표로 감싸세요. 예 "이렇게 입력".',
-        "DESMAN is thinking… {seconds} s": "DESMAN이 생각 중… {seconds}초",
         "The note has control or text-direction characters; remove them.": "메모에 제어 문자나 텍스트 방향 문자가 있습니다. 제거하세요.",
         "DESMAN is up to date ({tag}).": "DESMAN이 최신 버전입니다({tag}).",
         "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "릴리스 {tag}이(가) 설치된 것으로 기록되어 있지만 체크아웃이 수동으로 되돌려졌습니다. 설치 프로그램을 다시 실행하세요.",
@@ -2346,5 +2345,29 @@ MESSAGES.update(
         "DESMAN's own code cannot be changed from here: {error}": "여기서는 DESMAN 자체 코드를 바꿀 수 없습니다: {error}",
         "The work has a copy of DESMAN at {commit} in its folder {folder}/. Its change is checked there and never applied to your DESMAN by itself.": "이 작업의 폴더 {folder}/에 커밋 {commit}의 DESMAN 사본이 있습니다. 변경은 그곳에서 검사되며 사용자의 DESMAN에 저절로 적용되지 않습니다.",
         "GOAL is a change to DESMAN's own code: the work gets a copy of this DESMAN, runs its checks there and hands in a diff. Nothing is applied to your DESMAN by itself.": "GOAL은 DESMAN 자체 코드의 변경입니다. 작업은 이 DESMAN의 사본을 받아 그곳에서 검사를 실행하고 diff를 제출합니다. 사용자의 DESMAN에는 아무것도 저절로 적용되지 않습니다.",
+    }
+)
+
+MESSAGES.update(
+    {
+        "/{command} needs {argument}. Choose one:": "/{command}에 {argument}이(가) 필요합니다. 선택하세요:",
+        "/{command} needs {argument}. Type it:": "/{command}에 {argument}이(가) 필요합니다. 입력하세요:",
+        "Nothing was run. Type /{command} --help to see what it needs.": "아무것도 실행하지 않았습니다. 필요한 내용은 /{command} --help 로 확인하세요.",
+        "Choose from: {names}.": "선택지: {names}.",
+        "{step} ({model})": "{step} ({model})",
+        "Asking {model}": "{model}에 묻는 중",
+        "DESMAN is thinking": "DESMAN이 생각 중",
+        "{activity}… {seconds} s": "{activity}… {seconds}초",
+        "Retelling the task's result": "작업 결과를 정리하는 중",
+        "Running /{command}": "/{command} 실행 중",
+        "Writing the answer": "답변을 쓰는 중",
+        "Reading what /{command} gave": "/{command} 결과를 읽는 중",
+        "Thinking about your message": "메시지를 생각하는 중",
+        "Rewriting the answer in your language": "답변을 사용자의 언어로 다시 쓰는 중",
+        "Checking the answer against DESMAN's notes": "DESMAN 노트와 답변을 대조하는 중",
+        "Reading DESMAN's notes: {names}": "DESMAN 노트를 읽는 중: {names}",
+        "Copied": "복사됨",
+        "Other… (type it)": "기타… (직접 입력)",
+        "This {argument} cannot be added for you: type the whole command instead.": "이 {argument}은(는) 대신 추가할 수 없습니다. 명령 전체를 입력하세요.",
     }
 )

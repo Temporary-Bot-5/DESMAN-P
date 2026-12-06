@@ -29,6 +29,7 @@ from rich.text import Text
 
 from desman import providers, ui
 from desman.config import ConfigError, open_config
+from desman.gui import markdown
 from desman.i18n import t
 from desman.task_files import Given
 from desman.thread_output import redirect_stderr, redirect_stdout
@@ -41,6 +42,22 @@ class Answer(BaseModel):
     id: int
     value: Any = None
     cancel: bool = False
+
+
+def _copy_role(message: Any) -> str | None:
+    """ "user" or "reply" for a message the page offers to copy; None for events and notes."""
+    from desman.core.sessions import Kind, Role
+
+    if message.kind is not Kind.MESSAGE:
+        return None
+    if message.role is Role.USER:
+        return "user"
+    return "reply" if message.role is Role.INTERLOCUTOR else None
+
+
+def _copy_meta(message: Any, redact: Callable[[str], str]) -> dict[str, str] | None:
+    role = _copy_role(message)
+    return None if role is None else {"role": role, "copy": redact(message.text)}
 
 
 def _file_id(file: Given) -> str:
@@ -60,7 +77,9 @@ class WebFront(ui.Front):
         self.runners: Runners | None = None
         self.database: Path | None = None
         self._changed: set[str] = set()
-        self._transcript_cache: tuple[tuple[Any, ...], list[str]] | None = None
+        self._transcript_cache: (
+            tuple[tuple[Any, ...], list[str], list[dict[str, str] | None]] | None
+        ) = None
         self.clock = clock
         self.worker_count = 3
         self.idle: Callable[[], None] | None = None
@@ -75,6 +94,9 @@ class WebFront(ui.Front):
         self._prompt_id = 0
         self.busy = False
         self.thinking_since: float | None = None
+        self._doing: tuple[str | None, str | None] = (None, None)
+        self.activity: str | None = None
+        """What the model activity line says DESMAN does (None: plainly thinking)."""
         self.redact: Callable[[str], str] = redact or redact_keys
         """What typed text is shown as: the event log is replayed to every reload, so a key
         pasted into a line never stays in it (the chat itself cuts it before keeping it)."""
@@ -224,6 +246,23 @@ class WebFront(ui.Front):
     def set_thinking(self, started: float | None) -> None:
         with self.condition:
             self.thinking_since = started
+            self._doing = (None, None)
+            self.activity = None
+            self.state += 1
+            self.condition.notify_all()
+
+    def set_activity(self, step: str | None, model: str | None) -> None:
+        with self.condition:
+            if self.thinking_since is None:
+                return
+            self._doing = (
+                self._doing[0] if step is None else step,
+                self._doing[1] if model is None else model,
+            )
+            activity = self.redact(ui.clean(ui.activity_text(*self._doing)))
+            if activity == self.activity:
+                return
+            self.activity = activity
             self.state += 1
             self.condition.notify_all()
 
@@ -239,6 +278,7 @@ class WebFront(ui.Front):
                 "prompt": self.prompt,
                 "live": self.live,
                 "thinking_since": self.thinking_since,
+                "activity": self.activity,
                 "state": self.state,
                 "busy": self.busy
                 if self.runners is None
@@ -320,8 +360,16 @@ class WebFront(ui.Front):
                             )
                             for m in messages
                         ],
+                        # Who wrote each entry and its text, for the page's copy buttons.
+                        [
+                            None if i < hidden else _copy_meta(messages[i - hidden], self.redact)
+                            for i in range(hidden + len(messages))
+                        ],
                     )
-                result["transcript"] = self._transcript_cache[1]
+                cached = self._transcript_cache
+                assert cached is not None
+                result["transcript"] = cached[1]
+                result["transcript_meta"] = cached[2]
                 result["session_id"] = self.current
                 result["transcript_version"] = (
                     f"{hidden}:{cancelled}:{self.current}:{messages[0].seq if messages else 0}:{messages[-1].seq if messages else 0}:{config_stamp}:{language()}"
@@ -335,6 +383,8 @@ class WebFront(ui.Front):
     @staticmethod
     def render(*items: RenderableType | str) -> str:
         """Export escaped Rich HTML, leaving prose wrapping to the browser."""
+        if len(items) == 1 and isinstance(items[0], ui.ReplyText):
+            return markdown.to_html(items[0].plain)
         console = Console(
             record=True,
             file=io.StringIO(),
@@ -370,7 +420,7 @@ class WebFront(ui.Front):
             if isinstance(item, Text):
                 redacted = self.redact(item.plain)
                 if redacted != item.plain:
-                    item = Text(redacted, style=item.style)
+                    item = type(item)(redacted, style=item.style)
             safe.append(item)
         if self._panel_quiet:
             ui._record(*safe)

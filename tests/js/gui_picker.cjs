@@ -258,7 +258,7 @@ vm.runInThisContext(source.slice(source.indexOf('async function refreshSettings(
   const suggestions = new Element('div');
   Element.prototype.scrollIntoView = function() {};
   const sandbox = {
-    input: commandInput, suggestions, button, text, resize() {}, terminalOpen: false,
+    input: commandInput, suggestions, button, text, resize() {}, updateSend() {}, terminalOpen: false,
     p: {commands: {'/context': 'Request', '/config reset': 'Reset', '/config': 'Settings'}},
     complete: null,
   };

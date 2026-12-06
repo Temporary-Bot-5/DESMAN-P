@@ -2317,7 +2317,6 @@ MESSAGES.update(
         "rate limited right now": "現在、リクエストのレート制限に達しています。",
         "The key could not be checked: no available model.": "利用できるモデルがないため、キーを確認できませんでした。",
         'Put text with spaces in double quotes, e.g. "like this".': '空白を含むテキストは二重引用符で囲んでください。例 "この ように"。',
-        "DESMAN is thinking… {seconds} s": "DESMAN が考えています… {seconds} 秒",
         "The note has control or text-direction characters; remove them.": "メモに制御文字またはテキスト方向文字が含まれています。削除してください。",
         "DESMAN is up to date ({tag}).": "DESMAN は最新です（{tag}）。",
         "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "リリース {tag} はインストール済みと記録されていますが、チェックアウトが手動で戻されました。インストーラーをもう一度実行してください。",
@@ -2334,5 +2333,29 @@ MESSAGES.update(
         "DESMAN's own code cannot be changed from here: {error}": "ここからは DESMAN 自身のコードを変更できません: {error}",
         "The work has a copy of DESMAN at {commit} in its folder {folder}/. Its change is checked there and never applied to your DESMAN by itself.": "この作業はフォルダー {folder}/ にコミット {commit} の DESMAN のコピーを持っています。変更はそこで検査され、あなたの DESMAN に自動で適用されることはありません。",
         "GOAL is a change to DESMAN's own code: the work gets a copy of this DESMAN, runs its checks there and hands in a diff. Nothing is applied to your DESMAN by itself.": "GOAL は DESMAN 自身のコードの変更です。作業はこの DESMAN のコピーを受け取り、そこでチェックを実行して diff を提出します。あなたの DESMAN には何も自動で適用されません。",
+    }
+)
+
+MESSAGES.update(
+    {
+        "/{command} needs {argument}. Choose one:": "/{command} には {argument} が必要です。選んでください：",
+        "/{command} needs {argument}. Type it:": "/{command} には {argument} が必要です。入力してください：",
+        "Nothing was run. Type /{command} --help to see what it needs.": "何も実行していません。必要なものは /{command} --help で確認できます。",
+        "Choose from: {names}.": "選択肢: {names}。",
+        "{step} ({model})": "{step}（{model}）",
+        "Asking {model}": "{model} に問い合わせ中",
+        "DESMAN is thinking": "DESMAN が考えています",
+        "{activity}… {seconds} s": "{activity}… {seconds} 秒",
+        "Retelling the task's result": "タスクの結果をまとめています",
+        "Running /{command}": "/{command} を実行中",
+        "Writing the answer": "回答を書いています",
+        "Reading what /{command} gave": "/{command} の結果を読んでいます",
+        "Thinking about your message": "メッセージについて考えています",
+        "Rewriting the answer in your language": "回答をあなたの言語で書き直しています",
+        "Checking the answer against DESMAN's notes": "DESMAN のノートと回答を照合しています",
+        "Reading DESMAN's notes: {names}": "DESMAN のノートを読んでいます: {names}",
+        "Copied": "コピーしました",
+        "Other… (type it)": "その他…（入力する）",
+        "This {argument} cannot be added for you: type the whole command instead.": "この {argument} は代わりに追加できません。コマンド全体を入力してください。",
     }
 )

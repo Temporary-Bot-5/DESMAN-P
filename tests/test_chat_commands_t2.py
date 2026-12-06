@@ -12,7 +12,7 @@ import pytest
 from click.testing import CliRunner
 
 from conftest import FakeClock
-from desman import actions, commands, ui
+from desman import actions, commands, global_cli, ui
 from desman.chat import Chat
 from desman.cli import cli
 from desman.config import Config, open_config
@@ -1016,3 +1016,133 @@ def test_messenger_is_hidden_in_cli_catalog_and_completions() -> None:
         assert commands.find(name) is None
         assert "/" + name not in commands.completions()
     assert "/messages" not in _commands()
+
+
+def test_typed_command_without_argument_offers_its_values(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    offered: list[tuple[str, list[Any]]] = []
+    asked: list[str] = []
+
+    def select(question: str, choices: Any, default: Any = None) -> Any:
+        offered.append((question, [c.value for c in choices]))
+        return "groq"
+
+    def secret(question: str) -> str:
+        asked.append(question)
+        return ""
+
+    monkeypatch.setattr(ui, "select", select)
+    monkeypatch.setattr(ui, "secret", secret)
+    Chat(sessions)._typed("keys add")
+    [(question, values)] = offered
+    assert question == "/keys add needs PROVIDER. Choose one:"
+    assert "groq" in values and "ollama" not in values  # a local one takes no key
+    assert asked and "GROQ_API_KEY" in asked[0]  # the chosen provider's hidden field followed
+
+
+def test_typed_command_without_open_argument_asks_for_text(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asked: list[str] = []
+
+    def text(question: str, default: str = "") -> str:
+        asked.append(question)
+        return ""
+
+    monkeypatch.setattr(ui, "text", text)
+    Chat(sessions)._typed("models remove")
+    assert asked == ["/models remove needs MODEL. Type it:"]
+    assert "Nothing was run" in capsys.readouterr().out
+
+
+def test_typed_command_offers_recent_tasks(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = Store(sessions.conn)
+    task_id = store.create_task(
+        TaskSpec(
+            goal="a\x1b[31m goal", subtasks=[SubtaskSpec(description="d", acceptance_criteria="ok")]
+        )
+    )
+    offered: list[Any] = []
+
+    def select(question: str, choices: Any, default: Any = None) -> Any:
+        offered.extend(choices)
+        return None
+
+    monkeypatch.setattr(ui, "select", select)
+    Chat(sessions)._typed("task pin")
+    assert [c.value for c in offered][:-1] == [task_id]  # and "Other… (type it)"
+    assert "\x1b" not in offered[0].label
+
+
+def test_cli_missing_argument_lists_values() -> None:
+    result = CliRunner().invoke(cli, ["keys", "add"])
+    assert result.exit_code == 2
+    assert "Missing argument 'PROVIDER'" in result.output
+    assert "Choose from:" in result.output and "groq" in result.output
+
+
+def test_typed_command_picker_lets_another_value_be_typed(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    typed: list[str] = []
+    lent = open_config().load()
+    lent.network.donated["ollama"] = global_cli.DEFAULT_DONATION
+    open_config().save(lent)
+
+    def select(question: str, choices: Any, default: Any = None) -> Any:
+        assert [c.value for c in choices][0] == "ollama"  # what is lent, not every key
+        return choices[-1].value  # "Other… (type it)"
+
+    def text(question: str, default: str = "") -> str:
+        typed.append(question)
+        return "-x"
+
+    monkeypatch.setattr(ui, "select", select)
+    monkeypatch.setattr(ui, "text", text)
+    Chat(sessions)._typed("global undonate")
+    assert typed == ["/global undonate needs PROVIDER. Type it:"]
+
+
+def test_keys_remove_without_keys_asks_for_text(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+    monkeypatch.setattr(ui, "select", lambda *a, **k: pytest.fail("no key to choose from"))
+
+    def text(question: str, default: str = "") -> str:
+        asked.append(question)
+        return ""
+
+    monkeypatch.setattr(ui, "text", text)
+    Chat(sessions)._typed("keys remove")
+    assert asked == ["/keys remove needs PROVIDER. Type it:"]
+
+
+def test_typed_goal_that_reads_as_an_option_is_not_added(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(ui, "text", lambda question, default="": "--help me write a script")
+    Chat(sessions)._typed("task extend abc")
+    assert "type the whole command instead" in capsys.readouterr().err
+
+
+def test_cancel_picker_offers_only_tasks_with_work_left(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = Store(sessions.conn)
+    spec = TaskSpec(goal="g", subtasks=[SubtaskSpec(description="d", acceptance_criteria="ok")])
+    finished = store.create_task(spec)
+    store.cancel_task(finished, "done with it")
+    open_task = store.create_task(spec)
+    offered: list[Any] = []
+
+    def select(question: str, choices: Any, default: Any = None) -> Any:
+        offered.extend(c.value for c in choices)
+        return None
+
+    monkeypatch.setattr(ui, "select", select)
+    Chat(sessions)._typed("cancel")
+    assert open_task in offered and finished not in offered

@@ -202,6 +202,12 @@ class SessionFront(WebFront):
         super().set_thinking(started)
         self.owner.front.session_changed(self.runner.session_id)
 
+    def set_activity(self, step: str | None, model: str | None) -> None:
+        before = self.activity
+        super().set_activity(step, model)
+        if self.activity != before:
+            self.owner.front.session_changed(self.runner.session_id)
+
     def live_update(self, renderable: RenderableType) -> None:
         super().live_update(renderable)
         self.owner.front.session_changed(self.runner.session_id)
@@ -306,7 +312,13 @@ class Runners:
         with self.condition:
             runner = self.runners.get(session_id)
             if runner is None:
-                return {"state": None, "queued": 0, "ahead": 0, "thinking_since": None}
+                return {
+                    "state": None,
+                    "queued": 0,
+                    "ahead": 0,
+                    "thinking_since": None,
+                    "activity": None,
+                }
             pending = runner.front is not None and runner.front.prompt is not None
             first = runner.current or (runner.queue[0] if runner.queue else None)
             waiting = first in self.tickets
@@ -323,6 +335,7 @@ class Runners:
                 else "answering",
                 "reason": runner.wait_reason,
                 "thinking_since": runner.front.thinking_since if runner.front else None,
+                "activity": runner.front.activity if runner.front else None,
                 "queued": len(runner.queue) + int(waiting and runner.current is not None),
                 "ahead": ahead,
             }

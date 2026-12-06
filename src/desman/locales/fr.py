@@ -2471,7 +2471,6 @@ MESSAGES.update(
         "rate limited right now": "Limite de requêtes atteinte pour le moment.",
         "The key could not be checked: no available model.": "Impossible de vérifier la clé : aucun modèle disponible.",
         'Put text with spaces in double quotes, e.g. "like this".': 'Mettez le texte contenant des espaces entre guillemets doubles, par exemple "comme ceci".',
-        "DESMAN is thinking… {seconds} s": "DESMAN réfléchit… {seconds} s",
         "The note has control or text-direction characters; remove them.": "La note contient des caractères de contrôle ou de direction du texte ; supprimez-les.",
         "DESMAN is up to date ({tag}).": "DESMAN est à jour ({tag}).",
         "Release {tag} is recorded as installed, but the checkout was moved back by hand. Re-run the installer.": "La version {tag} est enregistrée comme installée, mais la copie a été ramenée en arrière à la main. Relancez l’installateur.",
@@ -2488,5 +2487,29 @@ MESSAGES.update(
         "DESMAN's own code cannot be changed from here: {error}": "Le code de DESMAN lui-même ne peut pas être modifié d’ici : {error}",
         "The work has a copy of DESMAN at {commit} in its folder {folder}/. Its change is checked there and never applied to your DESMAN by itself.": "Le travail dispose d’une copie de DESMAN au commit {commit} dans son dossier {folder}/. Sa modification y est vérifiée et n’est jamais appliquée d’elle-même à votre DESMAN.",
         "GOAL is a change to DESMAN's own code: the work gets a copy of this DESMAN, runs its checks there and hands in a diff. Nothing is applied to your DESMAN by itself.": "GOAL est une modification du code de DESMAN lui-même : le travail reçoit une copie de ce DESMAN, y lance ses vérifications et rend un diff. Rien n’est appliqué de soi-même à votre DESMAN.",
+    }
+)
+
+MESSAGES.update(
+    {
+        "/{command} needs {argument}. Choose one:": "/{command} demande {argument}. Choisissez :",
+        "/{command} needs {argument}. Type it:": "/{command} demande {argument}. Saisissez-le :",
+        "Nothing was run. Type /{command} --help to see what it needs.": "Rien n'a été lancé. Tapez /{command} --help pour voir ce qu'il faut.",
+        "Choose from: {names}.": "Au choix : {names}.",
+        "{step} ({model})": "{step} ({model})",
+        "Asking {model}": "Interroge {model}",
+        "DESMAN is thinking": "DESMAN réfléchit",
+        "{activity}… {seconds} s": "{activity}… {seconds} s",
+        "Retelling the task's result": "Résume le résultat de la tâche",
+        "Running /{command}": "Exécute /{command}",
+        "Writing the answer": "Rédige la réponse",
+        "Reading what /{command} gave": "Lit ce qu'a donné /{command}",
+        "Thinking about your message": "Réfléchit à votre message",
+        "Rewriting the answer in your language": "Réécrit la réponse dans votre langue",
+        "Checking the answer against DESMAN's notes": "Vérifie la réponse dans les notes de DESMAN",
+        "Reading DESMAN's notes: {names}": "Lit les notes de DESMAN : {names}",
+        "Copied": "Copié",
+        "Other… (type it)": "Autre… (le saisir)",
+        "This {argument} cannot be added for you: type the whole command instead.": "Ce {argument} ne peut pas être ajouté pour vous : tapez la commande entière.",
     }
 )

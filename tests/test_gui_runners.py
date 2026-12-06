@@ -733,10 +733,45 @@ def test_page_renders_command_hints_without_rewriting_stored_reply(page: Harness
     page.sessions.add(session, Role.INTERLOCUTOR, reply)
     page.front.session(session, False)
 
-    screen = "".join(page.front.poll(0, timeout=0)["transcript"])
-    assert "Try `/list`." in screen
+    poll = page.front.poll(0, timeout=0)
+    screen = "".join(poll["transcript"])
+    assert "Try <code>/list</code>." in screen
     assert "desman list" in screen
     assert page.answers(session) == [reply]
+    # Copy takes the text as written, Markdown and all.
+    assert poll["transcript_meta"] == [
+        {"role": "user", "copy": "show commands"},
+        {"role": "reply", "copy": reply},
+    ]
+
+
+def test_page_formats_reply_markdown_as_untrusted_text(page: Harness) -> None:
+    session = page.sessions.add(None, Role.USER, "hi").session_id
+    reply = (
+        "# Plan <script>alert(1)</script>\n**bold** [site](https://example.org/x) "
+        "[bad](javascript:alert(1)) ![pic](https://example.org/p.png)\n\n| a |\n|---|\n| 1 |"
+    )
+    page.sessions.add(session, Role.INTERLOCUTOR, reply)
+    page.front.session(session, False)
+
+    screen = "".join(page.front.poll(0, timeout=0)["transcript"])
+    assert "<h1>Plan &lt;script&gt;alert(1)&lt;/script&gt;</h1>" in screen
+    assert "<strong>bold</strong>" in screen
+    assert "site (https://example.org/x)" in screen  # the page links the visible address
+    assert "<a " not in screen and "<img" not in screen and "<script" not in screen
+    assert "<table>" in screen
+    # Paths keep their underscores and backslashes.
+    session = page.sessions.add(None, Role.USER, "paths").session_id
+    page.sessions.add(session, Role.INTERLOCUTOR, r"edit src/__init__.py or C:\me\*.txt")
+    page.front.session(session, False)
+    screen = "".join(page.front.poll(0, timeout=0)["transcript"])
+    assert r"edit src/__init__.py or C:\me\*.txt" in screen
+    # An entity written as text is shown as written.
+    session = page.sessions.add(None, Role.USER, "html").session_id
+    page.sessions.add(session, Role.INTERLOCUTOR, "write &lt;br&gt; &amp; more")
+    page.front.session(session, False)
+    screen = "".join(page.front.poll(0, timeout=0)["transcript"])
+    assert "write &amp;lt;br&amp;gt; &amp;amp; more" in screen
 
 
 def test_handed_off_command_saved_once_before_terminal_output(page: Harness) -> None:
@@ -1052,12 +1087,15 @@ def test_page_state_keeps_thinking_until_reply_or_error(page: Harness, fails: bo
     assert page.entered["thinking"].wait(10)
     started = page.front.poll(0, timeout=0)["turn"]["thinking_since"]
     assert started == page.sessions.clock().timestamp()
+    # The line says what DESMAN does, not only that it thinks.
+    assert page.front.poll(0, timeout=0)["turn"]["activity"] == "Thinking about your message"
     # A poll with a new event cursor still sees the running turn, as on reload.
     assert page.front.poll(page.front.seq, timeout=0)["turn"]["thinking_since"] == started
     gate.set()
     page.done(session)
     poll = page.front.poll(0, timeout=0)
     assert poll["turn"].get("thinking_since") is None
+    assert poll["turn"].get("activity") is None
     if fails:
         assert any(
             "model's answer made no sense" in msg.text or "chat turn failed" in msg.text

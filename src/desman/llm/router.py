@@ -877,6 +877,7 @@ class Fallback:
             untried.discard(label)
             if self.on_used is not None:
                 self.on_used(label)
+            provider_wait.model_used(label)
             if (
                 self.order is not None
                 and scope is not None
