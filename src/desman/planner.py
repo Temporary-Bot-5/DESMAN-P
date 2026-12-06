@@ -42,7 +42,7 @@ from desman import knowledge
 from desman.core.coordinator import Decomposer, Work
 from desman.core.models import MAX_KNOWLEDGE, Kind, Priority, SubtaskSpec, TaskSpec
 from desman.knowledge import Node
-from desman.llm.base import LLM, Message, ProviderError, Request, sendable
+from desman.llm.base import LLM, Message, ProviderError, Request
 from desman.llm.router import Fallback
 from desman.llm.structured import StructuredOutputError, complete_json
 from desman.prompting import today
@@ -585,9 +585,7 @@ def split_task(
     request = Request(
         messages=[
             Message(role="system", content=splitter_system(limit or MAX_PARTS) + today(clock)),
-            sendable(
-                Message(role="user", content=f"{SPLIT}:\n{json.dumps(payload, ensure_ascii=False)}")
-            ),
+            Message(role="user", content=f"{SPLIT}:\n{json.dumps(payload, ensure_ascii=False)}"),
         ]
     )
     try:

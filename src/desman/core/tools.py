@@ -210,10 +210,10 @@ def _compact_schema(schema: Any) -> Any:
         and "default" in out
         and out["default"] is None  # null only means "left out"
     ):
-        (kept,) = [option for option in options if option != {"type": "null"}]
-        if isinstance(kept, dict):
+        kept = [option for option in options if option != {"type": "null"}]
+        if len(kept) == 1 and isinstance(kept[0], dict):
             del out["anyOf"]
-            out = {**kept, **out}
+            out = {**kept[0], **out}
     return out
 
 

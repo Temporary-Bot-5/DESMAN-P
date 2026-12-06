@@ -466,13 +466,12 @@ def test_a_reply_with_a_cut_emoji_escape_and_cyrillic_goes_on_to_the_next_round(
     reply.encode("utf-8")  # the lone surrogate was replaced, so the request can be sent
 
 
-def test_every_message_sent_after_a_tool_round_is_valid_utf8() -> None:
-    from desman.llm.base import Message, sendable
+def test_every_message_is_valid_utf8() -> None:
+    from desman.llm.base import Message
 
-    clean = Message(role="assistant", content="Earlier call: write_file {'path': 'Привет'}")
-    assert sendable(clean) is clean
     cut = Message(role="assistant", content="Earlier call: write_file {'path': 'a\ud83d'}")
-    assert sendable(cut).content.encode("utf-8") == b"Earlier call: write_file {'path': 'a?'}"
+    assert cut.content.encode("utf-8") == b"Earlier call: write_file {'path': 'a?'}"
+    assert Message(role="user", content="Привет").content == "Привет"
 
 
 def test_a_meaningful_null_and_nested_schema_keywords_stay_right() -> None:
