@@ -32,12 +32,12 @@
 "handover_cli.py" = "ba1e895209e446ee6a4126d95a775e15a2525c15d803cdc94bd048c7d1eaff6e"
 # Approval rules: who may take which edge (the operator's decisions), and this check.
 "core/states.py" = "78f76f5b9da5ac1e6273a7d6752a64b8a6cd606b757033361f667e0cbffac03d"
-"core/protected.py" = "0a1043255bd1cb64bf5b7ca5b568b5a13e01ae654e436e2fab145576bb43fdac"
+"core/protected.py" = "8f0d30944092d9af12585d212005da63ce7f4bd9bde73bcf3112b50390c87959"
 # How a proposal of the Improvement Analyst is judged: the benchmark and its comparison.
 "bench.py" = "9539ba652ceec2b684567bb873ea17ac36c003f7e51d9f63469e64ebf18d7a4d"
 # How well models write code (L.7): the hidden tests, their run and the record of it.
-"bench_code.py" = "248a6bdf369a11a04e1cb781d108df668bc4258fcf19251d06c8dca76c1a242b"
-"bench_cli.py" = "f564602f20f9d205b620cd7757094bfe51198c29c7eea04e232ea60fa37c169d"
+"bench_code.py" = "29f7e9ac65d91a69c3e88f2c0c23b5731580903fd0d760641213b52e733ef3a4"
+"bench_cli.py" = "1c1619da906e77f50caeca4d6356abd8077040a7f0e743e209c83bd0390a4dd6"
 "evaluation.py" = "890547eb3b492806c88d429ca7cb2e24f0c475a05bad3902a1e3f5d533c9b862"
 # What a change to DESMAN's own code may touch (ADR 0025): checked by code, not the agent's.
 "selfcode.py" = "4f9ca6199f8599771bed57167868c6218cec5ade963bfc756023fb55b7c4d22c"

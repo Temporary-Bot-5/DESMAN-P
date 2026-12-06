@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import json
+import shutil
 import tempfile
-from contextlib import closing
+import time
+from contextlib import closing, suppress
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +17,7 @@ from rich.text import Text
 from desman import bench_code, runs, ui
 from desman.config import Config
 from desman.config_cli import json_option, load_config
-from desman.core import db
+from desman.core import db, protected
 from desman.core.policy import PolicyError
 from desman.core.sandbox import Sandbox
 from desman.core.states import TaskStatus
@@ -25,6 +27,21 @@ from desman.i18n import t
 from desman.llm import router
 from desman.master_cli import valid_label
 from desman.protected_cli import connect, db_option
+
+_PREFIX = "desman-codebench-"
+_STALE_SECONDS = 2 * 24 * 3600
+
+
+def _sweep(home: Path) -> None:
+    """Remove the folders of runs that were killed: nothing in them written for two days."""
+    cutoff = time.time() - _STALE_SECONDS
+    for folder in home.glob(f"{_PREFIX}*"):
+        with suppress(OSError):
+            if not folder.is_dir() or folder.is_symlink():
+                continue
+            files = [folder, *folder.glob("desman.db*")]
+            if max(path.stat().st_mtime for path in files) < cutoff:
+                shutil.rmtree(folder, ignore_errors=True)
 
 
 def notice(model: str | None) -> str:
@@ -82,13 +99,16 @@ def run_code(
     # Next to the person's database and workspaces: every sandbox backend can reach it.
     home = workspace_root_for(store.conn).parent
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _sweep(home)
     try:
         with (
             tempfile.TemporaryDirectory(
-                prefix="desman-codebench-", dir=home, ignore_cleanup_errors=True
+                prefix=_PREFIX, dir=home, ignore_cleanup_errors=True
             ) as folder,
             closing(db.open_db(Path(folder) / "desman.db")) as conn,
         ):
+            # Checked against the person's approval of the protected files, not the shipped one.
+            protected.carry(store.conn, conn)
             result = bench_code.run(
                 Store(conn),
                 "real",
@@ -99,11 +119,15 @@ def run_code(
                 calls_conn=store.conn,
                 load=lambda: load_config().load(),
                 keep=keep,
+                on_pause=lambda seconds: ui.provider_wait(seconds, as_json),
+                on_sandbox_pause=lambda seconds, reason: ui.sandbox_wait(seconds, reason, as_json),
             )
     except router.NoProvider as e:
         raise click.ClickException(str(e)) from e
     except PolicyError as e:
         raise click.ClickException(t("Cannot use the tool policy: {error}", error=e)) from e
+    except protected.Blocked as e:
+        raise click.ClickException(runs.blocked(e.changes)) from e
     return {
         "run": keep.run,
         "version": result.version,
@@ -141,13 +165,18 @@ def print_run(data: dict[str, Any]) -> None:
         )
     ui.out(table)
     ui.note(t("Solved: {solved} of {total}.", solved=data["solved"], total=data["total"]))
-    if data["stopped"]:
+    stopped = data["stopped"]
+    if stopped == "limit":
         ui.warn(
             t(
                 "A provider’s limit paused a task, so the run stopped there. Try again later "
                 "or name another model."
             )
         )
+    elif stopped == "sandbox":
+        ui.warn(t("The sandbox paused a task, so the run stopped there. Try again later."))
+    elif stopped == "shell_off":
+        ui.warn(t("shell_execution was turned off, so the run stopped there."))
     if any(not case["judged"] for case in data["cases"]):
         ui.note(t("Cases that say nothing about the model are not counted in `desman stats`."))
     ui.note(t("`desman stats` shows the share each model solved."))

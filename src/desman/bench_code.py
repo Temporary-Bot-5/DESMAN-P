@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,12 +39,14 @@ from desman.core.store import Store
 from desman.core.workspace import Workspace, workspace_root_for
 from desman.llm.base import Request
 from desman.llm.fake import FakeLLM
+from desman.llm.waiting import PROVIDER_WAIT
 from desman.planner import PLAN, SPLIT, plan
 
 VERSION = 1
 """Of the case set; runs of different versions are not counted together."""
 
 Mode = Literal["fake", "real"]
+Stop = Literal["limit", "sandbox", "shell_off"]
 
 
 @dataclass(frozen=True)
@@ -619,8 +622,9 @@ class Result(BaseModel):
     version: int
     mode: Mode
     cases: list[CaseResult]
-    stopped: bool = False
-    """A provider's limit paused a case: the cases after it were not run."""
+    stopped: Stop | None = None
+    """Why the cases after the last one were not run: a provider's limit or the sandbox paused
+    a task for longer than a short wait, or the person turned `shell_execution` off."""
 
     @property
     def solved(self) -> int:
@@ -651,7 +655,9 @@ def exposed(sandbox: Sandbox) -> str | None:
     if sandbox.backend != "bwrap":
         return None
     here = Path(__file__).resolve()
-    for folder in ("/usr", *_SYSTEM_FOLDERS):
+    # The interpreter's own tree is bound too (`/opt/desman/runtime`) when it is not in /usr:
+    # DESMAN installed straight into it (no virtual environment) is readable there.
+    for folder in ("/usr", *_SYSTEM_FOLDERS, str(Path(sys.base_prefix).resolve())):
         if here.is_relative_to(folder):
             return folder
     return None
@@ -671,13 +677,17 @@ def run(
     calls_conn: sqlite3.Connection | None = None,
     load: Callable[[], Config] | None = None,
     keep: Callable[[CaseResult], None] | None = None,
+    on_pause: Callable[[float], None] | None = None,
+    on_sandbox_pause: Callable[[float, str], None] | None = None,
     cases: tuple[CodeCase, ...] = CASES,
 ) -> Result:
     """Plan and work each case on `store` (a database of its own), then run its hidden tests.
     Real mode uses the person's models (`config`) and records the calls in `calls_conn`.
     `load` reads the person's config live (their switches); `keep` gets each case as soon as
-    it is judged, so a run that breaks off keeps what it did. A case a provider's limit
-    pauses ends the run."""
+    it is judged, so a run that breaks off keeps what it did. A short pause (a provider's
+    per-minute limit, up to `PROVIDER_WAIT`) is waited for, announced by `on_pause` and
+    `on_sandbox_pause`; a longer one ends the run, as does the person turning
+    `shell_execution` off."""
     config = config if config is not None else Config()
     tuning = config.tuning if mode == "real" else Tuning()
     if mode == "fake":
@@ -711,13 +721,24 @@ def run(
             )
         spec = runs.tuned_spec(planned.spec, tuning)
         task_id = store.create_task(spec, details=planned.details() | {"code_bench": case.id})
-        status = coordinator.run(task_id).status
-        result = _check(store, sandbox, case, task_id, status, named)
+        ran = coordinator.run(
+            task_id,
+            short_pause_seconds=PROVIDER_WAIT,
+            on_pause=on_pause,
+            on_sandbox_pause=on_sandbox_pause,
+        )
+        shell_on = live is None or Permission.SHELL in live()
+        result = _check(store, sandbox, case, task_id, ran.status, named, shell_on=shell_on)
         results.append(result)
         if keep is not None and result.judged:
             keep(result)
-        if status is TaskStatus.ACTIVE:
-            return Result(version=VERSION, mode=mode, cases=results, stopped=True)
+        stop: Stop | None = None
+        if not shell_on:
+            stop = "shell_off"
+        elif ran.status is TaskStatus.ACTIVE:
+            stop = "sandbox" if ran.sandbox_pause_reason is not None else "limit"
+        if stop is not None:
+            return Result(version=VERSION, mode=mode, cases=results, stopped=stop)
     return Result(version=VERSION, mode=mode, cases=results)
 
 
@@ -728,6 +749,8 @@ def _check(
     task_id: str,
     status: TaskStatus,
     named: tuple[str, str] | None,
+    *,
+    shell_on: bool = True,
 ) -> CaseResult:
     found = store.conn.execute(
         "SELECT provider, model FROM model_calls WHERE task_id = ? AND role = ? "
@@ -742,20 +765,35 @@ def _check(
         solved=False,
         provider=None if who is None else who[0],
         model=None if who is None else who[1],
-        judged=status is not TaskStatus.ACTIVE,
+        # Unfinished (paused), or no executor call got an answer (a provider's outage): the
+        # case says nothing about how the model writes code.
+        judged=status is not TaskStatus.ACTIVE and found is not None,
     )
+    if status is TaskStatus.ACTIVE:
+        return base.model_copy(update={"reason": "unfinished: the task was paused"})
+    if not shell_on:
+        # The person turned commands off: the work's code is not run, even to judge it.
+        return base.model_copy(update={"reason": "shell_execution was turned off", "judged": False})
     workspace = Workspace(workspace_root_for(store.conn), task_id)
     if not workspace.exists(case.file):
         return base.model_copy(update={"reason": f"{case.file} not written"})
     [*_, last] = store.list_subtasks(task_id)
     run: ReviewTestRun = runs._run_review_tests(sandbox, last, workspace, case.tests, 1)
     if run.sandbox_unavailable or run.disk_low or run.stopped or not run.ran:
-        why = run.reason_not_run or run.stopped or "the hidden tests could not run"
+        why = run.workspace_full or run.reason_not_run or run.stopped or "the tests did not run"
         # The code's own doing (a package outside the standard library, files over the
-        # sandbox's quota) counts against it; anything else says nothing about the model.
-        own = run.ran is False and bool(run.missing_packages or run.copy_over_quota)
+        # sandbox's quota, before or while the tests ran) counts against it; anything else
+        # (no sandbox, low disk space, a stopped run) says nothing about the model.
+        own = not run.disk_low and bool(
+            run.missing_packages or run.copy_over_quota or run.workspace_full
+        )
         return base.model_copy(
-            update={"reason": why[:500], "judged": base.judged and own and not run.disk_low}
+            update={
+                "reason": why[:500],
+                "judged": base.judged and own,
+                "tested": run.ran and own,
+                "failed": 1 if run.ran and own else 0,
+            }
         )
     failed = run.failed + run.errors
     verified = not run.report_missing and not run.report_unverified

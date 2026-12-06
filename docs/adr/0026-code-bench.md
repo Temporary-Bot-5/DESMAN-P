@@ -36,15 +36,20 @@ which of their models writes code well.
    the sandbox can read the system's folders: if DESMAN is installed in one of them, the
    command refuses, since the measured code could read the cases there.
 4. **Kept by model.** `desman bench code [PROVIDER/MODEL]` runs the set on the person's models
-   (or one named model), spending their quota, and appends each case to `code_checks`
+   (or one named model), spending their quota, on a database of its own whose protected-file
+   check uses the person's latest approval (`protected.carry`; the master check does the same),
+   and appends each case to `code_checks`
    (append-only): status, tests passed and failed, and the executor's model of the task's last
-   successful call (when none succeeded, the named model or the one the executor asks first,
-   so its failures count). Each case is kept as soon as it is judged, so a run broken off keeps
-   what it spent quota on. A case says nothing about the model, and is not kept, when a
-   provider's limit paused its task (the run stops there: the next cases would meet the same
-   limit) or when the hidden tests could not run for a reason outside the code (no sandbox, low
-   disk space, a stopped run). A package outside the standard library or files over the
-   sandbox's quota count against the code. `desman stats` shows, for the newest case set and
+   successful call. Each case is kept as soon as it is judged, so a run broken off keeps what
+   it spent quota on. A short pause (a per-minute limit, up to 15 minutes) is waited for, as in
+   `desman run`. A case says nothing about the model, and is not kept, when a longer pause of a
+   provider or of the sandbox left its task unfinished (the run stops there: the next cases
+   would meet the same limit), when no executor call of its task got an answer (a provider's
+   outage; the case shows the named model or the one the executor asks first), when the person
+   turned `shell_execution` off (the run stops before the work's code runs again), or when the
+   hidden tests could not run for a reason outside the code (no sandbox, low disk space, a
+   stopped run). A package outside the standard library or files over the sandbox's quota
+   count against the code. `desman stats` shows, for the newest case set and
    real runs, the share of the kept cases each model solved.
 5. **Protected.** `bench_code.py` and `bench_cli.py` are protected files: an agent cannot change
    the tests, their run or the record of it.
@@ -58,5 +63,7 @@ which of their models writes code well.
 - A fake run (scripted model writing the references) shows the whole way from plan to hidden
   tests works; it measures nothing about models and is never recorded by the command.
 - One real run is noisy; the share over several runs is what to read.
+- A run killed outright leaves its folder next to the person's database; the next run removes
+  folders nothing was written to for two days.
 - Changing a case's goal or tests changes what is measured: bump `bench_code.VERSION`, so older
   runs are not counted with newer ones.

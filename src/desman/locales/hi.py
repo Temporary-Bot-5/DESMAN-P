@@ -2498,6 +2498,8 @@ MESSAGES.update(
 # ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
 MESSAGES.update(
     {
+        "The sandbox paused a task, so the run stopped there. Try again later.": "सैंडबॉक्स ने एक कार्य रोक दिया, इसलिए रन वहीं रुक गया। बाद में फिर कोशिश करें।",
+        "shell_execution was turned off, so the run stopped there.": "shell_execution बंद कर दिया गया, इसलिए रन वहीं रुक गया।",
         "DESMAN is installed in {folder}, which the sandbox can read, so the code being measured could read the hidden tests. Install DESMAN in your home folder.": "DESMAN {folder} में स्थापित है, जिसे सैंडबॉक्स पढ़ सकता है, इसलिए मापा जा रहा कोड छिपे परीक्षण पढ़ सकता है। DESMAN को अपने होम फ़ोल्डर में स्थापित करें।",
         "A provider’s limit paused a task, so the run stopped there. Try again later or name another model.": "प्रदाता की सीमा ने एक कार्य रोक दिया, इसलिए रन वहीं रुक गया। बाद में फिर कोशिश करें या कोई दूसरा मॉडल चुनें।",
         "Cases that say nothing about the model are not counted in `desman stats`.": "जो मामले मॉडल के बारे में कुछ नहीं बताते, वे `desman stats` में नहीं गिने जाते।",

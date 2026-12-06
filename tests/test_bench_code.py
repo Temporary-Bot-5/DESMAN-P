@@ -237,12 +237,50 @@ def test_a_paused_case_ends_the_run_unjudged(store: Store, monkeypatch: pytest.M
     monkeypatch.setattr(bench_code, "fake", lambda: fake)
     kept: list[bench_code.CaseResult] = []
     result = bench_code.run(store, "fake", ready_sandbox(monkeypatch), keep=kept.append)
-    assert result.stopped and len(result.cases) == 1 and kept == []
+    assert result.stopped == "limit" and len(result.cases) == 1 and kept == []
     [case] = result.cases
-    assert case.status == "active" and not case.judged
+    assert case.status == "active" and not case.judged and not case.tested
 
 
-def test_a_case_without_a_good_executor_call_counts_for_the_named_model(
+def test_turning_commands_off_stops_before_the_code_runs(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = judge(monkeypatch, lambda workspace, module: ReviewTestRun(ran=True, passed=1))
+    on = [True]
+
+    def load() -> Any:
+        on_now = on.pop() if on else False
+        return make_config(permissions={"shell_execution": on_now})
+
+    kept: list[bench_code.CaseResult] = []
+    result = bench_code.run(store, "fake", ready_sandbox(monkeypatch), load=load, keep=kept.append)
+    assert result.stopped == "shell_off" and len(result.cases) == 1
+    assert seen == [] and kept == [] and not result.cases[0].judged
+
+
+def test_a_short_pause_is_waited_for(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    from desman.core.coordinator import Coordinator
+    from desman.llm.waiting import PROVIDER_WAIT
+
+    judge(monkeypatch, lambda workspace, module: ReviewTestRun(ran=True, exit_code=0, passed=1))
+    given: list[dict[str, Any]] = []
+    real = Coordinator.run
+
+    def run(self: Coordinator, task_id: str, **kwargs: Any) -> Any:
+        given.append(kwargs)
+        return real(self, task_id, **kwargs)
+
+    monkeypatch.setattr(Coordinator, "run", run)
+    waits: list[float] = []
+    bench_code.run(
+        store, "fake", ready_sandbox(monkeypatch), cases=bench_code.CASES[:1], on_pause=waits.append
+    )
+    [kwargs] = given
+    assert kwargs["short_pause_seconds"] == PROVIDER_WAIT
+    assert kwargs["on_pause"] == waits.append
+
+
+def test_a_case_without_a_good_executor_call_names_the_model_but_is_not_kept(
     store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     judge(monkeypatch, lambda workspace, module: ReviewTestRun(ran=True, exit_code=0, passed=1))
@@ -258,6 +296,8 @@ def test_a_case_without_a_good_executor_call_counts_for_the_named_model(
     )
     [case] = result.cases
     assert (case.provider, case.model) == ("groq", "m1")
+    # No executor call got an answer (no call at all here): a provider's failure, not the code's.
+    assert not case.judged
 
 
 def test_switches_are_read_live() -> None:
@@ -287,6 +327,48 @@ def test_cases_hidden_where_the_sandbox_could_read_them(monkeypatch: pytest.Monk
     Box.backend = "bwrap"
     monkeypatch.setattr(bench_code, "__file__", "/home/someone/desman/src/desman/bench_code.py")
     assert bench_code.exposed(box) is None
+    # Installed straight into an interpreter outside /usr (conda, pyenv): bound as its runtime.
+    monkeypatch.setattr(sys, "base_prefix", "/home/someone/conda")
+    monkeypatch.setattr(bench_code, "__file__", "/home/someone/conda/lib/site/desman/bench_code.py")
+    assert bench_code.exposed(box) == "/home/someone/conda"
+
+
+def test_code_filling_the_workspace_counts_against_it(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    full = ReviewTestRun(ran=True, stopped="over quota", workspace_full="over quota")
+    judge(monkeypatch, lambda workspace, module: full)
+    result = bench_code.run(store, "fake", ready_sandbox(monkeypatch), cases=bench_code.CASES[:1])
+    [case] = result.cases
+    assert case.judged and case.tested and not case.solved and case.failed == 1
+
+
+def test_a_benchmark_database_takes_the_persons_approval(tmp_path: Path) -> None:
+    from desman.core import protected
+
+    person, run = db.open_db(tmp_path / "a.db"), db.open_db(tmp_path / "b.db")
+    try:
+        protected.carry(person, run)  # the release, taken as approved by the first check
+        protected.carry(person, run)  # only once
+        rows = run.execute("SELECT source, note FROM protected_approvals").fetchall()
+        assert [tuple(r) for r in rows] == [
+            ("operator", "the person's approval, for a run beside theirs")
+        ]
+        protected.require(run)
+    finally:
+        person.close()
+        run.close()
+
+
+def test_killed_runs_are_swept(tmp_path: Path) -> None:
+    old, fresh = tmp_path / "desman-codebench-old", tmp_path / "desman-codebench-new"
+    for folder in (old, fresh):
+        folder.mkdir()
+        (folder / "desman.db").write_text("")
+    os.utime(old / "desman.db", (1, 1))
+    os.utime(old, (1, 1))
+    bench_cli._sweep(tmp_path)
+    assert not old.exists() and fresh.exists()
 
 
 PROBLEM = Sandbox().unavailable() if sys.platform.startswith("linux") else "Linux only"

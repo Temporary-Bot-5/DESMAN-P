@@ -285,6 +285,24 @@ def approve(
     return found
 
 
+def carry(source: sqlite3.Connection, target: sqlite3.Connection) -> None:
+    """A run on a database of its own next to the person's (a benchmark) is checked against
+    the person's approval, not against the shipped hashes: their latest approval is copied
+    into `target`, which has none. Raises `Blocked` unless the files are as the person approved
+    them, so nothing is copied that they have not approved."""
+    require(source)
+    approval = _latest(source)
+    if approval is None:
+        return
+    rows = source.execute(
+        "SELECT path, content FROM protected_files WHERE approval_id = ?", (approval,)
+    ).fetchall()
+    with db.transaction(target):
+        if _latest(target) is None:
+            files = {r["path"]: r["content"] for r in rows}
+            _write(target, files, "operator", "the person's approval, for a run beside theirs")
+
+
 @dataclass(frozen=True)
 class Approval:
     id: int
