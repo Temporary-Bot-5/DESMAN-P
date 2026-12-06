@@ -2520,7 +2520,7 @@ MESSAGES.update(
         "DESMAN is installed in {folder}, which the sandbox can read, so the code being measured could read the hidden tests. Install DESMAN in your home folder.": "DESMAN está instalado en {folder}, que el sandbox puede leer, así que el código medido podría leer las pruebas ocultas. Instala DESMAN en tu carpeta personal.",
         "A provider’s limit paused a task, so the run stopped there. Try again later or name another model.": "El límite de un proveedor pausó una tarea, así que la ejecución se detuvo ahí. Inténtalo más tarde o indica otro modelo.",
         "Cases that say nothing about the model are not counted in `desman stats`.": "Los casos que no dicen nada del modelo no se cuentan en `desman stats`.",
-        "Code tasks with hidden tests (all time)": "Tareas de código con pruebas ocultas (todo el tiempo)",
+        "Code tasks with hidden tests (newest set, all runs)": "Tareas de código con pruebas ocultas (conjunto más reciente, todas las ejecuciones)",
         "Hidden tests": "Pruebas ocultas",
         "Measure how well DESMAN works.": "Medir qué tan bien funciona DESMAN.",
         "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "Ejecuta las tareas de código con pruebas ocultas en tus modelos (o en un modelo indicado) y guarda el resultado para `desman stats`. Gasta la cuota de los proveedores; necesita shell_execution y el sandbox.",

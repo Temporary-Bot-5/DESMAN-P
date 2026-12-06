@@ -526,6 +526,41 @@ def test_a_named_model_keeps_its_label(store: Store, monkeypatch: pytest.MonkeyP
     assert (case.provider, case.model, case.judged) == ("groq", "m1", True)
 
 
+def test_an_answered_alias_is_credited_to_the_model_asked() -> None:
+    lineup = (("groq", "llama-3.3-70b"), ("groq", "qwen"), ("nvidia", "big"))
+    assert bench_code._requested("nvidia", "big-2025-01", lineup) == ("nvidia", "big")
+    assert bench_code._requested("groq", "qwen", lineup) == ("groq", "qwen")
+    # Two models of the provider asked: the answer's own name stays.
+    assert bench_code._requested("groq", "llama-0125", lineup) == ("groq", "llama-0125")
+
+
+def test_hidden_tests_that_cannot_be_copied_stop_the_run(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(workspace: Workspace, module: str) -> ReviewTestRun:
+        raise PermissionError("denied")
+
+    judge(monkeypatch, broken)
+    result = bench_code.run(store, "fake", ready_sandbox(monkeypatch))
+    assert result.stopped == "tests" and len(result.cases) == 1
+    [case] = result.cases
+    assert not case.judged and case.infrastructure and "denied" in (case.reason or "")
+
+
+def test_a_failed_first_insert_takes_no_run_number() -> None:
+    conn = db.open_db()
+    try:
+        keep = bench_code.Keeper(conn, 1, "real")
+        bad = case("a", True).model_copy(update={"tested": False})
+        with pytest.raises(sqlite3.IntegrityError):
+            keep(bad)
+        assert keep.run is None
+        keep(case("a", True))
+        assert keep.run == 1
+    finally:
+        conn.close()
+
+
 def test_switches_are_read_live() -> None:
     from desman.core.policy import Permission
     from desman.core.tools import builtin_registry

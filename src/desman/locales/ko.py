@@ -2382,7 +2382,7 @@ MESSAGES.update(
         "DESMAN is installed in {folder}, which the sandbox can read, so the code being measured could read the hidden tests. Install DESMAN in your home folder.": "DESMAN이 샌드박스가 읽을 수 있는 {folder}에 설치되어 있어, 측정 대상 코드가 숨겨진 테스트를 읽을 수 있습니다. DESMAN을 홈 폴더에 설치하세요.",
         "A provider’s limit paused a task, so the run stopped there. Try again later or name another model.": "공급자 한도로 작업이 일시 중지되어 실행이 거기서 멈췄습니다. 나중에 다시 시도하거나 다른 모델을 지정하세요.",
         "Cases that say nothing about the model are not counted in `desman stats`.": "모델에 대해 아무것도 알려 주지 않는 경우는 `desman stats`에 집계되지 않습니다.",
-        "Code tasks with hidden tests (all time)": "숨겨진 테스트가 있는 코드 과제 (전체 기간)",
+        "Code tasks with hidden tests (newest set, all runs)": "숨겨진 테스트가 있는 코드 과제 (최신 세트, 모든 실행)",
         "Hidden tests": "숨겨진 테스트",
         "Measure how well DESMAN works.": "DESMAN이 얼마나 잘 작동하는지 측정합니다.",
         "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "숨겨진 테스트가 있는 코드 과제를 내 모델(또는 지정한 한 모델)에서 실행하고 결과를 `desman stats`용으로 보관합니다. 공급자의 할당량을 사용하며 shell_execution과 샌드박스가 필요합니다.",

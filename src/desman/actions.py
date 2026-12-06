@@ -884,7 +884,7 @@ def print_code_shares(code: list[CodeShare]) -> None:
         t("tasks"),
         "%",
         t("runs"),
-        title=t("Code tasks with hidden tests (all time)"),
+        title=t("Code tasks with hidden tests (newest set, all runs)"),
     )
     for share in code:
         table.add_row(

@@ -736,6 +736,7 @@ def run(
     # the one the executor asks first.
     choices = getattr(models.executor(Kind.CODE)[0], "choices", None)
     first = choices[0] if choices else None
+    lineup = tuple((c.provider.id, c.model) for c in choices or ())
     pinned = provider is not None and model is not None
     if provider is not None and model is not None:
         named: tuple[str, str] | None = (provider, model)
@@ -761,7 +762,15 @@ def run(
             return read is None or (Permission.SHELL in live() and not off[0])
 
         result = _check(
-            store, sandbox, case, task_id, ran.status, named, pinned=pinned, allowed=allowed
+            store,
+            sandbox,
+            case,
+            task_id,
+            ran.status,
+            named,
+            pinned=pinned,
+            lineup=lineup,
+            allowed=allowed,
         )
         results.append(result)
         if keep is not None and result.judged:
@@ -789,6 +798,7 @@ def _check(
     named: tuple[str, str] | None,
     *,
     pinned: bool = False,
+    lineup: tuple[tuple[str, str], ...] = (),
     allowed: Callable[[], bool] = lambda: True,
 ) -> CaseResult:
     """`named`: the model the person named (it did all the work), or the code executor's first
@@ -801,7 +811,7 @@ def _check(
     ).fetchone()
     # The provider's answer may name the model otherwise (a dated alias): a named model is
     # kept under the person's label.
-    who = (found[0], found[1]) if found is not None and not pinned else named
+    who = named if pinned or found is None else _requested(found[0], found[1], lineup)
     base = CaseResult(
         id=case.id,
         status=status.value,
@@ -825,7 +835,17 @@ def _check(
     if not workspace.exists(case.file):
         return base.model_copy(update={"reason": f"{case.file} not written"})
     [*_, last] = store.list_subtasks(task_id)
-    run: ReviewTestRun = runs._run_review_tests(sandbox, last, workspace, case.tests, 1)
+    try:
+        run: ReviewTestRun = runs._run_review_tests(sandbox, last, workspace, case.tests, 1)
+    except OSError as e:
+        # The copy or the report could not be read or written here: not the code's doing.
+        return base.model_copy(
+            update={
+                "reason": f"the hidden tests could not run: {e}"[:500],
+                "judged": False,
+                "infrastructure": True,
+            }
+        )
     if run.sandbox_unavailable or run.disk_low or run.stopped or run.workspace_full or not run.ran:
         why = run.workspace_full or run.reason_not_run or run.stopped or "the tests did not run"
         # The code's own doing counts against it: a package outside the standard library, files
@@ -853,8 +873,10 @@ def _check(
     passed = verified and run.exit_code == 0 and failed == 0 and run.skipped == 0 and run.passed > 0
     if passed:
         reason = None if status is TaskStatus.DONE else f"the task ended {status.value}"
-    elif run.timed_out or run.hang:
+    elif run.timed_out:
         reason = "the code hung: the hidden tests timed out"
+    elif run.hang:
+        reason = "the code crashed the test run: " + run.hang
     elif not verified:
         reason = "no verified test report: the code under test crashed or interfered"
     elif run.skipped:
@@ -874,6 +896,18 @@ def _check(
             "reason": None if reason is None else reason[:500],
         }
     )
+
+
+def _requested(
+    provider: str, answered: str, lineup: tuple[tuple[str, str], ...]
+) -> tuple[str, str]:
+    """The model as the lineup names it: a provider may answer with another name for it (a
+    dated alias), which would split one model's share in two. When the provider has one model
+    in the code executor's lineup, that is the one asked."""
+    if (provider, answered) in lineup:
+        return provider, answered
+    asked = [model for source, model in lineup if source == provider]
+    return (provider, asked[0]) if len(asked) == 1 else (provider, answered)
 
 
 def _provider_failed(store: Store, task_id: str) -> bool:
@@ -963,15 +997,16 @@ class Keeper:
 
     def __call__(self, case: CaseResult) -> None:
         with db.transaction(self.conn):
-            if self.run is None:
+            run = self.run
+            if run is None:
                 row = self.conn.execute("SELECT COALESCE(MAX(run), 0) + 1 FROM code_checks")
-                self.run = int(row.fetchone()[0])
+                run = int(row.fetchone()[0])
             self.conn.execute(
                 "INSERT INTO code_checks (run, version, mode, case_id, status, tested, solved, "
                 "passed, failed, provider, model, reason) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
-                    self.run,
+                    run,
                     self.version,
                     self.mode,
                     case.id,
@@ -985,6 +1020,8 @@ class Keeper:
                     case.reason,
                 ),
             )
+        # Only once the row is in: a failed first insert takes no number.
+        self.run = run
 
 
 def record(conn: sqlite3.Connection, result: Result) -> int | None:

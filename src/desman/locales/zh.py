@@ -2339,7 +2339,7 @@ MESSAGES.update(
         "DESMAN is installed in {folder}, which the sandbox can read, so the code being measured could read the hidden tests. Install DESMAN in your home folder.": "DESMAN 安装在沙箱可读取的 {folder} 中，被测代码可能读到隐藏测试。请把 DESMAN 安装在你的主目录中。",
         "A provider’s limit paused a task, so the run stopped there. Try again later or name another model.": "提供商的限额暂停了一个任务，因此运行在此停止。请稍后再试或指定其他模型。",
         "Cases that say nothing about the model are not counted in `desman stats`.": "不能说明模型情况的用例不计入 `desman stats`。",
-        "Code tasks with hidden tests (all time)": "带隐藏测试的代码任务（全部时间）",
+        "Code tasks with hidden tests (newest set, all runs)": "带隐藏测试的代码任务（最新用例集，全部运行）",
         "Hidden tests": "隐藏测试",
         "Measure how well DESMAN works.": "衡量 DESMAN 的工作效果。",
         "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "在你的模型（或指定的一个模型）上运行带隐藏测试的代码任务，并保存结果供 `desman stats` 使用。会消耗提供商的配额；需要 shell_execution 和沙箱。",
