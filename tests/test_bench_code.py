@@ -285,6 +285,25 @@ class _FirstExecute:
         return self.fake.complete(request)
 
 
+def test_commands_turned_off_and_on_during_a_case_leave_it_unjudged(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    judge(monkeypatch, lambda workspace, module: ReviewTestRun(ran=True, exit_code=0, passed=1))
+    command = {"tool": "run_command", "args": {"command": ["python3", "-V"]}}
+    monkeypatch.setattr(
+        bench_code, "fake", lambda: _FirstExecute(json.dumps({"tool_calls": [command]}))
+    )
+    reads = [False]  # off at the first read (the refused command), on after
+
+    def load() -> Any:
+        return make_config(permissions={"shell_execution": reads.pop() if reads else True})
+
+    kept: list[bench_code.CaseResult] = []
+    result = bench_code.run(store, "fake", ready_sandbox(monkeypatch), load=load, keep=kept.append)
+    assert reads == [] and result.stopped == "shell_off" and kept == []
+    assert not result.cases[0].judged
+
+
 def test_a_short_pause_is_waited_for(
     store: Store, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -685,6 +704,34 @@ def test_command_refuses_a_key_as_the_model() -> None:
     allow_commands()
     result = desman("bench", "code", "groq/gsk_" + "a" * 48)
     assert result.exit_code == 1 and "gsk_" not in result.output
+
+
+def test_the_chat_gets_no_reasons(monkeypatch: pytest.MonkeyPatch) -> None:
+    from desman import commands
+
+    allow_commands()
+    monkeypatch.setattr(Sandbox, "unavailable", lambda self: None)
+    failing = case("roman", False).model_copy(update={"reason": "failing: test_known[4-IV]"})
+    monkeypatch.setattr(
+        bench_code,
+        "run",
+        lambda store, mode, sandbox, **kwargs: bench_code.Result(
+            version=bench_code.VERSION, mode="real", cases=[failing]
+        ),
+    )
+    conn = db.open_db()
+    try:
+        ctx = commands.Context(
+            store=Store(conn),
+            manager=open_config(),
+            start_task=lambda *args: None,
+            resume_task=lambda task: False,
+        )
+        proposal = commands._bench_code(ctx, commands.BenchCodeArgs())
+        outcome = proposal.apply()
+    finally:
+        conn.close()
+    assert "reason" not in json.dumps(outcome.data) and outcome.data["cases"][0]["id"] == "roman"
 
 
 def test_the_chat_entry_asks_first(monkeypatch: pytest.MonkeyPatch) -> None:

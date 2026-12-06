@@ -32,6 +32,7 @@ from desman import bench, runs
 from desman.config import Config, Tuning
 from desman.core import calls, db
 from desman.core.coordinator import ReviewTestRun
+from desman.core.models import Kind
 from desman.core.policy import Access, Permission, Role, default_policy
 from desman.core.retry import FailureKind
 from desman.core.sandbox import Sandbox
@@ -551,8 +552,8 @@ CASES: tuple[CodeCase, ...] = (
         "arithmetic expression given as a string: non-negative integer and decimal numbers "
         "(like 12 or 3.5), the operators + - * /, unary minus, and parentheses, with the usual "
         "precedence (* and / before + and -, left to right within a level); spaces are allowed "
-        "anywhere between tokens. It returns the value as a float. Division by zero raises "
-        "ZeroDivisionError; an empty or malformed expression (such as '2 +', '(1', '1 2', "
+        "before, between and after tokens. It returns the value as a float. Division by zero "
+        "raises ZeroDivisionError; an empty, blank or malformed expression (such as '2 +', '(1', '1 2', "
         "'3 $ 4' or '()') raises ValueError. Do not use eval, exec or compile.",
         _CALC_TESTS,
         _CALC,
@@ -587,8 +588,8 @@ CASES: tuple[CodeCase, ...] = (
         "Create the Python file csvstats.py, using only the standard library, with a function column_stats(csv_text, column). "
         "csv_text is CSV text with a header row, quoted the way Python's csv module reads it; "
         "column is a header name. It returns a dict with the keys count, min, max and mean over "
-        "the cells of that column that hold a number (an integer or decimal, surrounding spaces "
-        "ignored); empty cells, cells that are not numbers and rows too short to have the "
+        "the cells of that column that hold a number (an integer or decimal, possibly negative, "
+        "surrounding spaces ignored); empty cells, cells that are not numbers and rows too short to have the "
         "column are skipped. With no number in the column, count is 0 and min, max and mean "
         "are None. An unknown column raises KeyError.",
         _CSV_TESTS,
@@ -711,13 +712,27 @@ def run(
             cache=False,
             task_conn=store.conn if shared else None,
         )
-    live = None if load is None else runs._live_switches(config, load)
-    coordinator = runs.coordinator(store, models, access(live), config, sandbox=sandbox)
+    read = None if load is None else runs._live_switches(config, load)
+    # Whether commands were off at any read during the current case: its work may have been
+    # refused for that, whatever the switch says once the case is over.
+    off = [False]
+
+    def live() -> frozenset[Permission]:
+        assert read is not None
+        switches = read()
+        if Permission.SHELL not in switches:
+            off[0] = True
+        return switches
+
+    coordinator = runs.coordinator(
+        store, models, access(None if read is None else live), config, sandbox=sandbox
+    )
     if sleep is not None:
         coordinator.sleep = sleep
     # Whom a case measures when no executor call of its task succeeded: the named model, or
     # the one the executor asks first.
-    first = models.first(calls.Role.EXECUTOR)
+    choices = getattr(models.executor(Kind.CODE)[0], "choices", None)
+    first = choices[0] if choices else None
     if provider is not None and model is not None:
         named: tuple[str, str] | None = (provider, model)
     else:
@@ -730,13 +745,14 @@ def run(
             )
         spec = runs.tuned_spec(planned.spec, tuning)
         task_id = store.create_task(spec, details=planned.details() | {"code_bench": case.id})
+        off[0] = False
         ran = coordinator.run(
             task_id,
             short_pause_seconds=PROVIDER_WAIT,
             on_pause=on_pause,
             on_sandbox_pause=on_sandbox_pause,
         )
-        shell_on = live is None or Permission.SHELL in live()
+        shell_on = read is None or (Permission.SHELL in live() and not off[0])
         result = _check(store, sandbox, case, task_id, ran.status, named, shell_on=shell_on)
         results.append(result)
         if keep is not None and result.judged:
@@ -916,7 +932,7 @@ def fake() -> FakeLLM:
 
 class Keeper:
     """Keeps a run's judged cases in the person's database (`code_checks`, append-only), each
-    as soon as it is judged; `desman stats` reads them (`core.stats.code_shares`)."""
+    as soon as it is judged; `desman stats` reads them (`shares`)."""
 
     def __init__(self, conn: sqlite3.Connection, version: int, mode: Mode) -> None:
         self.conn = conn

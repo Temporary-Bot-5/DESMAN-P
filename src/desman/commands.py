@@ -1169,7 +1169,9 @@ def _bench_code(ctx: Context, args: BenchCodeArgs) -> Proposal:
     def apply() -> Outcome:
         result = bench_cli.run_code(ctx.store, ctx.config(), label, warn=False)
         bench_cli.print_run(result)
-        return Outcome(result)
+        # The interlocutor (maybe a model being measured) gets no word of the hidden tests.
+        cases = [{k: v for k, v in c.items() if k != "reason"} for c in result["cases"]]
+        return Outcome(result | {"cases": cases})
 
     return Proposal([bench_cli.notice(label)], apply)
 

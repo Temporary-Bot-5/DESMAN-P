@@ -2560,7 +2560,7 @@ MESSAGES.update(
         "DESMAN is installed in {folder}, which the sandbox can read, so the code being measured could read the hidden tests. Install DESMAN in your home folder.": "DESMAN встановлено в {folder}, а цю папку бачить пісочниця, тож перевірюваний код міг би прочитати приховані тести. Встановіть DESMAN у домашню папку.",
         "A provider’s limit paused a task, so the run stopped there. Try again later or name another model.": "Ліміт провайдера призупинив завдання, тому прогін на ньому зупинено. Спробуйте пізніше або назвіть іншу модель.",
         "Cases that say nothing about the model are not counted in `desman stats`.": "Випадки, які нічого не кажуть про модель, не враховуються в `desman stats`.",
-        "Code tasks with hidden tests": "Завдання з коду з прихованими тестами",
+        "Code tasks with hidden tests (all time)": "Завдання з коду з прихованими тестами (за весь час)",
         "Hidden tests": "Приховані тести",
         "Measure how well DESMAN works.": "Виміряти, наскільки добре працює DESMAN.",
         "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "Запустити завдання з коду з прихованими тестами на ваших моделях (або на одній названій моделі) і зберегти підсумок для `desman stats`. Витрачає квоту провайдерів; потрібні shell_execution і пісочниця.",

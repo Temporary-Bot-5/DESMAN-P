@@ -46,8 +46,9 @@ which of their models writes code well.
    provider or of the sandbox left its task unfinished (the run stops there: the next cases
    would meet the same limit), when a provider failed its task (a limit, an outage or a refusal
    that used up the retries: the run stops there too), when no executor call of its task got
-   an answer (the case shows the named model or the one the executor asks first), when the person
-   turned `shell_execution` off (the run stops before the work's code runs again), or when the
+   an answer (the case shows the named model or the one the code executor asks first), when the
+   person turned `shell_execution` off at any moment of the case (the run stops before the
+   work's code runs again), or when the
    hidden tests could not run for a reason outside the code (no sandbox, low disk space, a
    stopped run). A package outside the standard library or files over the sandbox's quota
    count against the code. `desman stats` shows, for the newest case set and
@@ -61,6 +62,9 @@ which of their models writes code well.
    registry's protocol (G.7b checks compare it). The code set joins the evaluation of code
    proposals in SC.2, with a version of its own; until then the proposal benchmark and its
    protocol are unchanged.
+7. **The chat hears no reasons.** In the chat, the outcome given to the interlocutor (which may
+   be a model being measured) leaves out each case's reason, which can name hidden tests; the
+   person still sees the whole table.
 
 ## Consequences
 

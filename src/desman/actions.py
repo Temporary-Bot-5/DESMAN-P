@@ -879,7 +879,12 @@ def stats_json(stats: Stats, code: list[CodeShare]) -> dict[str, Any]:
 
 def print_code_shares(code: list[CodeShare]) -> None:
     table = ui.table(
-        t("model"), t("solved"), t("tasks"), "%", t("runs"), title=t("Code tasks with hidden tests")
+        t("model"),
+        t("solved"),
+        t("tasks"),
+        "%",
+        t("runs"),
+        title=t("Code tasks with hidden tests (all time)"),
     )
     for share in code:
         table.add_row(

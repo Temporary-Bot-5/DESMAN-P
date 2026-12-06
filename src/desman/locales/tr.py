@@ -2413,7 +2413,7 @@ MESSAGES.update(
         "DESMAN is installed in {folder}, which the sandbox can read, so the code being measured could read the hidden tests. Install DESMAN in your home folder.": "DESMAN, sanal alanın okuyabildiği {folder} içine kurulu; ölçülen kod gizli testleri okuyabilir. DESMAN'ı ev klasörünüze kurun.",
         "A provider’s limit paused a task, so the run stopped there. Try again later or name another model.": "Bir sağlayıcının sınırı bir görevi duraklattı, bu yüzden çalıştırma orada durdu. Daha sonra deneyin veya başka bir model belirtin.",
         "Cases that say nothing about the model are not counted in `desman stats`.": "Model hakkında bir şey söylemeyen durumlar `desman stats` içinde sayılmaz.",
-        "Code tasks with hidden tests": "Gizli testli kod görevleri",
+        "Code tasks with hidden tests (all time)": "Gizli testli kod görevleri (tüm zamanlar)",
         "Hidden tests": "Gizli testler",
         "Measure how well DESMAN works.": "DESMAN'ın ne kadar iyi çalıştığını ölç.",
         "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "Gizli testli kod görevlerini modellerinizde (veya adı verilen tek bir modelde) çalıştırır ve sonucu `desman stats` için saklar. Sağlayıcıların kotasını harcar; shell_execution ve sanal alan gerekir.",
