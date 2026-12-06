@@ -4070,7 +4070,11 @@ def missing_choices(
             (MISSING_CHOICES,),
         ).fetchall()
         return [
-            ui.Choice(_one_line(ui.clean(str(row[1]))), str(row[0]), hint=str(row[0])[:8])
+            ui.Choice(
+                _one_line(ui.clean(providers.redact_keys(str(row[1]), config)[0])),
+                str(row[0]),
+                hint=str(row[0])[:8],
+            )
             for row in rows
         ]
     return []

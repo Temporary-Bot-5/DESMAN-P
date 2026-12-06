@@ -2547,6 +2547,6 @@ MESSAGES.update(
         "Reading DESMAN's notes: {names}": "Читаю нотатки DESMAN: {names}",
         "Copied": "Скопійовано",
         "Other… (type it)": "Інше… (ввести)",
-        "{argument} cannot start with a dash or hold a line break or a double quote here: type the whole command instead.": "{argument} тут не може починатися з дефіса чи містити перенесення рядка або подвійні лапки: введіть команду повністю.",
+        "This {argument} cannot be added for you: type the whole command instead.": "Цей {argument} не можна додати за вас: введіть команду повністю.",
     }
 )

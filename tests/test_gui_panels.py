@@ -524,15 +524,17 @@ def test_send_button_stops_an_answer_only_with_an_empty_line(tmp_path: Path) -> 
         "  setAttribute() {}};\n"
         "const lineInput = {value: ''};\n"
         "let busyNow = false;\n"
+        "const stopButton = {hidden: true}; const $ = () => stopButton;\n"
         + update
         + """
 updateSend();
 assert.equal(lineSend.textContent, '↑'); assert.equal(lineSend.dataset.stop, '');
 busyNow = true; updateSend();
 assert.equal(lineSend.dataset.stop, 'true'); assert.equal(lineSend.title, 'Stop');
-assert.ok(lineSend.classes.has('stop-send'));
+assert.ok(lineSend.classes.has('stop-send')); assert.equal(stopButton.hidden, true);
 lineInput.value = 'next question'; updateSend();
 assert.equal(lineSend.dataset.stop, ''); assert.equal(lineSend.title, 'Send');
+assert.equal(stopButton.hidden, false);  // a draft keeps the separate Stop in view
 """,
         encoding="utf-8",
     )

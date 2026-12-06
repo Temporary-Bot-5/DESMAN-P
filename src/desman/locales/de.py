@@ -2503,6 +2503,6 @@ MESSAGES.update(
         "Reading DESMAN's notes: {names}": "Lese die Notizen von DESMAN: {names}",
         "Copied": "Kopiert",
         "Other… (type it)": "Anderes… (eingeben)",
-        "{argument} cannot start with a dash or hold a line break or a double quote here: type the whole command instead.": "{argument} darf hier nicht mit einem Bindestrich beginnen und keinen Zeilenumbruch oder kein doppeltes Anführungszeichen enthalten: geben Sie den ganzen Befehl ein.",
+        "This {argument} cannot be added for you: type the whole command instead.": "Dieses {argument} kann nicht für Sie ergänzt werden: geben Sie den ganzen Befehl ein.",
     }
 )

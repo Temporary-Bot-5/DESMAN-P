@@ -2501,6 +2501,6 @@ MESSAGES.update(
         "Reading DESMAN's notes: {names}": "Lendo as notas do DESMAN: {names}",
         "Copied": "Copiado",
         "Other… (type it)": "Outro… (digitar)",
-        "{argument} cannot start with a dash or hold a line break or a double quote here: type the whole command instead.": "{argument} não pode começar com hífen nem conter quebra de linha ou aspas duplas aqui: digite o comando inteiro.",
+        "This {argument} cannot be added for you: type the whole command instead.": "Este {argument} não pode ser adicionado por você: digite o comando inteiro.",
     }
 )

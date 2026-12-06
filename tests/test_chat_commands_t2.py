@@ -1111,6 +1111,19 @@ def test_keys_remove_without_keys_asks_for_text(
 ) -> None:
     asked: list[str] = []
     monkeypatch.setattr(ui, "select", lambda *a, **k: pytest.fail("no key to choose from"))
-    monkeypatch.setattr(ui, "text", lambda question, default="": asked.append(question) or "")
+
+    def text(question: str, default: str = "") -> str:
+        asked.append(question)
+        return ""
+
+    monkeypatch.setattr(ui, "text", text)
     Chat(sessions)._typed("keys remove")
     assert asked == ["/keys remove needs PROVIDER. Type it:"]
+
+
+def test_typed_goal_that_reads_as_an_option_is_not_added(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(ui, "text", lambda question, default="": "--help me write a script")
+    Chat(sessions)._typed("task extend abc")
+    assert "type the whole command instead" in capsys.readouterr().err

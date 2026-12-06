@@ -760,6 +760,12 @@ def test_page_formats_reply_markdown_as_untrusted_text(page: Harness) -> None:
     assert "site (https://example.org/x)" in screen  # the page links the visible address
     assert "<a " not in screen and "<img" not in screen and "<script" not in screen
     assert "<table>" in screen
+    # Paths keep their underscores and backslashes.
+    session = page.sessions.add(None, Role.USER, "paths").session_id
+    page.sessions.add(session, Role.INTERLOCUTOR, r"edit src/__init__.py or C:\me\*.txt")
+    page.front.session(session, False)
+    screen = "".join(page.front.poll(0, timeout=0)["transcript"])
+    assert r"edit src/__init__.py or C:\me\*.txt" in screen
 
 
 def test_handed_off_command_saved_once_before_terminal_output(page: Harness) -> None:

@@ -2325,6 +2325,6 @@ MESSAGES.update(
         "Reading DESMAN's notes: {names}": "正在读取 DESMAN 的笔记：{names}",
         "Copied": "已复制",
         "Other… (type it)": "其他…（手动输入）",
-        "{argument} cannot start with a dash or hold a line break or a double quote here: type the whole command instead.": "{argument} 在此不能以短横线开头，也不能包含换行或双引号：请输入完整命令。",
+        "This {argument} cannot be added for you: type the whole command instead.": "无法替你添加这个 {argument}：请输入完整命令。",
     }
 )

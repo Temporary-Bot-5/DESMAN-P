@@ -2356,6 +2356,6 @@ MESSAGES.update(
         "Reading DESMAN's notes: {names}": "DESMAN のノートを読んでいます: {names}",
         "Copied": "コピーしました",
         "Other… (type it)": "その他…（入力する）",
-        "{argument} cannot start with a dash or hold a line break or a double quote here: type the whole command instead.": "{argument} はここではハイフンで始めたり、改行や二重引用符を含めたりできません。コマンド全体を入力してください。",
+        "This {argument} cannot be added for you: type the whole command instead.": "この {argument} は代わりに追加できません。コマンド全体を入力してください。",
     }
 )

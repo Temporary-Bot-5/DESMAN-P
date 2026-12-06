@@ -2510,6 +2510,6 @@ MESSAGES.update(
         "Reading DESMAN's notes: {names}": "Lit les notes de DESMAN : {names}",
         "Copied": "Copié",
         "Other… (type it)": "Autre… (le saisir)",
-        "{argument} cannot start with a dash or hold a line break or a double quote here: type the whole command instead.": "{argument} ne peut pas commencer par un tiret ni contenir de saut de ligne ou de guillemet double ici : tapez la commande entière.",
+        "This {argument} cannot be added for you: type the whole command instead.": "Ce {argument} ne peut pas être ajouté pour vous : tapez la commande entière.",
     }
 )

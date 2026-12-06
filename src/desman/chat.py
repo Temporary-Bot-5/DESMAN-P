@@ -1450,17 +1450,22 @@ class Chat:
                 )
             )
             return None
-        if isinstance(param, FreeText):
-            return value
-        if value.startswith("-") or ("\n" in value) or (os.name == "nt" and '"' in value):
+        free = isinstance(param, FreeText)
+        if (
+            value.startswith("-")
+            or "\n" in value
+            or (free and value.startswith(('"', "'")))
+            or (not free and os.name == "nt" and '"' in value)
+        ):
             ui.error(
                 t(
-                    "{argument} cannot start with a dash or hold a line break or a double "
-                    "quote here: type the whole command instead.",
+                    "This {argument} cannot be added for you: type the whole command instead.",
                     argument=name,
                 )
             )
             return None
+        if free:
+            return value
         if os.name != "nt":
             return shlex.quote(value)
         return f'"{value}"' if any(c.isspace() for c in value) else value

@@ -597,6 +597,8 @@ function updateSend() {
   lineSend.dataset.stop = stop ? "true" : "";
   lineSend.title = stop ? words.stop : words.send;
   lineSend.setAttribute("aria-label", lineSend.title);
+  // A draft typed during an answer keeps the separate Stop in view.
+  $("stop").hidden = !busyNow || stop;
 }
 
 function copyIcon() {
@@ -754,9 +756,9 @@ async function poll() {
       showPrompt(data.prompt);
       showAttachments(data.attached_files || [], data.prompt?.id);
       busyNow = !!data.busy && !data.ended;
+      // The big Stop is left for when no message line is open, or it holds a draft.
+      $("stop").hidden = !busyNow;
       updateSend();
-      // The big Stop is left only for when no message line (and its button) is open.
-      $("stop").hidden = !busyNow || !!lineSend?.isConnected;
       ended ||= data.ended;
       if (ended) clearInterval(settingsTimer);
       const result = data.settings_result;
