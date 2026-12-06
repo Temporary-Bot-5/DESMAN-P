@@ -36,8 +36,8 @@
 # How a proposal of the Improvement Analyst is judged: the benchmark and its comparison.
 "bench.py" = "9539ba652ceec2b684567bb873ea17ac36c003f7e51d9f63469e64ebf18d7a4d"
 # How well models write code (L.7): the hidden tests, their run and the record of it.
-"bench_code.py" = "9ed8502305d9b6130124867e6d05b686931f98387ccac6c1cd945a01e0f80d79"
-"bench_cli.py" = "a89471f237300cec5c3862d7ded6bd34dbd114561e49bc68b18b3cbaea87bcde"
+"bench_code.py" = "bde1537a183e68e44a3b25dc403d3d15b2fa131138120f5f8b00b57aa1a764b6"
+"bench_cli.py" = "b85f66b99fd645b1e0a666d5709b71ab9c3a3a4cad85a999cd26c31ac823d458"
 "evaluation.py" = "890547eb3b492806c88d429ca7cb2e24f0c475a05bad3902a1e3f5d533c9b862"
 # What a change to DESMAN's own code may touch (ADR 0025): checked by code, not the agent's.
 "selfcode.py" = "4f9ca6199f8599771bed57167868c6218cec5ade963bfc756023fb55b7c4d22c"

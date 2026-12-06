@@ -2407,6 +2407,7 @@ MESSAGES.update(
 # ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
 MESSAGES.update(
     {
+        "The hidden tests could not run (no sandbox, or too little disk space), so the run stopped there. Try again later.": "Gizli testler çalıştırılamadı (sanal alan yok veya disk alanı az), bu yüzden çalıştırma orada durdu. Daha sonra deneyin.",
         "A provider failed a task (a limit, an outage or a refusal), so the run stopped there. Try again later or name another model.": "Bir sağlayıcı bir görevi başarısız kıldı (sınır, kesinti veya ret), bu yüzden çalıştırma orada durdu. Daha sonra deneyin veya başka bir model belirtin.",
         "The sandbox paused a task, so the run stopped there. Try again later.": "Sanal alan bir görevi duraklattı, bu yüzden çalıştırma orada durdu. Daha sonra deneyin.",
         "shell_execution was turned off, so the run stopped there.": "shell_execution kapatıldı, bu yüzden çalıştırma orada durdu.",

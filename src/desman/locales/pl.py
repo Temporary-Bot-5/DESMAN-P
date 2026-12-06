@@ -2558,6 +2558,7 @@ MESSAGES.update(
 # ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
 MESSAGES.update(
     {
+        "The hidden tests could not run (no sandbox, or too little disk space), so the run stopped there. Try again later.": "Nie udało się uruchomić ukrytych testów (brak piaskownicy lub za mało miejsca na dysku), więc przebieg się zatrzymał. Spróbuj później.",
         "A provider failed a task (a limit, an outage or a refusal), so the run stopped there. Try again later or name another model.": "Dostawca zawiódł przy zadaniu (limit, awaria lub odmowa), więc przebieg się na nim zatrzymał. Spróbuj później lub wskaż inny model.",
         "The sandbox paused a task, so the run stopped there. Try again later.": "Piaskownica wstrzymała zadanie, więc przebieg się na nim zatrzymał. Spróbuj później.",
         "shell_execution was turned off, so the run stopped there.": "shell_execution został wyłączony, więc przebieg się zatrzymał.",

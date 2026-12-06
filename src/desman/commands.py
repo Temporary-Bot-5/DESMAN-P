@@ -1167,7 +1167,8 @@ def _bench_code(ctx: Context, args: BenchCodeArgs) -> Proposal:
     bench_cli.sandbox_ready(config)
 
     def apply() -> Outcome:
-        result = bench_cli.run_code(ctx.store, ctx.config(), label, warn=False)
+        # Warned again here: a typed /bench code runs without a window.
+        result = bench_cli.run_code(ctx.store, ctx.config(), label)
         bench_cli.print_run(result)
         # The interlocutor (maybe a model being measured) gets no word of the hidden tests.
         cases = [{k: v for k, v in c.items() if k != "reason"} for c in result["cases"]]

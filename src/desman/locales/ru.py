@@ -2791,6 +2791,7 @@ MESSAGES.update(
 # ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
 MESSAGES.update(
     {
+        "The hidden tests could not run (no sandbox, or too little disk space), so the run stopped there. Try again later.": "Скрытые тесты не удалось запустить (нет песочницы или мало места на диске), поэтому прогон на этом остановлен. Попробуйте позже.",
         "A provider failed a task (a limit, an outage or a refusal), so the run stopped there. Try again later or name another model.": "Провайдер сорвал задачу (лимит, сбой или отказ), поэтому прогон на ней остановлен. Попробуйте позже или назовите другую модель.",
         "The sandbox paused a task, so the run stopped there. Try again later.": "Песочница приостановила задачу, поэтому прогон на ней остановлен. Попробуйте позже.",
         "shell_execution was turned off, so the run stopped there.": "shell_execution выключен, поэтому прогон на этом остановлен.",

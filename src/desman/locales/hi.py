@@ -2498,6 +2498,7 @@ MESSAGES.update(
 # ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
 MESSAGES.update(
     {
+        "The hidden tests could not run (no sandbox, or too little disk space), so the run stopped there. Try again later.": "छिपे परीक्षण नहीं चल सके (सैंडबॉक्स नहीं है या डिस्क में जगह कम है), इसलिए रन वहीं रुक गया। बाद में फिर कोशिश करें।",
         "A provider failed a task (a limit, an outage or a refusal), so the run stopped there. Try again later or name another model.": "प्रदाता के कारण एक कार्य विफल हुआ (सीमा, रुकावट या इनकार), इसलिए रन वहीं रुक गया। बाद में फिर कोशिश करें या कोई दूसरा मॉडल चुनें।",
         "The sandbox paused a task, so the run stopped there. Try again later.": "सैंडबॉक्स ने एक कार्य रोक दिया, इसलिए रन वहीं रुक गया। बाद में फिर कोशिश करें।",
         "shell_execution was turned off, so the run stopped there.": "shell_execution बंद कर दिया गया, इसलिए रन वहीं रुक गया।",

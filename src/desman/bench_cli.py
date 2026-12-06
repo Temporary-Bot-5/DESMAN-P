@@ -182,6 +182,13 @@ def print_run(data: dict[str, Any]) -> None:
                 "there. Try again later or name another model."
             )
         )
+    elif stopped == "tests":
+        ui.warn(
+            t(
+                "The hidden tests could not run (no sandbox, or too little disk space), so the "
+                "run stopped there. Try again later."
+            )
+        )
     elif stopped == "sandbox":
         ui.warn(t("The sandbox paused a task, so the run stopped there. Try again later."))
     elif stopped == "shell_off":

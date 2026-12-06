@@ -198,7 +198,15 @@ def test_hidden_tests_never_reach_a_model(store: Store, monkeypatch: pytest.Monk
             False,
             "no sandbox",
         ),
-        (ReviewTestRun(ran=True, disk_low=True, stopped="low disk"), False, False, False, "low"),
+        # Disk space lost while the code ran is its doing; too little to start is not.
+        (ReviewTestRun(ran=True, disk_low=True, stopped="lost space"), True, False, True, "lost"),
+        (
+            ReviewTestRun(ran=False, disk_low=True, reason_not_run="low disk"),
+            False,
+            False,
+            False,
+            "low disk",
+        ),
         (ReviewTestRun(ran=True, stopped="stopped"), False, False, False, "stopped"),
     ],
 )
@@ -410,7 +418,7 @@ def test_tests_that_cannot_run_stop_the_run(store: Store, monkeypatch: pytest.Mo
     down = ReviewTestRun(ran=False, reason_not_run="no sandbox", sandbox_unavailable=True)
     judge(monkeypatch, lambda workspace, module: down)
     result = bench_code.run(store, "fake", ready_sandbox(monkeypatch))
-    assert result.stopped == "sandbox" and len(result.cases) == 1
+    assert result.stopped == "tests" and len(result.cases) == 1
     assert result.cases[0].infrastructure and not result.cases[0].judged
 
 
@@ -470,6 +478,27 @@ def test_a_case_without_a_good_executor_call_names_the_model_but_is_not_kept(
     assert (case.provider, case.model) == ("groq", "m1")
     # No executor call got an answer (no call at all here): a provider's failure, not the code's.
     assert not case.judged
+
+
+def test_the_persons_limits_do_not_change_the_measure(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    judge(monkeypatch, lambda workspace, module: ReviewTestRun(ran=True, exit_code=0, passed=1))
+    seen: list[Any] = []
+    real = runs.coordinator
+
+    def coordinator(store: Store, models: Any, access: Any, config: Any, **kwargs: Any) -> Any:
+        seen.append(config.tuning)
+        return real(store, models, access, config, **kwargs)
+
+    monkeypatch.setattr(runs, "coordinator", coordinator)
+    monkeypatch.setattr(runs, "models", lambda *a, **k: runs.Models(bench_code.fake(), None))
+    tuned = make_config(tuning={"max_attempts": 2, "models": {"code": "groq/m1"}})
+    bench_code.run(
+        store, "real", ready_sandbox(monkeypatch), config=tuned, cases=bench_code.CASES[:1]
+    )
+    [tuning] = seen
+    assert tuning.max_attempts is None and tuning.models.code == "groq/m1"
 
 
 def test_switches_are_read_live() -> None:

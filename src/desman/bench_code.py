@@ -48,7 +48,7 @@ VERSION = 1
 """Of the case set; runs of different versions are not counted together."""
 
 Mode = Literal["fake", "real"]
-Stop = Literal["limit", "provider", "sandbox", "shell_off"]
+Stop = Literal["limit", "provider", "sandbox", "tests", "shell_off"]
 
 
 @dataclass(frozen=True)
@@ -697,7 +697,10 @@ def run(
     one ends the run, as does a provider failing a task or the person turning
     `shell_execution` off."""
     config = config if config is not None else Config()
-    tuning = config.tuning if mode == "real" else Tuning()
+    # A fixed measure: the workflow's limits are the defaults, whatever the person tuned; only
+    # which models and keys each role asks first are theirs (as in the master check).
+    tuning = Tuning(models=config.tuning.models, keys=config.tuning.keys)
+    config = config.model_copy(update={"tuning": tuning})
     if mode == "fake":
         models = runs.Models(bench.Recorded(fake(), store.conn), None)
     else:
@@ -765,7 +768,7 @@ def run(
         elif _provider_failed(store, task_id):
             stop = "provider"
         elif not result.judged and result.infrastructure:
-            stop = "sandbox"
+            stop = "tests"
         if stop is not None:
             return Result(version=VERSION, mode=mode, cases=results, stopped=stop)
     return Result(version=VERSION, mode=mode, cases=results)
@@ -814,9 +817,12 @@ def _check(
         why = run.workspace_full or run.reason_not_run or run.stopped or "the tests did not run"
         # The code's own doing (a package outside the standard library, files over the
         # sandbox's quota, before or while the tests ran) counts against it; anything else
-        # (no sandbox, low disk space, a stopped run) says nothing about the model.
-        own = not run.disk_low and bool(
-            run.missing_packages or run.copy_over_quota or run.workspace_full
+        # (no sandbox, too little disk space to start, a stopped run) says nothing about the
+        # model.
+        # Disk space lost while the tests ran is the code's doing too (a file kept open after
+        # it was removed); too little space before they started is not.
+        own = bool(run.missing_packages or run.copy_over_quota) or (
+            run.ran and bool(run.workspace_full or run.disk_low)
         )
         return base.model_copy(
             update={
