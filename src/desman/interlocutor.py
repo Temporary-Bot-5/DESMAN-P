@@ -833,7 +833,7 @@ class Interlocutor:
         looked_up: bool = False,
         again: bool = False,
     ) -> Request:
-        body = json.dumps(payload, ensure_ascii=False, indent=2)
+        body = json.dumps(payload, ensure_ascii=False)
         operator_access = has_operator_key()
         content = (
             system.replace("{commands}", for_model(about=False, operator_access=operator_access))

@@ -23,7 +23,7 @@ from contextvars import ContextVar
 from datetime import datetime, timedelta
 from typing import ClassVar, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from desman.core.retry import FailureKind
 
@@ -72,6 +72,13 @@ class Message(BaseModel):
 
     role: Literal["system", "user", "assistant"]
     content: str
+
+    @field_validator("content")
+    @classmethod
+    def _sendable(cls, content: str) -> str:
+        """As UTF-8 can carry it: a lone surrogate (a cut-off emoji escape in a model's reply,
+        echoed into a later message unescaped) would make the request fail to encode."""
+        return content.encode("utf-8", "replace").decode()
 
 
 class Request(BaseModel):

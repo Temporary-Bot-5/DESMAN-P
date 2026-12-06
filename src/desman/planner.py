@@ -585,10 +585,7 @@ def split_task(
     request = Request(
         messages=[
             Message(role="system", content=splitter_system(limit or MAX_PARTS) + today(clock)),
-            Message(
-                role="user",
-                content=f"{SPLIT}:\n{json.dumps(payload, ensure_ascii=False, indent=2)}",
-            ),
+            Message(role="user", content=f"{SPLIT}:\n{json.dumps(payload, ensure_ascii=False)}"),
         ]
     )
     try:

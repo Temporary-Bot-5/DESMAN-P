@@ -3793,7 +3793,8 @@ def for_model(about: bool = True, *, operator_access: bool = True) -> str:
                 operating.append(entry.name.removeprefix("operator "))
             if not operator_access or not about:
                 continue
-        excluded = ("file",) if entry.name == "run" else ()
+        excluded: tuple[str, ...] = ("file",) if entry.name == "run" else ()
+        excluded += ("if_version",)  # filled in by code for the decision buttons, never a model
         signature = _signature(entry.args, excluded, compact=not about)
         if about:
             # A command without arguments shows none: an empty "{}" ended up in replies.

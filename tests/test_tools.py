@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from conftest import FakeClock
 from desman.agents import MAX_TOOL_ROUNDS, TOOL_RESULTS, llm_executor, llm_reviewer
@@ -99,6 +99,28 @@ def test_a_spec_declares_the_argument_schema() -> None:
     assert spec["name"] == "write_file"
     assert spec["args"]["required"] == ["path", "content"]
     assert spec["args"]["additionalProperties"] is False
+
+
+def test_a_spec_shows_a_compact_schema_and_keeps_data() -> None:
+    class Args(BaseModel):
+        title: str = Field(description="A property named title stays.")
+        note: str | None = None
+        options: dict[str, Any] = Field(default={"title": "kept"})
+
+    shown = tools_module._compact_schema(Args.model_json_schema())
+    assert "title" not in {k for k in shown if k != "properties"}
+    props = shown["properties"]
+    assert set(props) == {"title", "note", "options"}
+    assert all("title" not in prop for prop in props.values())
+    assert props["note"] == {"type": "string", "default": None}  # optional: no anyOf with null
+    assert props["options"]["default"] == {"title": "kept"}  # data is never walked
+    nested = tools_module._compact_schema(
+        {"$defs": {"Inner": {"title": "Inner", "type": "object"}}, "items": {"title": "x"}}
+    )
+    assert nested == {"$defs": {"Inner": {"type": "object"}}, "items": {}}
+    for tool in builtin_registry():
+        args = tool.spec()["args"]
+        assert "title" not in args and "anyOf" not in json.dumps(args), tool.name
 
 
 # ── Toolbox ──────────────────────────────────────────────────────────────────
@@ -417,3 +439,53 @@ def test_edit_file_refuses_to_grow_past_the_write_limit(ws: Workspace) -> None:
     )
     assert not result.ok and result.error and "edited file must fit" in result.error
     assert ws.read_text("app.py") == "old\n"
+
+
+def test_a_reply_with_a_cut_emoji_escape_and_cyrillic_goes_on_to_the_next_round(
+    store: Store, clock: FakeClock, tmp_path: Path
+) -> None:
+    llm = FakeLLM().on(
+        "Execute",
+        tool_calls(("write_file", {"path": "a.txt", "content": "Привет"})).replace(
+            "\\u041f\\u0440\\u0438\\u0432\\u0435\\u0442", "Привет \\ud83d"
+        ),
+        '{"summary": "done"}',
+    )
+    task_id = store.create_task(one_step())
+    coordinator = Coordinator(
+        store,
+        llm_executor(llm, format_final=False),
+        accept,
+        workspaces=tmp_path / "ws",
+        sleep=clock.sleep,
+    )
+    assert coordinator.run(task_id).status is TaskStatus.DONE
+    assert len(llm.calls) == 2 and llm.calls[1].prompt.startswith(TOOL_RESULTS)
+    reply = llm.calls[1].messages[2].content
+    assert "Привет" in reply  # unescaped: Cyrillic is not six characters a letter
+    reply.encode("utf-8")  # the lone surrogate was replaced, so the request can be sent
+
+
+def test_every_message_is_valid_utf8() -> None:
+    from desman.llm.base import Message
+
+    cut = Message(role="assistant", content="Earlier call: write_file {'path': 'a\ud83d'}")
+    assert cut.content.encode("utf-8") == b"Earlier call: write_file {'path': 'a?'}"
+    assert Message(role="user", content="Привет").content == "Привет"
+
+
+def test_a_meaningful_null_and_nested_schema_keywords_stay_right() -> None:
+    shown = tools_module._compact_schema(
+        {
+            "title": "A",
+            "properties": {
+                "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": 10},
+                "pair": {"items": [{"title": "x", "type": "string"}]},
+            },
+            "if": {"title": "c", "properties": {"limit": {"const": 1}}},
+            "then": {"title": "t"},
+        }
+    )
+    assert "anyOf" in shown["properties"]["limit"]  # null is a value here, not "left out"
+    assert shown["properties"]["pair"] == {"items": [{"type": "string"}]}
+    assert shown["if"] == {"properties": {"limit": {"const": 1}}} and shown["then"] == {}
