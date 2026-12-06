@@ -294,7 +294,7 @@ def test_a_database_from_before_self_changes_upgrades(tmp_path: Path) -> None:
         "origin) VALUES ('t', 'g', 50, '2026-12-01', 5, 5, 'granted', 'local')"
     )
     conn.commit()
-    assert db.migrate(conn) == 1
+    assert db.migrate(conn) == len(db.MIGRATIONS) - 55
     assert Store(conn).self_base("t") is None
     conn.close()
 

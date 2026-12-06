@@ -2550,3 +2550,24 @@ MESSAGES.update(
         "This {argument} cannot be added for you: type the whole command instead.": "Цей {argument} не можна додати за вас: введіть команду повністю.",
     }
 )
+
+# ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
+MESSAGES.update(
+    {
+        "Code tasks with hidden tests": "Завдання з коду з прихованими тестами",
+        "Hidden tests": "Приховані тести",
+        "Measure how well DESMAN works.": "Виміряти, наскільки добре працює DESMAN.",
+        "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "Запустити завдання з коду з прихованими тестами на ваших моделях (або на одній названій моделі) і зберегти підсумок для `desman stats`. Витрачає квоту провайдерів; потрібні shell_execution і пісочниця.",
+        "Run the code tasks with hidden tests on your models. This spends their quota.": "Запустити завдання з коду з прихованими тестами на ваших моделях. Це витрачає їхню квоту.",
+        "Run the code tasks with hidden tests on {model}. This spends its provider’s quota.": "Запустити завдання з коду з прихованими тестами на {model}. Це витрачає квоту її провайдера.",
+        "Solved: {solved} of {total}.": "Розв’язано: {solved} з {total}.",
+        "The code tasks run the code they produce: turn on shell_execution first (`desman permissions`).": "Завдання з коду запускають написаний ними код: спершу увімкніть shell_execution (`desman permissions`).",
+        "There is no sandbox to run code in ({reason}). Set it up with `desman sandbox setup`.": "Немає пісочниці для запуску коду ({reason}). Налаштуйте її командою `desman sandbox setup`.",
+        "`desman stats` shows the share each model solved.": "`desman stats` показує частку розв’язаних кожною моделлю.",
+        "not run": "не запускалися",
+        "runs": "прогони",
+        "solved": "розв’язано",
+        "unfinished": "не завершено",
+        "{passed} passed, {failed} failed": "{passed} пройшло, {failed} не пройшло",
+    }
+)

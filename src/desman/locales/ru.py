@@ -2787,3 +2787,24 @@ MESSAGES.update(
         "This {argument} cannot be added for you: type the whole command instead.": "Этот {argument} нельзя добавить за вас: введите команду целиком.",
     }
 )
+
+# ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
+MESSAGES.update(
+    {
+        "Code tasks with hidden tests": "Задачи на код со скрытыми тестами",
+        "Hidden tests": "Скрытые тесты",
+        "Measure how well DESMAN works.": "Измерить, насколько хорошо работает DESMAN.",
+        "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "Запустить задачи на код со скрытыми тестами на ваших моделях (или на одной названной модели) и сохранить итог для `desman stats`. Тратит квоту провайдеров; нужны shell_execution и песочница.",
+        "Run the code tasks with hidden tests on your models. This spends their quota.": "Запустить задачи на код со скрытыми тестами на ваших моделях. Это тратит их квоту.",
+        "Run the code tasks with hidden tests on {model}. This spends its provider’s quota.": "Запустить задачи на код со скрытыми тестами на {model}. Это тратит квоту её провайдера.",
+        "Solved: {solved} of {total}.": "Решено: {solved} из {total}.",
+        "The code tasks run the code they produce: turn on shell_execution first (`desman permissions`).": "Задачи на код запускают написанный ими код: сначала включите shell_execution (`desman permissions`).",
+        "There is no sandbox to run code in ({reason}). Set it up with `desman sandbox setup`.": "Нет песочницы для запуска кода ({reason}). Настройте её командой `desman sandbox setup`.",
+        "`desman stats` shows the share each model solved.": "`desman stats` показывает долю решённых каждой моделью.",
+        "not run": "не запускались",
+        "runs": "прогоны",
+        "solved": "решено",
+        "unfinished": "не закончено",
+        "{passed} passed, {failed} failed": "{passed} прошло, {failed} не прошло",
+    }
+)

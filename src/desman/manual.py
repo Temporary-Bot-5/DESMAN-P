@@ -47,7 +47,7 @@ _TOPICS = (
     ),
     Topic(
         "master",
-        "a master module: the whole goal given to one strong model instead of split work",
+        "the whole goal given to one strong model (master module), not split",
         "`/run --master GOAL` gives the whole goal to one qualified model, with up to "
         "24 tool rounds per attempt by default (8–48 with `/tuning --master-rounds N`). In chat, ask for one agent or type /master on (see "
         "`/master`) to enable master mode for this session until the chat ends. The master "
@@ -244,7 +244,11 @@ _TOPICS = (
         "check for protected changes before taking more work. Removing the saved configuration "
         "turns off all permission switches for active work. A missing or broken tool policy stops new runs; active work keeps the last policy it read, which can only narrow what it started with. "
         "If a confirmed task fails to start, the interlocutor receives the reason and the operator "
-        "journal records the confirmation, the failed start and a reason code.",
+        "journal records the confirmation, the failed start and a reason code. "
+        "`/bench code [PROVIDER/MODEL]` measures how models write code: six coding tasks "
+        "worked like any task, then judged by hidden tests code runs in the sandbox (no model "
+        "sees them). Needs shell_execution and the sandbox, spends quota; `/stats` shows the "
+        "share each model solved.",
     ),
     Topic(
         "proposals",

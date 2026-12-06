@@ -2504,3 +2504,24 @@ MESSAGES.update(
         "This {argument} cannot be added for you: type the whole command instead.": "Este {argument} não pode ser adicionado por você: digite o comando inteiro.",
     }
 )
+
+# ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
+MESSAGES.update(
+    {
+        "Code tasks with hidden tests": "Tarefas de código com testes ocultos",
+        "Hidden tests": "Testes ocultos",
+        "Measure how well DESMAN works.": "Medir quão bem o DESMAN funciona.",
+        "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "Executa as tarefas de código com testes ocultos nos seus modelos (ou num modelo indicado) e guarda o resultado para `desman stats`. Gasta a quota dos provedores; precisa de shell_execution e do sandbox.",
+        "Run the code tasks with hidden tests on your models. This spends their quota.": "Executar as tarefas de código com testes ocultos nos seus modelos. Isto gasta a quota deles.",
+        "Run the code tasks with hidden tests on {model}. This spends its provider’s quota.": "Executar as tarefas de código com testes ocultos em {model}. Isto gasta a quota do seu provedor.",
+        "Solved: {solved} of {total}.": "Resolvidas: {solved} de {total}.",
+        "The code tasks run the code they produce: turn on shell_execution first (`desman permissions`).": "As tarefas de código executam o código que produzem: ative primeiro shell_execution (`desman permissions`).",
+        "There is no sandbox to run code in ({reason}). Set it up with `desman sandbox setup`.": "Não há sandbox para executar código ({reason}). Configure-o com `desman sandbox setup`.",
+        "`desman stats` shows the share each model solved.": "`desman stats` mostra a parte que cada modelo resolveu.",
+        "not run": "não executados",
+        "runs": "execuções",
+        "solved": "resolvidas",
+        "unfinished": "inacabada",
+        "{passed} passed, {failed} failed": "{passed} aprovados, {failed} reprovados",
+    }
+)

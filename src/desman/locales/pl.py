@@ -2554,3 +2554,24 @@ MESSAGES.update(
         "This {argument} cannot be added for you: type the whole command instead.": "Tego {argument} nie można dodać za ciebie: wpisz całe polecenie.",
     }
 )
+
+# ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
+MESSAGES.update(
+    {
+        "Code tasks with hidden tests": "Zadania z kodem z ukrytymi testami",
+        "Hidden tests": "Ukryte testy",
+        "Measure how well DESMAN works.": "Zmierz, jak dobrze działa DESMAN.",
+        "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "Uruchom zadania z kodem z ukrytymi testami na swoich modelach (lub na jednym wskazanym modelu) i zachowaj wynik dla `desman stats`. Zużywa limit dostawców; wymaga shell_execution i piaskownicy.",
+        "Run the code tasks with hidden tests on your models. This spends their quota.": "Uruchomić zadania z kodem z ukrytymi testami na Twoich modelach. To zużywa ich limit.",
+        "Run the code tasks with hidden tests on {model}. This spends its provider’s quota.": "Uruchomić zadania z kodem z ukrytymi testami na {model}. To zużywa limit jego dostawcy.",
+        "Solved: {solved} of {total}.": "Rozwiązane: {solved} z {total}.",
+        "The code tasks run the code they produce: turn on shell_execution first (`desman permissions`).": "Zadania z kodem uruchamiają napisany kod: najpierw włącz shell_execution (`desman permissions`).",
+        "There is no sandbox to run code in ({reason}). Set it up with `desman sandbox setup`.": "Brak piaskownicy do uruchamiania kodu ({reason}). Skonfiguruj ją poleceniem `desman sandbox setup`.",
+        "`desman stats` shows the share each model solved.": "`desman stats` pokazuje odsetek rozwiązanych przez każdy model.",
+        "not run": "nieuruchomione",
+        "runs": "przebiegi",
+        "solved": "rozwiązane",
+        "unfinished": "niedokończone",
+        "{passed} passed, {failed} failed": "{passed} zaliczone, {failed} niezaliczone",
+    }
+)

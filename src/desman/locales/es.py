@@ -2509,3 +2509,24 @@ MESSAGES.update(
         "This {argument} cannot be added for you: type the whole command instead.": "Este {argument} no se puede añadir por usted: escriba el comando completo.",
     }
 )
+
+# ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
+MESSAGES.update(
+    {
+        "Code tasks with hidden tests": "Tareas de código con pruebas ocultas",
+        "Hidden tests": "Pruebas ocultas",
+        "Measure how well DESMAN works.": "Medir qué tan bien funciona DESMAN.",
+        "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "Ejecuta las tareas de código con pruebas ocultas en tus modelos (o en un modelo indicado) y guarda el resultado para `desman stats`. Gasta la cuota de los proveedores; necesita shell_execution y el sandbox.",
+        "Run the code tasks with hidden tests on your models. This spends their quota.": "Ejecutar las tareas de código con pruebas ocultas en tus modelos. Esto gasta su cuota.",
+        "Run the code tasks with hidden tests on {model}. This spends its provider’s quota.": "Ejecutar las tareas de código con pruebas ocultas en {model}. Esto gasta la cuota de su proveedor.",
+        "Solved: {solved} of {total}.": "Resueltas: {solved} de {total}.",
+        "The code tasks run the code they produce: turn on shell_execution first (`desman permissions`).": "Las tareas de código ejecutan el código que producen: primero activa shell_execution (`desman permissions`).",
+        "There is no sandbox to run code in ({reason}). Set it up with `desman sandbox setup`.": "No hay sandbox para ejecutar código ({reason}). Configúralo con `desman sandbox setup`.",
+        "`desman stats` shows the share each model solved.": "`desman stats` muestra la proporción que resolvió cada modelo.",
+        "not run": "no ejecutadas",
+        "runs": "ejecuciones",
+        "solved": "resueltas",
+        "unfinished": "sin terminar",
+        "{passed} passed, {failed} failed": "{passed} superadas, {failed} fallidas",
+    }
+)

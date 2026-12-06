@@ -1,0 +1,344 @@
+"""Code tasks with hidden tests (ROADMAP L.7, ADR 0026)."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from click.testing import CliRunner, Result
+
+from desman import bench_cli, bench_code, runs
+from desman.cli import cli
+from desman.config import open_config
+from desman.core import db
+from desman.core.coordinator import ReviewTestRun
+from desman.core.sandbox import Sandbox
+from desman.core.stats import code_shares
+from desman.core.store import Store
+from desman.core.workspace import Workspace
+from helpers import make_config
+
+# ── The cases themselves ─────────────────────────────────────────────────────
+
+WRONG: dict[str, tuple[str, str]] = {
+    # One plausible slip per case, each covered by the goal's text: the hidden tests must see it.
+    "roman": ("text not in _CANONICAL", "False"),
+    "intervals": ("start <= merged[-1][1]", "start < merged[-1][1]"),
+    "calc": ("return -factor()", "return -expression_()"),
+    "lru": ("return key in self._items", "return self.get(key, self) is not self"),
+    "wordfreq": ("(?:'[^\\W\\d_]+)*", ""),
+    "csvstats": ("if index < len(row):", "if True:"),
+}
+
+
+def pytest_in(folder: Path, case: bench_code.CodeCase, source: str) -> int:
+    folder.mkdir()
+    (folder / case.file).write_text(source, encoding="utf-8")
+    (folder / "test_hidden.py").write_text(case.tests, encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_hidden.py"],
+        cwd=folder,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    return done.returncode
+
+
+def test_cases_are_distinct_and_name_their_file() -> None:
+    ids = [case.id for case in bench_code.CASES]
+    assert len(ids) == len(set(ids)) == 6
+    for case in bench_code.CASES:
+        assert case.file in case.goal and case.file.removesuffix(".py") in case.tests
+
+
+@pytest.mark.parametrize("case", bench_code.CASES, ids=lambda case: case.id)
+def test_the_reference_passes_and_a_slip_fails(tmp_path: Path, case: bench_code.CodeCase) -> None:
+    assert pytest_in(tmp_path / "reference", case, case.reference) == 0
+    old, new = WRONG[case.id]
+    assert case.reference.count(old) == 1
+    assert pytest_in(tmp_path / "wrong", case, case.reference.replace(old, new)) == 1
+    assert pytest_in(tmp_path / "stub", case, "def unrelated():\n    return None\n") != 0
+
+
+# ── A run on the scripted fake ───────────────────────────────────────────────
+
+
+def ready_sandbox(monkeypatch: pytest.MonkeyPatch) -> Sandbox:
+    sandbox = Sandbox()
+    monkeypatch.setattr(sandbox, "unavailable", lambda: None)
+    return sandbox
+
+
+def judge(
+    monkeypatch: pytest.MonkeyPatch, hidden: Callable[[Workspace, str], ReviewTestRun]
+) -> list[str]:
+    """Stand in for the sandboxed runner: the reviewer's trivial tests pass, the hidden ones
+    get `hidden`. Returns the hidden modules it was given."""
+    seen: list[str] = []
+
+    def run(
+        sandbox: Sandbox, subtask: Any, workspace: Workspace, module: str, *args: Any
+    ) -> ReviewTestRun:
+        if module in {case.tests for case in bench_code.CASES}:
+            seen.append(module)
+            return hidden(workspace, module)
+        return ReviewTestRun(ran=True, exit_code=0, passed=1)
+
+    monkeypatch.setattr(runs, "_run_review_tests", run)
+    return seen
+
+
+def test_fake_run_writes_each_file_and_judges_it_by_hidden_tests(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files: list[str] = []
+
+    def hidden(workspace: Workspace, module: str) -> ReviewTestRun:
+        [case] = [c for c in bench_code.CASES if c.tests == module]
+        assert workspace.read_text(case.file) == case.reference
+        files.append(case.file)
+        return ReviewTestRun(ran=True, exit_code=0, passed=5)
+
+    seen = judge(monkeypatch, hidden)
+    result = bench_code.run(store, "fake", ready_sandbox(monkeypatch))
+    assert files == [case.file for case in bench_code.CASES] and len(seen) == 6
+    assert result.solved == 6 and result.version == bench_code.VERSION
+    assert {(c.status, c.provider, c.model, c.passed) for c in result.cases} == {
+        ("done", "fake", "fake-model", 5)
+    }
+    assert store.conn.execute("SELECT COUNT(*) FROM model_calls").fetchone()[0] > 0
+
+
+def test_hidden_tests_never_reach_a_model(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    judge(monkeypatch, lambda workspace, module: ReviewTestRun(ran=True, exit_code=0, passed=1))
+    fake = bench_code.fake()
+    monkeypatch.setattr(bench_code, "fake", lambda: fake)
+    bench_code.run(store, "fake", ready_sandbox(monkeypatch), cases=bench_code.CASES[:2])
+    text = "\n".join(m.content for request in fake.calls for m in request.messages)
+    assert "test_round_trip" not in text and "test_empty" not in text
+    assert "from_roman" in text  # the goal itself was given
+
+
+@pytest.mark.parametrize(
+    ("run", "tested", "solved", "reason"),
+    [
+        (ReviewTestRun(ran=True, exit_code=0, passed=3), True, True, None),
+        (
+            ReviewTestRun(ran=True, exit_code=1, passed=2, failed=1, failing=["test_a::x"]),
+            True,
+            False,
+            "failing: test_a::x",
+        ),
+        (
+            ReviewTestRun(ran=True, exit_code=1, errors=1, executor_setup_error="SyntaxError"),
+            True,
+            False,
+            "SyntaxError",
+        ),
+        (ReviewTestRun(ran=True, exit_code=0, passed=0), True, False, "the hidden tests failed"),
+        (ReviewTestRun(ran=True, report_unverified=True, passed=9), False, False, "no verified"),
+        (ReviewTestRun(ran=True, timed_out=True, report_missing=True), False, False, "timed out"),
+        (ReviewTestRun(ran=False, reason_not_run="no sandbox"), False, False, "no sandbox"),
+    ],
+)
+def test_what_counts_as_solved(
+    store: Store,
+    monkeypatch: pytest.MonkeyPatch,
+    run: ReviewTestRun,
+    tested: bool,
+    solved: bool,
+    reason: str | None,
+) -> None:
+    judge(monkeypatch, lambda workspace, module: run)
+    result = bench_code.run(store, "fake", ready_sandbox(monkeypatch), cases=bench_code.CASES[:1])
+    [case] = result.cases
+    assert (case.tested, case.solved) == (tested, solved)
+    assert case.reason == reason if reason is None else reason in (case.reason or "")
+
+
+def test_a_file_not_written_is_not_solved(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = judge(monkeypatch, lambda workspace, module: ReviewTestRun(ran=True, passed=1))
+    other = bench_code.CodeCase("other", "other.py", "Explain what a list is.", "", "")
+    result = bench_code.run(store, "fake", ready_sandbox(monkeypatch), cases=(other,))
+    [case] = result.cases
+    assert not case.tested and not case.solved and case.reason == "other.py not written"
+    assert seen == []
+
+
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="needs bubblewrap")
+def test_fake_run_in_the_real_sandbox(store: Store) -> None:
+    sandbox = Sandbox()
+    if sandbox.unavailable() is not None:
+        pytest.skip(sandbox.unavailable() or "")
+    result = bench_code.run(store, "fake", sandbox, cases=bench_code.CASES[:2])
+    assert [c.solved for c in result.cases] == [True, True]
+    assert result.cases[0].passed == 28
+
+
+# ── Keeping runs, and the share by model ─────────────────────────────────────
+
+
+def case(
+    id: str, solved: bool, model: str | None = "m1", status: str = "done"
+) -> bench_code.CaseResult:
+    return bench_code.CaseResult(
+        id=id,
+        status=status,
+        tested=True,
+        solved=solved,
+        passed=3,
+        failed=0 if solved else 1,
+        provider=None if model is None else "groq",
+        model=model,
+    )
+
+
+def test_shares_count_finished_real_cases_of_the_newest_set() -> None:
+    conn = db.open_db()
+    try:
+        assert code_shares(conn) == []
+        real = bench_code.Result(
+            version=1,
+            mode="real",
+            cases=[
+                case("a", True),
+                case("b", False),
+                case("c", True, "m2"),
+                case("d", False, None),
+                case("e", False, status="active"),
+            ],
+        )
+        assert bench_code.record(conn, real) == 1
+        assert bench_code.record(conn, real) == 2
+        bench_code.record(conn, bench_code.Result(version=1, mode="fake", cases=[case("a", True)]))
+        shares = code_shares(conn)
+        assert [(s.model, s.solved, s.cases, s.runs) for s in shares] == [
+            ("m2", 2, 2, 2),
+            ("m1", 2, 4, 2),
+        ]
+        bench_code.record(conn, bench_code.Result(version=2, mode="real", cases=[case("a", False)]))
+        assert [(s.model, s.solved, s.cases) for s in code_shares(conn)] == [("m1", 0, 1)]
+        with pytest.raises(sqlite3.DatabaseError, match="append-only"):
+            conn.execute("UPDATE code_checks SET solved = 1")
+        with pytest.raises(sqlite3.DatabaseError, match="append-only"):
+            conn.execute("DELETE FROM code_checks")
+    finally:
+        conn.close()
+
+
+def test_a_database_from_before_code_checks_upgrades(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "old.db")
+    try:
+        db.migrate(conn, db.MIGRATIONS[:56])
+        conn.execute(
+            "INSERT INTO master_checks (model, version, outcome, result_json) "
+            "VALUES ('groq/x', 1, 'passed', '{}')"
+        )
+        conn.commit()
+        assert db.migrate(conn) == len(db.MIGRATIONS) - 56
+        assert code_shares(conn) == []
+        assert conn.execute("SELECT COUNT(*) FROM master_checks").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_solved_needs_tested() -> None:
+    conn = db.open_db()
+    try:
+        untested = case("a", True).model_copy(update={"tested": False})
+        with pytest.raises(sqlite3.IntegrityError):
+            bench_code.record(conn, bench_code.Result(version=1, mode="real", cases=[untested]))
+        assert conn.execute("SELECT COUNT(*) FROM code_checks").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+# ── The command ──────────────────────────────────────────────────────────────
+
+
+def desman(*args: str) -> Result:
+    return CliRunner().invoke(cli, list(args))
+
+
+def allow_commands(on: bool = True) -> None:
+    open_config().save(make_config(permissions={"shell_execution": on}))
+
+
+def test_command_refuses_without_shell_execution() -> None:
+    allow_commands(False)
+    result = desman("bench", "code")
+    assert result.exit_code == 1 and "shell_execution" in result.output
+
+
+def test_command_refuses_without_a_sandbox(monkeypatch: pytest.MonkeyPatch) -> None:
+    allow_commands()
+    monkeypatch.setattr(Sandbox, "unavailable", lambda self: "bwrap missing")
+    result = desman("bench", "code")
+    assert result.exit_code == 1 and "bwrap missing" in result.output
+
+
+def test_command_runs_records_and_stats_show_the_share(monkeypatch: pytest.MonkeyPatch) -> None:
+    allow_commands()
+    monkeypatch.setattr(Sandbox, "unavailable", lambda self: None)
+    given: dict[str, Any] = {}
+
+    def run(store: Store, mode: str, sandbox: Sandbox, **kwargs: Any) -> bench_code.Result:
+        given.update(
+            kwargs,
+            mode=mode,
+            folder=Path(store.conn.execute("PRAGMA database_list").fetchone()[2]).parent,
+        )
+        assert kwargs["calls_conn"] is not store.conn
+        return bench_code.Result(
+            version=bench_code.VERSION,
+            mode="real",
+            cases=[case("roman", True), case("calc", False)],
+        )
+
+    monkeypatch.setattr(bench_code, "run", run)
+    result = desman("bench", "code", "groq/m1", "--json")
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output.splitlines()[-1])
+    assert (data["run"], data["solved"], data["total"]) == (1, 1, 2)
+    assert (given["mode"], given["provider"], given["model"]) == ("real", "groq", "m1")
+    assert not given["folder"].exists()  # the run's own database is gone
+
+    shown = desman("bench", "code")
+    assert shown.exit_code == 0 and "Solved: 1 of 2." in shown.output
+    assert given["provider"] is None and given["model"] is None
+
+    stats = desman("stats")
+    assert stats.exit_code == 0 and "Code tasks with hidden tests" in stats.output
+    assert "groq/m1" in stats.output and "50%" in stats.output
+    data = json.loads(desman("stats", "--json").output)
+    assert data["code_bench"][0] | {"last": None} == {
+        "provider": "groq",
+        "model": "m1",
+        "cases": 4,
+        "solved": 2,
+        "runs": 2,
+        "last": None,
+    }
+
+
+def test_command_refuses_a_key_as_the_model() -> None:
+    allow_commands()
+    result = desman("bench", "code", "groq/gsk_" + "a" * 48)
+    assert result.exit_code == 1 and "gsk_" not in result.output
+
+
+def test_the_chat_entry_asks_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    from desman import commands
+
+    [entry] = [e for e in commands.CATALOG if e.name == "bench code"]
+    assert entry.kind is commands.Kind.CHANGE
+    allow_commands(False)
+    assert bench_cli.notice(None).startswith("Run the code tasks")

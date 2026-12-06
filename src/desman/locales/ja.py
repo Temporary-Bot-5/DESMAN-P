@@ -2359,3 +2359,24 @@ MESSAGES.update(
         "This {argument} cannot be added for you: type the whole command instead.": "この {argument} は代わりに追加できません。コマンド全体を入力してください。",
     }
 )
+
+# ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
+MESSAGES.update(
+    {
+        "Code tasks with hidden tests": "隠しテスト付きのコード課題",
+        "Hidden tests": "隠しテスト",
+        "Measure how well DESMAN works.": "DESMAN がどれだけうまく動くかを測ります。",
+        "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "隠しテスト付きのコード課題をあなたのモデル（または指定した 1 つのモデル）で実行し、結果を `desman stats` 用に保存します。プロバイダーのクォータを消費します。shell_execution とサンドボックスが必要です。",
+        "Run the code tasks with hidden tests on your models. This spends their quota.": "隠しテスト付きのコード課題をあなたのモデルで実行します。クォータを消費します。",
+        "Run the code tasks with hidden tests on {model}. This spends its provider’s quota.": "隠しテスト付きのコード課題を {model} で実行します。そのプロバイダーのクォータを消費します。",
+        "Solved: {solved} of {total}.": "解決: {total} 件中 {solved} 件。",
+        "The code tasks run the code they produce: turn on shell_execution first (`desman permissions`).": "コード課題は生成したコードを実行します。先に shell_execution をオンにしてください（`desman permissions`）。",
+        "There is no sandbox to run code in ({reason}). Set it up with `desman sandbox setup`.": "コードを実行するサンドボックスがありません（{reason}）。`desman sandbox setup` で設定してください。",
+        "`desman stats` shows the share each model solved.": "`desman stats` に各モデルの解決率が表示されます。",
+        "not run": "未実行",
+        "runs": "実行回数",
+        "solved": "解決",
+        "unfinished": "未完了",
+        "{passed} passed, {failed} failed": "{passed} 件成功、{failed} 件失敗",
+    }
+)

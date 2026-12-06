@@ -2371,3 +2371,24 @@ MESSAGES.update(
         "This {argument} cannot be added for you: type the whole command instead.": "이 {argument}은(는) 대신 추가할 수 없습니다. 명령 전체를 입력하세요.",
     }
 )
+
+# ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
+MESSAGES.update(
+    {
+        "Code tasks with hidden tests": "숨겨진 테스트가 있는 코드 과제",
+        "Hidden tests": "숨겨진 테스트",
+        "Measure how well DESMAN works.": "DESMAN이 얼마나 잘 작동하는지 측정합니다.",
+        "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "숨겨진 테스트가 있는 코드 과제를 내 모델(또는 지정한 한 모델)에서 실행하고 결과를 `desman stats`용으로 보관합니다. 공급자의 할당량을 사용하며 shell_execution과 샌드박스가 필요합니다.",
+        "Run the code tasks with hidden tests on your models. This spends their quota.": "숨겨진 테스트가 있는 코드 과제를 내 모델에서 실행합니다. 할당량을 사용합니다.",
+        "Run the code tasks with hidden tests on {model}. This spends its provider’s quota.": "숨겨진 테스트가 있는 코드 과제를 {model}에서 실행합니다. 해당 공급자의 할당량을 사용합니다.",
+        "Solved: {solved} of {total}.": "해결: {total}개 중 {solved}개.",
+        "The code tasks run the code they produce: turn on shell_execution first (`desman permissions`).": "코드 과제는 만든 코드를 실행합니다. 먼저 shell_execution을 켜세요(`desman permissions`).",
+        "There is no sandbox to run code in ({reason}). Set it up with `desman sandbox setup`.": "코드를 실행할 샌드박스가 없습니다({reason}). `desman sandbox setup`으로 설정하세요.",
+        "`desman stats` shows the share each model solved.": "`desman stats`에서 모델별 해결 비율을 볼 수 있습니다.",
+        "not run": "실행 안 됨",
+        "runs": "실행 횟수",
+        "solved": "해결",
+        "unfinished": "미완료",
+        "{passed} passed, {failed} failed": "{passed}개 통과, {failed}개 실패",
+    }
+)

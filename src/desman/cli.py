@@ -35,6 +35,7 @@ from desman import (
     ui,
 )
 from desman.actions import find_task, open_existing, open_user_db, print_report
+from desman.bench_cli import bench
 from desman.chat import Chat
 from desman.cli_args import FreeText
 from desman.config import Config, ConfigError, ConfigManager, MasterChoices, Tuning, open_config
@@ -59,7 +60,7 @@ from desman.core.report import InboxWatch, TaskReport, inbox, task_report
 from desman.core.sandbox import Sandbox
 from desman.core.sessions import Sessions
 from desman.core.states import SubtaskStatus, TaskStatus
-from desman.core.stats import collect
+from desman.core.stats import code_shares, collect
 from desman.core.store import DEFAULT_LEASE_SECONDS, Store
 from desman.core.web import Web
 from desman.core.workspace import PathEscapeError, Workspace, workspace_root_for
@@ -417,6 +418,7 @@ cli.add_command(interface)
 cli.add_command(behaviour)
 cli.add_command(tuning)
 cli.add_command(master)
+cli.add_command(bench)
 cli.add_command(modules)
 cli.add_command(models)
 cli.add_command(search)
@@ -1567,12 +1569,13 @@ def stats_command(since: str, db_path: Path | None, as_json: bool) -> None:
     store = open_existing(db_path)
     try:
         result = collect(store.conn, None if window is None else datetime.now(UTC) - window)
+        code = code_shares(store.conn)
     finally:
         store.conn.close()
     if as_json:
-        click.echo(json.dumps(result.as_json(), ensure_ascii=False, indent=2))
+        click.echo(json.dumps(actions.stats_json(result, code), ensure_ascii=False, indent=2))
         return
-    actions.print_stats(result, since)
+    actions.print_stats(result, since, code)
 
 
 @cli.command("inbox")

@@ -2506,3 +2506,24 @@ MESSAGES.update(
         "This {argument} cannot be added for you: type the whole command instead.": "Dieses {argument} kann nicht für Sie ergänzt werden: geben Sie den ganzen Befehl ein.",
     }
 )
+
+# ROADMAP L.7: code tasks with hidden tests (`desman bench code`).
+MESSAGES.update(
+    {
+        "Code tasks with hidden tests": "Code-Aufgaben mit versteckten Tests",
+        "Hidden tests": "Versteckte Tests",
+        "Measure how well DESMAN works.": "Messen, wie gut DESMAN arbeitet.",
+        "Run the code tasks with hidden tests on your models (or on one named model), and keep\nthe outcome for `desman stats`. Spends the providers' quota; needs shell_execution and\nthe sandbox.": "Die Code-Aufgaben mit versteckten Tests auf Ihren Modellen (oder einem genannten Modell) ausführen und das Ergebnis für `desman stats` speichern. Verbraucht das Kontingent der Anbieter; benötigt shell_execution und die Sandbox.",
+        "Run the code tasks with hidden tests on your models. This spends their quota.": "Die Code-Aufgaben mit versteckten Tests auf Ihren Modellen ausführen. Das verbraucht deren Kontingent.",
+        "Run the code tasks with hidden tests on {model}. This spends its provider’s quota.": "Die Code-Aufgaben mit versteckten Tests auf {model} ausführen. Das verbraucht das Kontingent seines Anbieters.",
+        "Solved: {solved} of {total}.": "Gelöst: {solved} von {total}.",
+        "The code tasks run the code they produce: turn on shell_execution first (`desman permissions`).": "Die Code-Aufgaben führen den erzeugten Code aus: Schalten Sie zuerst shell_execution ein (`desman permissions`).",
+        "There is no sandbox to run code in ({reason}). Set it up with `desman sandbox setup`.": "Es gibt keine Sandbox, um Code auszuführen ({reason}). Richten Sie sie mit `desman sandbox setup` ein.",
+        "`desman stats` shows the share each model solved.": "`desman stats` zeigt den Anteil, den jedes Modell gelöst hat.",
+        "not run": "nicht ausgeführt",
+        "runs": "Läufe",
+        "solved": "gelöst",
+        "unfinished": "nicht beendet",
+        "{passed} passed, {failed} failed": "{passed} bestanden, {failed} fehlgeschlagen",
+    }
+)
