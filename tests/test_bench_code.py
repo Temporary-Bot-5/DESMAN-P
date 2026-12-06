@@ -198,8 +198,17 @@ def test_hidden_tests_never_reach_a_model(store: Store, monkeypatch: pytest.Monk
             False,
             "no sandbox",
         ),
-        # Disk space lost while the code ran is its doing; too little to start is not.
-        (ReviewTestRun(ran=True, disk_low=True, stopped="lost space"), True, False, True, "lost"),
+        # A disk low on space is not the code's (other programs write to it too).
+        (ReviewTestRun(ran=True, disk_low=True, stopped="lost space"), False, False, False, "lost"),
+        # The workspace growing past its quota while the tests ran is.
+        (ReviewTestRun(ran=True, stopped="grew"), True, False, True, "grew"),
+        (
+            ReviewTestRun(ran=True, exit_code=0, passed=5, workspace_full="over quota"),
+            True,
+            False,
+            True,
+            "over quota",
+        ),
         (
             ReviewTestRun(ran=False, disk_low=True, reason_not_run="low disk"),
             False,
@@ -207,7 +216,6 @@ def test_hidden_tests_never_reach_a_model(store: Store, monkeypatch: pytest.Monk
             False,
             "low disk",
         ),
-        (ReviewTestRun(ran=True, stopped="stopped"), False, False, False, "stopped"),
     ],
 )
 def test_what_counts_as_solved(
@@ -499,6 +507,23 @@ def test_the_persons_limits_do_not_change_the_measure(
     )
     [tuning] = seen
     assert tuning.max_attempts is None and tuning.models.code == "groq/m1"
+
+
+def test_a_named_model_keeps_its_label(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    judge(monkeypatch, lambda workspace, module: ReviewTestRun(ran=True, exit_code=0, passed=1))
+    monkeypatch.setattr(
+        runs, "models", lambda *a, **k: runs.Models(bench.Recorded(_FAKE(), store.conn), None)
+    )
+    result = bench_code.run(
+        store,
+        "real",
+        ready_sandbox(monkeypatch),
+        provider="groq",
+        model="m1",
+        cases=bench_code.CASES[:1],
+    )
+    [case] = result.cases
+    assert (case.provider, case.model, case.judged) == ("groq", "m1", True)
 
 
 def test_switches_are_read_live() -> None:

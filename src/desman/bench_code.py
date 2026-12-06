@@ -736,6 +736,7 @@ def run(
     # the one the executor asks first.
     choices = getattr(models.executor(Kind.CODE)[0], "choices", None)
     first = choices[0] if choices else None
+    pinned = provider is not None and model is not None
     if provider is not None and model is not None:
         named: tuple[str, str] | None = (provider, model)
     else:
@@ -755,13 +756,18 @@ def run(
             on_pause=on_pause,
             on_sandbox_pause=on_sandbox_pause,
         )
-        shell_on = read is None or (Permission.SHELL in live() and not off[0])
-        result = _check(store, sandbox, case, task_id, ran.status, named, shell_on=shell_on)
+
+        def allowed() -> bool:
+            return read is None or (Permission.SHELL in live() and not off[0])
+
+        result = _check(
+            store, sandbox, case, task_id, ran.status, named, pinned=pinned, allowed=allowed
+        )
         results.append(result)
         if keep is not None and result.judged:
             keep(result)
         stop: Stop | None = None
-        if not shell_on:
+        if not allowed():
             stop = "shell_off"
         elif ran.status is TaskStatus.ACTIVE:
             stop = "sandbox" if ran.sandbox_pause_reason is not None else "limit"
@@ -782,14 +788,20 @@ def _check(
     status: TaskStatus,
     named: tuple[str, str] | None,
     *,
-    shell_on: bool = True,
+    pinned: bool = False,
+    allowed: Callable[[], bool] = lambda: True,
 ) -> CaseResult:
+    """`named`: the model the person named (it did all the work), or the code executor's first
+    choice (shown only when no executor call got an answer). `allowed`: whether the person's
+    commands are on, and stayed on during the case: read right before the work's code runs."""
     found = store.conn.execute(
         "SELECT provider, model FROM model_calls WHERE task_id = ? AND role = ? "
         "AND error_kind IS NULL ORDER BY seq DESC LIMIT 1",
         (task_id, calls.Role.EXECUTOR.value),
     ).fetchone()
-    who = (found[0], found[1]) if found is not None else named
+    # The provider's answer may name the model otherwise (a dated alias): a named model is
+    # kept under the person's label.
+    who = (found[0], found[1]) if found is not None and not pinned else named
     base = CaseResult(
         id=case.id,
         status=status.value,
@@ -805,24 +817,26 @@ def _check(
     )
     if status is TaskStatus.ACTIVE:
         return base.model_copy(update={"reason": "unfinished: the task was paused"})
-    if not shell_on:
-        # The person turned commands off: the work's code is not run, even to judge it.
+    if not allowed():
+        # The person turned commands off: maybe why the work failed, and its code is not run,
+        # even to judge it.
         return base.model_copy(update={"reason": "shell_execution was turned off", "judged": False})
     workspace = Workspace(workspace_root_for(store.conn), task_id)
     if not workspace.exists(case.file):
         return base.model_copy(update={"reason": f"{case.file} not written"})
     [*_, last] = store.list_subtasks(task_id)
     run: ReviewTestRun = runs._run_review_tests(sandbox, last, workspace, case.tests, 1)
-    if run.sandbox_unavailable or run.disk_low or run.stopped or not run.ran:
+    if run.sandbox_unavailable or run.disk_low or run.stopped or run.workspace_full or not run.ran:
         why = run.workspace_full or run.reason_not_run or run.stopped or "the tests did not run"
-        # The code's own doing (a package outside the standard library, files over the
-        # sandbox's quota, before or while the tests ran) counts against it; anything else
-        # (no sandbox, too little disk space to start, a stopped run) says nothing about the
-        # model.
-        # Disk space lost while the tests ran is the code's doing too (a file kept open after
-        # it was removed); too little space before they started is not.
+        # The code's own doing counts against it: a package outside the standard library, files
+        # over the sandbox's quota (copied, or written while the tests ran: the sandbox stops a
+        # run whose workspace grows too much). Not the code's: no sandbox, a disk low on space
+        # (other programs write to it too), a run stopped from outside.
         own = bool(run.missing_packages or run.copy_over_quota) or (
-            run.ran and bool(run.workspace_full or run.disk_low)
+            run.ran
+            and not run.disk_low
+            and not run.sandbox_unavailable
+            and bool(run.workspace_full or run.stopped)
         )
         return base.model_copy(
             update={

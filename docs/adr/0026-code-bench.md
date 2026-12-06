@@ -51,10 +51,11 @@ which of their models writes code well.
    an answer (the case shows the named model or the one the code executor asks first), when the
    person turned `shell_execution` off at any moment of the case (the run stops before the
    work's code runs again), or when the
-   hidden tests could not run for a reason outside the code (no sandbox, too little disk space
-   to start, a stopped run; the run stops there). A package outside the standard library,
-   files over the sandbox's quota, and disk space lost while the tests ran count against the
-   code. `desman stats` shows, for the newest case set and
+   hidden tests could not run for a reason outside the code (no sandbox, a disk low on space:
+   other programs write to it too; the run stops there). A package outside the standard
+   library and files over the sandbox's quota (copied, or written while the tests ran) count
+   against the code. A model the person named keeps their label, whatever name the provider
+   answers with. `desman stats` shows, for the newest case set and
    real runs, the share of the kept cases each model solved.
 5. **Protected.** `bench_code.py` (the cases, their run, the record and the share read back
    for `desman stats`) and `bench_cli.py` are protected files: an agent cannot change the
