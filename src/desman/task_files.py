@@ -386,16 +386,17 @@ def listing(root: Path, task_id: str, *, without_copy: bool = False) -> list[Fil
 
 
 def for_retelling(
-    root: Path, task_id: str, budget_tokens: int = FILE_TOKENS
+    root: Path, task_id: str, budget_tokens: int = FILE_TOKENS, *, without_copy: bool = False
 ) -> list[dict[str, Any]]:
     """The task's files for the retelling: each path and size, and its text while the budget
-    lasts (a file that does not fit whole, or is not text, comes without it)."""
+    lasts (a file that does not fit whole, or is not text, comes without it); `without_copy`
+    as for `listing`."""
     workspace = _workspace(root, task_id)
     if workspace is None:
         return []
     left = budget_tokens * CHARS_PER_TOKEN
     told: list[dict[str, Any]] = []
-    for file in listing(root, task_id):
+    for file in listing(root, task_id, without_copy=without_copy):
         item: dict[str, Any] = {"path": file.path, "bytes": file.size, "content": None}
         if file.size <= left:
             try:
@@ -424,12 +425,13 @@ class Handover:
         return [f"from-{self.ref}/{f.path}" for f in self.taken]
 
 
-def handover(root: Path, source: str, ref: str) -> Handover:
-    """The files of task `source` a new task may get, within the limits, in path order."""
+def handover(root: Path, source: str, ref: str, *, without_copy: bool = False) -> Handover:
+    """The files of task `source` a new task may get, within the limits, in path order;
+    `without_copy` as for `listing`."""
     taken: list[File] = []
     left: list[File] = []
     used = 0
-    for file in listing(root, source):
+    for file in listing(root, source, without_copy=without_copy):
         if len(taken) >= MAX_HANDED or used + file.size > MAX_HANDED_BYTES:
             left.append(file)
             continue

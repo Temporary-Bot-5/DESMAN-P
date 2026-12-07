@@ -156,6 +156,7 @@ def test_a_master_session_is_offered_only_the_master(
     [(question, values)] = shown
     assert values == ["master", "cancel"]
     assert "Free models" not in question  # not offered, so not described
+    assert "One master model does the whole task: groq/strong-model" in question.splitlines()
     [row] = sessions.conn.execute("SELECT id FROM tasks").fetchall()
     [subtask] = chat.store.list_subtasks(row["id"])
     assert subtask.master
@@ -179,6 +180,39 @@ def test_without_a_checkout_nothing_starts_and_the_reason_is_said(
     assert chat.session_id is not None
     said = [m.text for m in sessions.messages(chat.session_id) if m.kind is Kind.EVENT]
     assert any("DESMAN's own code cannot be changed from here" in text for text in said)
+
+
+def test_a_long_attachment_adds_no_digest_steps(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, clock: FakeClock, repo: Path
+) -> None:
+    from desman import documents, task_files
+
+    configured()
+    monkeypatch.setattr(selfcode, "checkout", lambda: repo)
+    asking(the_turn(), monkeypatch)
+    window(monkeypatch, "free")
+    chat = Chat(sessions, background_tasks=True, sleep=clock.sleep)
+    text = "spec line\n" * (documents.LONG_CHARS // 5)
+    chat.attach_file(task_files.Given("spec.txt", text, len(text), "spec.txt"))
+    chat._message("Change DESMAN as the file says")
+    [row] = sessions.conn.execute("SELECT id FROM tasks").fetchall()
+    [subtask] = chat.store.list_subtasks(row["id"])  # only the change, on the copy
+    assert "spec.txt" in subtask.description
+    assert (workspace_root_for(sessions.conn) / row["id"] / "spec.txt").is_file()
+
+
+def test_the_copy_is_neither_retold_nor_handed_over(tmp_path: Path) -> None:
+    from desman import task_files
+    from desman.core.workspace import Workspace
+
+    workspace = Workspace(tmp_path, "task1")
+    workspace.write("repo/src/desman/greet.py", b"x = 1\n")
+    workspace.write("change.diff", b"--- a\n")
+    told = task_files.for_retelling(tmp_path, "task1", without_copy=True)
+    assert [f["path"] for f in told] == ["change.diff"]
+    given = task_files.handover(tmp_path, "task1", "task1", without_copy=True)
+    assert [f.path for f in given.taken] == ["change.diff"] and not given.left
+    assert len(task_files.for_retelling(tmp_path, "task1")) == 2
 
 
 def test_a_typed_run_self_starts_without_a_window(
@@ -208,6 +242,21 @@ def test_the_model_s_run_command_goes_through_the_change_s_window(
     chat._message("Fix the greeting in DESMAN")
     [(question, _)] = shown
     assert question.splitlines()[0] == commands.self_change_line()
+    assert not sessions.conn.execute("SELECT id FROM tasks").fetchall()
+
+
+def test_the_model_s_run_self_with_runs_code_is_refused(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, clock: FakeClock, repo: Path
+) -> None:
+    configured()
+    monkeypatch.setattr(selfcode, "checkout", lambda: repo)
+    args = {"goal": GOAL, "self_change": True, "runs_code": True}
+    turn = {"type": "command", "name": "run", "args": args}
+    asking(FakeLLM().on(CHAT, json.dumps(turn), repeat_last=True), monkeypatch)
+    shown = window(monkeypatch, "free")
+    chat = Chat(sessions, background_tasks=True, sleep=clock.sleep)
+    chat._message("Fix the greeting in DESMAN")
+    assert not shown
     assert not sessions.conn.execute("SELECT id FROM tasks").fetchall()
 
 
@@ -261,8 +310,11 @@ def test_the_retelling_of_a_done_change_names_its_proposal_and_checks(
     _checked(store, task, [("mypy", False)], execution=1)  # not the accepted execution
     chat = Chat(sessions)
     chat.session_id = sessions.add(None, Role.USER, "Fix the greeting").session_id
-    reteller = FakeLLM().on(RETELL, '{"text": "The greeting now says Hi."}')
+    reteller = FakeLLM().on(
+        RETELL, '{"text": "The greeting now says Hi.", "continue_with": "Also say Hey."}'
+    )
     chat._outcome(task, task[:8], Interlocutor(reteller, "en"))
+    assert len(reteller.calls) == 1  # its proposal holds its diff: never continued
 
     [request] = reteller.calls
     payload = json.loads(request.messages[-1].content.removeprefix(RETELL + ":\n"))

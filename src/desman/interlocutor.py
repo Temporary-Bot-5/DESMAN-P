@@ -130,8 +130,8 @@ INTERLOCUTOR_SYSTEM = (
     'get copies. "runs_code": true when the work must run code or a command and tell what came '
     'of it (testing a program, measuring): it is then done only if it really ran. "master": '
     "true only when the person asks for one strong agent, one model or the master module. "
-    '"self_change": true for a change to DESMAN\'s own code. '
-    "DESMAN confirms a task so marked "
+    '"self_change": true to change DESMAN\'s own code. '
+    "DESMAN confirms a task with any of these three flags "
     "with the person in a window. Work on the pending_files is a task "
     "turn; DESMAN attaches them. Work is always a task turn, never a command: the person asked "
     "for it already. Current information (prices, news, weather, latest versions, anything "
@@ -173,7 +173,7 @@ INTERLOCUTOR_SYSTEM = (
 )
 
 HONESTY = (
-    "A reply or a question never says that something was or will be done, saved, written, "
+    "A reply, question or command text never says that something was or will be done, saved, written, "
     "run, sent, checked or changed: only DESMAN's messages tell what happened, and what they "
     'do not tell did not happen. When the person asks for something to be done ("save it", '
     '"run it", "test it", "try again"), however short, take a task turn (or the command that '

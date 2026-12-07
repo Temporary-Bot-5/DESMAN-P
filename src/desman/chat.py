@@ -126,6 +126,8 @@ LISTED_SESSIONS = 20
 """Sessions per page of `/sessions`; the last choice of a full page leads to earlier ones."""
 
 _EARLIER = "earlier"  # not a session id: those are uuid hex
+DECLINED = "declined"
+"""What `_self_task` returns when the person cancelled its window (not a failure)."""
 
 
 TERMINAL_COMMANDS = {
@@ -1113,6 +1115,9 @@ class Chat:
         if not typed and isinstance(args, commands.RunArgs) and args.self_change:
             # A change to DESMAN's code starts only through its own window, built by code.
             assert models is not None
+            if args.runs_code:
+                ui.error(t("--self cannot be used with --runs-code"))
+                return False, "failed"
             failed = self._task(
                 NewTask(
                     type="task",
@@ -1127,7 +1132,10 @@ class Chat:
                 by_person=False,
                 asked=False,
             )
-            return False, "failed" if failed else "ok"
+            return (
+                False,
+                "ok" if failed is None else "cancelled" if failed == DECLINED else "failed",
+            )
 
         task_started = False
         postponed_handover = False
@@ -1821,7 +1829,12 @@ class Chat:
             pending = self.pending_files.get(self.session_id or "")
             taken = pending.snapshot() if pending is not None else []
             inputs = [*taken, *(attached or [])]
-            given = [task_files.handover(root, source, ref) for source, ref in self._sources(turn)]
+            given = [
+                task_files.handover(
+                    root, source, ref, without_copy=self.store.self_base(source) is not None
+                )
+                for source, ref in self._sources(turn)
+            ]
             for handover in given:
                 if handover.left:
                     ui.warn(
@@ -1998,7 +2011,8 @@ class Chat:
     ) -> str | None:
         """A task on a copy of DESMAN's own code (ADR 0025, SC.3): the goal is its only
         subtask, on the copy exported by code. Asked by the interlocutor, it starts only after
-        the person's choice in a window built by code: free models or the master module."""
+        the person's choice in a window built by code: free models or the master module.
+        Returns as `_task` does, or DECLINED when the person cancelled the window."""
 
         def failed_start(reason: str, code: str) -> str:
             ui.error(reason)
@@ -2054,7 +2068,7 @@ class Chat:
                 )
                 ui.note(t("Nothing started."))
                 self._result(t("The person declined. Nothing started."), None, config)
-                return None
+                return DECLINED
             wants_master = chosen == "master"
         failure: str | None = None
         task_id: str | None = None
@@ -2069,10 +2083,10 @@ class Chat:
             except click.ClickException as e:
                 failure = failed_start(e.format_message(), type(e).__name__)
                 return failure
-            docs = documents.attached(inputs)
-            goal = turn.goal + documents.files_note(inputs, docs)
-            spec = selfcode.spec(goal, base, master=wants_master)
-            spec = documents.in_parts(runs.tuned_spec(spec, config.tuning), docs)
+            # As `run --self`: no document digests, whose notes would be hand-ins that change
+            # nothing in the copy; long files are read with read_file by lines.
+            goal = turn.goal + task_files.goal_note(inputs)
+            spec = runs.tuned_spec(selfcode.spec(goal, base, master=wants_master), config.tuning)
             root = workspace_root_for(self.store.conn)
             placed: list[str] = []
 
@@ -2098,6 +2112,8 @@ class Chat:
                     t("DESMAN's own code cannot be changed from here: {error}", error=e),
                     type(e).__name__,
                 )
+                if taken:
+                    ui.note(t("Your files are still pending."))
                 return failure
             except (OSError, PathEscapeError, task_files.GivenFileError) as e:
                 if not inputs:
@@ -2109,7 +2125,8 @@ class Chat:
                     ),
                     type(e).__name__,
                 )
-                ui.note(t("Your files are still pending."))
+                if taken:
+                    ui.note(t("Your files are still pending."))
                 return failure
             if on_created is not None:
                 on_created()
@@ -2186,7 +2203,15 @@ class Chat:
                     model=models.choice.model,
                 )
             )
-        if master_ready and found.choice is not None:
+        if master_ready and found.choice is not None and wants_master:
+            lines.append(
+                t(
+                    "One master model does the whole task: {provider}/{model}",
+                    provider=found.choice.provider.id,
+                    model=found.choice.model,
+                )
+            )
+        elif master_ready and found.choice is not None:
             lines.append(
                 t(
                     "Or one master model does it whole: {provider}/{model}",
@@ -2486,7 +2511,9 @@ class Chat:
             ui.note(line)
         result = self.store.final_result(task_id)
         root = workspace_root_for(self.store.conn)
-        files = task_files.for_retelling(root, task_id)
+        files = task_files.for_retelling(
+            root, task_id, without_copy=self.store.self_base(task_id) is not None
+        )
         proposal: str | None = None
         remember: AddNode | ChangeNode | None = None
         latest = self.sessions.conn.execute(
@@ -2534,7 +2561,7 @@ class Chat:
         if files:
             outcome["files"] = files
         change = self._self_change(task_id, report.status)
-        if change is not None:
+        if change is not None and "proposal" in change:
             outcome["desman_change"] = change
         if report.suggestions:  # the person may ask for one: `models add`, with the window
             outcome["suggested_models"] = [
@@ -2629,7 +2656,8 @@ class Chat:
             self._confirm_handovers(task_id, ref, handover.pending(self.store, task_id))
         if report.status is TaskStatus.DONE and remember is not None:
             self._remember(task_id, remember, interlocutor)
-        if report.status is TaskStatus.DONE and proposal:
+        if report.status is TaskStatus.DONE and proposal and change is None:
+            # A change to DESMAN is not continued: its proposal holds the diff it had (SC.2).
             self._propose_continuation(task_id, ref, proposal, interlocutor)
 
     def _self_change(self, task_id: str, status: TaskStatus) -> dict[str, Any] | None:
