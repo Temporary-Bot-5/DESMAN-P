@@ -245,7 +245,7 @@ def test_the_model_s_run_command_goes_through_the_change_s_window(
     assert not sessions.conn.execute("SELECT id FROM tasks").fetchall()
 
 
-def test_the_model_s_run_self_with_runs_code_is_refused(
+def test_the_model_s_runs_code_on_a_self_change_changes_nothing(
     sessions: Sessions, monkeypatch: pytest.MonkeyPatch, clock: FakeClock, repo: Path
 ) -> None:
     configured()
@@ -256,8 +256,10 @@ def test_the_model_s_run_self_with_runs_code_is_refused(
     shown = window(monkeypatch, "free")
     chat = Chat(sessions, background_tasks=True, sleep=clock.sleep)
     chat._message("Fix the greeting in DESMAN")
-    assert not shown
-    assert not sessions.conn.execute("SELECT id FROM tasks").fetchall()
+    assert len(shown) == 1  # the change's own window; its checks are run anyway
+    [row] = sessions.conn.execute("SELECT id FROM tasks").fetchall()
+    [subtask] = chat.store.list_subtasks(row["id"])
+    assert not subtask.runs_code
 
 
 def test_the_run_command_s_window_names_a_self_change() -> None:
@@ -333,6 +335,45 @@ def test_the_retelling_of_a_done_change_names_its_proposal_and_checks(
         f"evaluate {proposal} runs the whole test suite and the benchmark on it, /proposals "
         f"apply {proposal} applies it.",
     ]
+
+
+def test_without_an_interlocutor_code_still_names_the_proposal(
+    sessions: Sessions,
+    clock: FakeClock,
+    tmp_path: Path,
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(sessions.conn, clock=clock)
+    task, _ = _run(store, clock, tmp_path, repo, {"repo/src/desman/greet.py": GREET})
+    finished = SimpleNamespace(run=lambda *_a, **_k: None)  # the work is already done
+    monkeypatch.setattr(runs, "coordinator", lambda *_a, **_k: finished)
+    chat = Chat(sessions)
+    chat.session_id = sessions.add(None, Role.USER, "/run --self fix it").session_id
+    config = make_config(language="en", configured=True)
+    chat._work(task, task[:8], config, None, None, None, None)  # type: ignore[arg-type]
+    said = [m.text for m in sessions.messages(chat.session_id)]
+    assert any(text.startswith("Proposal ") and "/proposals apply" in text for text in said)
+
+
+def test_a_failed_copy_leaves_no_folder_behind(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, clock: FakeClock, repo: Path
+) -> None:
+    from desman import task_files
+
+    configured()
+    monkeypatch.setattr(selfcode, "checkout", lambda: repo)
+    asking(the_turn(), monkeypatch)
+    window(monkeypatch, "free")
+    chat = Chat(sessions, background_tasks=True, sleep=clock.sleep)
+    chat.attach_file(task_files.Given("repo", "not the copy", 12, "repo"))
+    chat._message("Fix the greeting in DESMAN")
+    assert not sessions.conn.execute("SELECT id FROM tasks").fetchall()
+    root = workspace_root_for(sessions.conn)
+    assert not root.exists() or not any(root.iterdir())
+    assert chat.session_id is not None
+    said = [m.text for m in sessions.messages(chat.session_id)]
+    assert any("The attached files could not be saved" in text for text in said)
 
 
 def test_a_change_that_did_not_finish_has_no_proposal(

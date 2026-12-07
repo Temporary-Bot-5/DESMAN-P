@@ -37,6 +37,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import shutil
 import sqlite3
 import time
 from collections.abc import Callable
@@ -1115,9 +1116,6 @@ class Chat:
         if not typed and isinstance(args, commands.RunArgs) and args.self_change:
             # A change to DESMAN's code starts only through its own window, built by code.
             assert models is not None
-            if args.runs_code:
-                ui.error(t("--self cannot be used with --runs-code"))
-                return False, "failed"
             failed = self._task(
                 NewTask(
                     type="task",
@@ -2031,6 +2029,8 @@ class Chat:
                 t("DESMAN's own code cannot be changed from here: {error}", error=e),
                 type(e).__name__,
             )
+        # runs_code is not needed: such work is done only after DESMAN's own checks passed on
+        # the copy (check_desman), whatever the model marked.
         if turn.files_from:
             # The copy of DESMAN is all its work gets from earlier tasks.
             ui.warn(
@@ -2055,8 +2055,8 @@ class Chat:
                 runs.guard(self.store)
             except click.ClickException as e:
                 return failed_start(e.format_message(), type(e).__name__)
-            chosen = self._self_window(turn, base, models, found, master_ready, wants_master)
             consent, consented = self._saved_config(), True
+            chosen = self._self_window(turn, base, models, found, master_ready, wants_master)
             if chosen is None:
                 self._journal(
                     entry,
@@ -2092,10 +2092,16 @@ class Chat:
 
             def copy(conn: sqlite3.Connection, new_task: str) -> None:
                 # Inside the transaction that creates the task: a copy that cannot be written
-                # leaves no task.
-                if inputs:
-                    placed.extend(task_files.place(root, new_task, inputs))
-                selfcode.export(repo, Workspace(root, new_task), base)
+                # leaves no task, nor its folder. The copy first: a file of the person's
+                # cannot take its place (one named repo fails as an attachment).
+                workspace = Workspace(root, new_task)
+                try:
+                    selfcode.export(repo, workspace, base)
+                    if inputs:
+                        placed.extend(task_files.place(root, new_task, inputs))
+                except BaseException:
+                    shutil.rmtree(workspace.root, ignore_errors=True)
+                    raise
                 if self.sessions.reply_to is not None:
                     self.sessions.settle_turn(self.sessions.reply_to, task_id=new_task)
 
@@ -2338,6 +2344,9 @@ class Chat:
                 shown = actions.result_text(_redacted(result, config))
                 ui.out(Text(t("The result as it is:") + "\n" + shown))
             self._files(task_id, ref, workspace_root_for(self.store.conn))
+            change = self._self_change(task_id, self.store.task_status(task_id))
+            if change is not None:
+                self._event(self._self_change_text(ref, change), task_id)
         else:
             self._outcome(task_id, ref, interlocutor)
 
