@@ -68,7 +68,8 @@ src/desman/
 │                  #   (`runs.TUNING_DEFAULTS` when unset); set by the person only
 ├── proposals_cli.py # `proposals [list]|show N|evaluate N [--real]|apply N|revert N` (and
 │                  #   `analyze` in cli.py)
-├── selfcode.py    # Tasks on DESMAN's own code (SC.1, ADR 0025): `run --self` exports HEAD into
+├── selfcode.py    # Tasks on DESMAN's own code (SC.1, ADR 0025): `run --self` (or the chat's
+│                  #   self_change task turn, SC.3) exports HEAD into
 │                  #   repo/ of the task (no .git), search_code / outline / check_desman (ruff,
 │                  #   mypy, pytest under bwrap) for those tasks only; on hand-in code builds the
 │                  #   diff and refuses protected files, policy.toml, old migrations, other
@@ -102,6 +103,9 @@ src/desman/
 │                  #   runs a task of the session while the chat waits, then it is retold; a
 │                  #   command turn goes through the catalog: the window and the person's "yes"
 │                  #   are code's, the result goes back as an event, changes to operator_log
+│                  #   A self_change task turn (SC.3) gets its own window (commit, usual models
+│                  #   or master module) and, after the retelling, code names its checks and
+│                  #   the code proposal it became
 ├── interlocutor.py # The interlocutor: Turn (reply | clarify | task | command), no tools;
 │                  #   retell() a task's outcome; the catalog is in its prompt. Prompts
 │                  #   "Chat turn", "Retell task". Talks as `Config.behaviour` says (always);

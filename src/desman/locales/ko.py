@@ -2425,3 +2425,28 @@ MESSAGES.update(
         "Tests it adds: {files}": "추가하는 테스트: {files}",
     }
 )
+MESSAGES.update(
+    {
+        "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "DESMAN 자체 코드의 변경: 작업은 이 DESMAN의 사본을 받아 그곳에서 검사한 변경을 제출합니다. 제안을 적용하기 전에는 사용자의 DESMAN에 아무것도 적용되지 않습니다.",
+        "From commit {commit}.": "커밋 {commit}에서.",
+        "Or one master model does it whole: {provider}/{model}": "또는 마스터 모델 하나가 전부 합니다: {provider}/{model}",
+        "Proposal {id} holds this change of DESMAN's code ({files}). Nothing is applied until you apply it: /proposals show {id} shows the diff, /proposals evaluate {id} runs the whole test suite and the benchmark on it, /proposals apply {id} applies it.": "제안 {id}에는 DESMAN 코드의 이 변경이 담겨 있습니다({files}). 적용하기 전에는 아무것도 적용되지 않습니다: /proposals show {id}는 diff를 보여 주고, /proposals evaluate {id}는 전체 테스트와 벤치마크를 실행하며, /proposals apply {id}는 적용합니다.",
+        "Start this change of DESMAN?": "DESMAN의 이 변경을 시작할까요?",
+        "Start with the master module": "마스터 모듈로 시작",
+        "Task {ref} left no change of DESMAN's code to apply, so there is no proposal.": "작업 {ref}이(가) 적용할 DESMAN 코드 변경을 남기지 않아 제안이 없습니다.",
+        "Task {ref} started: {title} (a change to DESMAN's own code).": "작업 {ref} 시작됨: {title} (DESMAN 자체 코드의 변경).",
+        "Task {ref} started: {title} (a change to DESMAN's own code). I will tell you here when it is done.": "작업 {ref} 시작됨: {title} (DESMAN 자체 코드의 변경). 끝나면 여기서 알려 드리겠습니다.",
+        "{check} failed": "{check} 실패",
+        "{check} passed": "{check} 통과",
+        "Checks the accepted work ran last on its copy, on the files it chose: {checks}.": "승인된 작업이 사본에서 스스로 고른 파일에 대해 마지막으로 실행한 검사: {checks}.",
+        "--self cannot be used with --runs-code": "--self는 --runs-code와 함께 사용할 수 없습니다",
+        "A change to DESMAN's own code gets no files of earlier tasks; attach a file with /file PATH.": "DESMAN 자체 코드의 변경은 이전 작업의 파일을 받지 않습니다. /file PATH로 파일을 첨부하세요.",
+        "The usual models do the work, first {provider}/{model}.": "평소 모델이 작업합니다. 처음은 {provider}/{model}.",
+        "Start with the usual models": "평소 모델로 시작",
+        "{check} passed after failing (perhaps on other files)": "{check} 실패 후 통과 (다른 파일일 수 있음)",
+        "Its checks run only with the shell_execution permission: turn it on with /permissions, or the work waits for you.": "검사는 shell_execution 권한이 있을 때만 실행됩니다. /permissions로 켜지 않으면 작업이 사용자를 기다립니다.",
+        "Task {ref} finished a change of DESMAN's code, but its proposal could not be recorded yet: /proposals list records and shows it.": "작업 {ref}이(가) DESMAN 코드 변경을 마쳤지만 제안을 아직 기록하지 못했습니다: /proposals list가 기록하고 보여 줍니다.",
+        "Task {source} worked on a copy of DESMAN: the new task gets its other files, not the copy.": "작업 {source}은(는) DESMAN의 사본에서 작업했습니다: 새 작업은 사본이 아니라 다른 파일을 받습니다.",
+        "DESMAN's own code can be changed only on Linux with bubblewrap, where its checks run: {reason}": "DESMAN 자체 코드는 검사가 실행되는 bubblewrap이 있는 Linux에서만 바꿀 수 있습니다: {reason}",
+    }
+)

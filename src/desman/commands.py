@@ -141,9 +141,10 @@ class Context:
 
     store: Store
     manager: ConfigManager
-    start_task: Callable[[str, str, bool, bool], None]
-    """(title, goal, runs_code, master): plan a task of the session and run it; with runs_code
-    it must run code (`planner.must_run`), with master it is one master subtask (ADR 0015)."""
+    start_task: Callable[[str, str, bool, bool, bool], None]
+    """(title, goal, runs_code, master, self_change): plan a task of the session and run it; with
+    runs_code it must run code (`planner.must_run`), with master it is one master subtask (ADR
+    0015), with self_change it works on a copy of DESMAN's own code (ADR 0025)."""
     resume_task: Callable[[str], bool]
     """(task id): run or schedule further work; False if it could not resume."""
     session_id: Callable[[], str | None] = lambda: None
@@ -303,6 +304,7 @@ class RunArgs(Args):
     title: Annotated[str, StringConstraints(min_length=1, max_length=120)] | None = None
     runs_code: bool = False
     master: bool = False
+    self_change: bool = False
     file: list[Annotated[str, StringConstraints(min_length=1, max_length=4096)]] = Field(
         default_factory=list, max_length=task_files.MAX_GIVEN_FILES
     )
@@ -2004,14 +2006,25 @@ def task_preview(title: str, goal: str) -> list[str]:
     ]
 
 
+def self_change_line() -> str:
+    return t(
+        "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a "
+        "change checked there. Nothing is applied to your DESMAN until you apply its proposal."
+    )
+
+
 def _run(ctx: Context, args: RunArgs) -> Proposal:
     title = args.title or actions.one_line(args.goal, 60)
 
     def apply() -> Outcome:
-        ctx.start_task(title, args.goal, args.runs_code, args.master)
+        ctx.start_task(title, args.goal, args.runs_code, args.master, args.self_change)
         return Outcome(None)
 
+    if args.self_change and args.runs_code:
+        raise click.UsageError(t("--self cannot be used with --runs-code"))
     lines: list[str] = []
+    if args.self_change:
+        lines.append(self_change_line())
     if args.runs_code:
         lines.append(t("The work must run code."))
     if args.master:
@@ -3797,7 +3810,8 @@ def for_model(about: bool = True, *, operator_access: bool = True) -> str:
                 operating.append(entry.name.removeprefix("operator "))
             if not operator_access or not about:
                 continue
-        excluded: tuple[str, ...] = ("file",) if entry.name == "run" else ()
+        # A self-change is a task turn ("self_change"), never asked through the run command.
+        excluded: tuple[str, ...] = ("file", "self_change") if entry.name == "run" else ()
         excluded += ("if_version",)  # filled in by code for the decision buttons, never a model
         signature = _signature(entry.args, excluded, compact=not about)
         if about:

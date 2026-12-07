@@ -2382,3 +2382,28 @@ MESSAGES.update(
         "Tests it adds: {files}": "它新增的测试：{files}",
     }
 )
+MESSAGES.update(
+    {
+        "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "对 DESMAN 自身代码的修改：工作会得到这个 DESMAN 的一份副本，并交回在副本上检查过的修改。在你应用它的提案之前，不会对你的 DESMAN 做任何改动。",
+        "From commit {commit}.": "基于提交 {commit}。",
+        "Or one master model does it whole: {provider}/{model}": "或者由一个主模型完成全部工作：{provider}/{model}",
+        "Proposal {id} holds this change of DESMAN's code ({files}). Nothing is applied until you apply it: /proposals show {id} shows the diff, /proposals evaluate {id} runs the whole test suite and the benchmark on it, /proposals apply {id} applies it.": "提案 {id} 包含对 DESMAN 代码的这一修改（{files}）。在你应用之前不会改动任何东西：/proposals show {id} 显示 diff，/proposals evaluate {id} 在其上运行全部测试和基准测试，/proposals apply {id} 应用它。",
+        "Start this change of DESMAN?": "开始对 DESMAN 的这一修改？",
+        "Start with the master module": "使用主模块开始",
+        "Task {ref} left no change of DESMAN's code to apply, so there is no proposal.": "任务 {ref} 没有留下可应用的 DESMAN 代码修改，因此没有提案。",
+        "Task {ref} started: {title} (a change to DESMAN's own code).": "任务 {ref} 已开始：{title}（对 DESMAN 自身代码的修改）。",
+        "Task {ref} started: {title} (a change to DESMAN's own code). I will tell you here when it is done.": "任务 {ref} 已开始：{title}（对 DESMAN 自身代码的修改）。完成后我会在这里告诉你。",
+        "{check} failed": "{check} 未通过",
+        "{check} passed": "{check} 通过",
+        "Checks the accepted work ran last on its copy, on the files it chose: {checks}.": "被接受的工作最后在其副本上、针对它所选文件运行的检查：{checks}。",
+        "--self cannot be used with --runs-code": "--self 不能与 --runs-code 一起使用",
+        "A change to DESMAN's own code gets no files of earlier tasks; attach a file with /file PATH.": "对 DESMAN 自身代码的修改不会得到先前任务的文件；请用 /file PATH 附加文件。",
+        "The usual models do the work, first {provider}/{model}.": "由常用模型完成工作，首先是 {provider}/{model}。",
+        "Start with the usual models": "使用常用模型开始",
+        "{check} passed after failing (perhaps on other files)": "{check} 在失败后通过（可能针对其他文件）",
+        "Its checks run only with the shell_execution permission: turn it on with /permissions, or the work waits for you.": "它的检查只有在拥有 shell_execution 权限时才会运行：用 /permissions 打开它，否则工作会等待你。",
+        "Task {ref} finished a change of DESMAN's code, but its proposal could not be recorded yet: /proposals list records and shows it.": "任务 {ref} 已完成对 DESMAN 代码的修改，但其提案暂时无法记录：/proposals list 会记录并显示它。",
+        "Task {source} worked on a copy of DESMAN: the new task gets its other files, not the copy.": "任务 {source} 是在 DESMAN 的副本上工作的：新任务会得到它的其他文件，而不是副本。",
+        "DESMAN's own code can be changed only on Linux with bubblewrap, where its checks run: {reason}": "DESMAN 自身的代码只能在装有 bubblewrap 的 Linux 上修改，那里才能运行它的检查：{reason}",
+    }
+)

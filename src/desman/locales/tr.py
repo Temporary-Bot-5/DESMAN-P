@@ -2457,3 +2457,28 @@ MESSAGES.update(
         "Tests it adds: {files}": "Eklediği testler: {files}",
     }
 )
+MESSAGES.update(
+    {
+        "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "DESMAN'ın kendi kodunda bir değişiklik: iş bu DESMAN'ın bir kopyasını alır ve orada denetlenmiş bir değişiklik teslim eder. Önerisini siz uygulayana kadar DESMAN'ınıza hiçbir şey uygulanmaz.",
+        "From commit {commit}.": "{commit} commit'inden.",
+        "Or one master model does it whole: {provider}/{model}": "Ya da tek bir usta model hepsini yapar: {provider}/{model}",
+        "Proposal {id} holds this change of DESMAN's code ({files}). Nothing is applied until you apply it: /proposals show {id} shows the diff, /proposals evaluate {id} runs the whole test suite and the benchmark on it, /proposals apply {id} applies it.": "Öneri {id}, DESMAN kodundaki bu değişikliği içerir ({files}). Siz uygulayana kadar hiçbir şey uygulanmaz: /proposals show {id} diff'i gösterir, /proposals evaluate {id} onunla tüm testleri ve kıyaslamayı çalıştırır, /proposals apply {id} onu uygular.",
+        "Start this change of DESMAN?": "DESMAN'daki bu değişiklik başlatılsın mı?",
+        "Start with the master module": "Usta modülle başlat",
+        "Task {ref} left no change of DESMAN's code to apply, so there is no proposal.": "Görev {ref} uygulanacak bir DESMAN kodu değişikliği bırakmadı, bu yüzden öneri yok.",
+        "Task {ref} started: {title} (a change to DESMAN's own code).": "Görev {ref} başladı: {title} (DESMAN'ın kendi kodunda bir değişiklik).",
+        "Task {ref} started: {title} (a change to DESMAN's own code). I will tell you here when it is done.": "Görev {ref} başladı: {title} (DESMAN'ın kendi kodunda bir değişiklik). Bittiğinde burada söyleyeceğim.",
+        "{check} failed": "{check} başarısız",
+        "{check} passed": "{check} geçti",
+        "Checks the accepted work ran last on its copy, on the files it chose: {checks}.": "Kabul edilen işin kopyası üzerinde, seçtiği dosyalarda en son çalıştırdığı denetimler: {checks}.",
+        "--self cannot be used with --runs-code": "--self, --runs-code ile birlikte kullanılamaz",
+        "A change to DESMAN's own code gets no files of earlier tasks; attach a file with /file PATH.": "DESMAN'ın kendi kodundaki bir değişiklik önceki görevlerin dosyalarını almaz; /file PATH ile bir dosya ekleyin.",
+        "The usual models do the work, first {provider}/{model}.": "İşi her zamanki modeller yapar, önce {provider}/{model}.",
+        "Start with the usual models": "Her zamanki modellerle başlat",
+        "{check} passed after failing (perhaps on other files)": "{check} başarısızlıktan sonra geçti (belki başka dosyalarda)",
+        "Its checks run only with the shell_execution permission: turn it on with /permissions, or the work waits for you.": "Denetimleri yalnızca shell_execution izniyle çalışır: /permissions ile açın, yoksa iş sizi bekler.",
+        "Task {ref} finished a change of DESMAN's code, but its proposal could not be recorded yet: /proposals list records and shows it.": "Görev {ref}, DESMAN kodunda bir değişikliği bitirdi ama önerisi henüz kaydedilemedi: /proposals list onu kaydeder ve gösterir.",
+        "Task {source} worked on a copy of DESMAN: the new task gets its other files, not the copy.": "Görev {source} DESMAN'ın bir kopyası üzerinde çalıştı: yeni görev kopyayı değil, diğer dosyalarını alır.",
+        "DESMAN's own code can be changed only on Linux with bubblewrap, where its checks run: {reason}": "DESMAN'ın kendi kodu yalnızca denetimlerinin çalıştığı bubblewrap'li Linux'ta değiştirilebilir: {reason}",
+    }
+)

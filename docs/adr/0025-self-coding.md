@@ -117,6 +117,23 @@ window built by code: what will be changed (in words, from the request), which m
 their outcome, and offers evaluate and apply as change commands, each with its own window. The
 interlocutor's manual (`manual.py`) gets a topic on this.
 
+As built (2026-12-07): the interlocutor marks the task turn `"self_change": true`; the run
+command never offers it (a typed `/run --self` starts at once, as the person typed it). The
+window is a choice, Cancel by default: start with the usual models (the first one named) or with
+the master module (offered when one is ready; the only start in a master session). The task is
+the one `run --self` makes. After the retelling, code (not the model) tells the last outcome of
+each check the work ran on its copy, and the proposal the task became with `/proposals show`,
+`evaluate` and `apply`; a task that ends without a change says there is no proposal. The
+manual's `proposals` topic covers it (no new topic: each topic's name costs the turn prompt).
+The chat refuses a change where `check_desman` cannot run (not Linux, no bubblewrap). Code, not
+on an agent's behalf (no agent has the task yet), writes the copy into a `staging-*` folder of
+the workspaces root before the transaction that creates the task, which only renames it into the
+new workspace (hundreds of writes would hold the database's write lock). A start killed while
+exporting leaves a staging folder, swept (when an hour old) by the next change the chat
+starts; one killed between the rename and the
+commit leaves a workspace folder without a task (not swept: a folder is never removed by
+guessing it has no task). The task's goal stays the request: it is the proposal's summary.
+
 ## 4. Tools DESMAN makes for itself (SC.4)
 
 1. **An extension** is a folder `extensions/<name>/` next to the database: `tool.toml` (name,

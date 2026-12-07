@@ -576,6 +576,7 @@ def test_switches_are_read_live() -> None:
     assert access.refusal(run_command) is not None
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="bwrap and its folders are Linux's")
 def test_cases_hidden_where_the_sandbox_could_read_them(monkeypatch: pytest.MonkeyPatch) -> None:
     class Box:
         backend = "bwrap"

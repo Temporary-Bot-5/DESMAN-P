@@ -2548,3 +2548,28 @@ MESSAGES.update(
         "Tests it adds: {files}": "यह जो टेस्ट जोड़ता है: {files}",
     }
 )
+MESSAGES.update(
+    {
+        "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "DESMAN के अपने कोड में बदलाव: काम को इस DESMAN की एक प्रति मिलती है और वह उसी पर जाँचा गया बदलाव सौंपता है। जब तक आप उसका प्रस्ताव लागू नहीं करते, आपके DESMAN पर कुछ भी लागू नहीं होता।",
+        "From commit {commit}.": "कमिट {commit} से।",
+        "Or one master model does it whole: {provider}/{model}": "या एक मास्टर मॉडल पूरा काम करता है: {provider}/{model}",
+        "Proposal {id} holds this change of DESMAN's code ({files}). Nothing is applied until you apply it: /proposals show {id} shows the diff, /proposals evaluate {id} runs the whole test suite and the benchmark on it, /proposals apply {id} applies it.": "प्रस्ताव {id} में DESMAN के कोड का यह बदलाव है ({files})। जब तक आप इसे लागू नहीं करते, कुछ भी लागू नहीं होता: /proposals show {id} diff दिखाता है, /proposals evaluate {id} इस पर सभी टेस्ट और बेंचमार्क चलाता है, /proposals apply {id} इसे लागू करता है।",
+        "Start this change of DESMAN?": "DESMAN का यह बदलाव शुरू करें?",
+        "Start with the master module": "मास्टर मॉड्यूल के साथ शुरू करें",
+        "Task {ref} left no change of DESMAN's code to apply, so there is no proposal.": "टास्क {ref} ने लागू करने लायक DESMAN के कोड का कोई बदलाव नहीं छोड़ा, इसलिए कोई प्रस्ताव नहीं है।",
+        "Task {ref} started: {title} (a change to DESMAN's own code).": "टास्क {ref} शुरू हुआ: {title} (DESMAN के अपने कोड में बदलाव)।",
+        "Task {ref} started: {title} (a change to DESMAN's own code). I will tell you here when it is done.": "टास्क {ref} शुरू हुआ: {title} (DESMAN के अपने कोड में बदलाव)। पूरा होने पर मैं यहीं बताऊँगा।",
+        "{check} failed": "{check} विफल",
+        "{check} passed": "{check} सफल",
+        "Checks the accepted work ran last on its copy, on the files it chose: {checks}.": "स्वीकृत काम ने अपनी प्रति पर, अपनी चुनी फ़ाइलों पर आख़िरी बार जो जाँचें चलाईं: {checks}।",
+        "--self cannot be used with --runs-code": "--self को --runs-code के साथ इस्तेमाल नहीं किया जा सकता",
+        "A change to DESMAN's own code gets no files of earlier tasks; attach a file with /file PATH.": "DESMAN के अपने कोड में बदलाव को पिछले टास्क की फ़ाइलें नहीं मिलतीं; /file PATH से फ़ाइल जोड़ें।",
+        "The usual models do the work, first {provider}/{model}.": "सामान्य मॉडल काम करते हैं, पहला {provider}/{model}।",
+        "Start with the usual models": "सामान्य मॉडलों के साथ शुरू करें",
+        "{check} passed after failing (perhaps on other files)": "{check} विफल होने के बाद सफल (शायद दूसरी फ़ाइलों पर)",
+        "Its checks run only with the shell_execution permission: turn it on with /permissions, or the work waits for you.": "इसकी जाँचें केवल shell_execution अनुमति के साथ चलती हैं: इसे /permissions से चालू करें, वरना काम आपका इंतज़ार करेगा।",
+        "Task {ref} finished a change of DESMAN's code, but its proposal could not be recorded yet: /proposals list records and shows it.": "टास्क {ref} ने DESMAN के कोड का बदलाव पूरा किया, लेकिन उसका प्रस्ताव अभी दर्ज नहीं हो सका: /proposals list उसे दर्ज करके दिखाता है।",
+        "Task {source} worked on a copy of DESMAN: the new task gets its other files, not the copy.": "टास्क {source} ने DESMAN की एक प्रति पर काम किया: नए टास्क को प्रति नहीं, उसकी बाकी फ़ाइलें मिलती हैं।",
+        "DESMAN's own code can be changed only on Linux with bubblewrap, where its checks run: {reason}": "DESMAN का अपना कोड केवल bubblewrap वाले Linux पर बदला जा सकता है, जहाँ उसकी जाँचें चलती हैं: {reason}",
+    }
+)

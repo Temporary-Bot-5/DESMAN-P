@@ -36,8 +36,12 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import shlex
+import shutil
 import sqlite3
+import stat
+import sys
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack, nullcontext, suppress
@@ -52,6 +56,7 @@ from rich.text import Text
 
 from desman import (
     actions,
+    code_proposals,
     commands,
     compaction,
     config_cli,
@@ -59,11 +64,13 @@ from desman import (
     handover,
     handover_cli,
     i18n,
+    improve,
     knowledge,
     messenger_cli,
     modules_cli,
     providers,
     runs,
+    selfcode,
     task_files,
     tuning_cli,
     ui,
@@ -72,8 +79,9 @@ from desman import (
 from desman.actions import result_file_texts, search_setup_hint, suggestion_lines
 from desman.cli_args import FreeText
 from desman.config import Config, ConfigError, open_config
-from desman.core import calls, choices, db, diag, nodes, operator
+from desman.core import calls, choices, db, diag, nodes, operator, proposals
 from desman.core.context import CHARS_PER_TOKEN, estimate_tokens
+from desman.core.models import Kind as WorkKind
 from desman.core.nodes import Author as NodeAuthor
 from desman.core.policy import Access, PolicyError, executor_access, switched_on
 from desman.core.profile import NOTE_CHARS, Author, Note, Profile, ProfileFull
@@ -83,8 +91,9 @@ from desman.core.search import client
 from desman.core.sessions import History, Kind, Message, Role, SessionInfo, Sessions
 from desman.core.states import Actor, SubtaskStatus, TaskStatus
 from desman.core.store import AmbiguousIdError, NotFoundError, Store
+from desman.core.tools import SELF_CHECK_TOOL, ToolResult
 from desman.core.web import Web
-from desman.core.workspace import PathEscapeError, workspace_root_for
+from desman.core.workspace import PathEscapeError, Workspace, workspace_root_for
 from desman.i18n import t, tn
 from desman.interlocutor import (
     AddNode,
@@ -122,6 +131,15 @@ LISTED_SESSIONS = 20
 """Sessions per page of `/sessions`; the last choice of a full page leads to earlier ones."""
 
 _EARLIER = "earlier"  # not a session id: those are uuid hex
+DECLINED = "declined"
+"""What `_self_task` returns when the person cancelled its window (not a failure)."""
+
+
+def self_checks_unavailable(sandbox: Sandbox) -> str | None:
+    """Why DESMAN's checks (check_desman) cannot run here; None: they can."""
+    if not sys.platform.startswith("linux"):
+        return sys.platform
+    return sandbox.unavailable()
 
 
 TERMINAL_COMMANDS = {
@@ -1106,6 +1124,37 @@ class Chat:
         ):
             ui.error(t("DESMAN needs configuring before this command can use models."))
             return False, "failed"
+        if not typed and isinstance(args, commands.RunArgs) and args.self_change:
+            # A change to DESMAN's code starts only through its own window, built by code.
+            assert models is not None
+            try:
+                turned = NewTask(
+                    type="task",
+                    title=args.title or actions.one_line(args.goal, 60),
+                    goal=args.goal,
+                    master=args.master,
+                    self_change=True,
+                )
+            except ValidationError as e:
+                ui.error(t("Asked for {name} with arguments that do not fit.", name=entry.name))
+                self._result(
+                    t("Asked for {name} with arguments that do not fit.", name=entry.name),
+                    {"error": str(e)},
+                    config,
+                )
+                return False, "failed"
+            failed = self._task(
+                turned,
+                config,
+                models,
+                interlocutor,
+                by_person=False,
+                asked=False,
+            )
+            return (
+                False,
+                "ok" if failed is None else "cancelled" if failed == DECLINED else "failed",
+            )
 
         task_started = False
         postponed_handover = False
@@ -1117,11 +1166,20 @@ class Chat:
             nonlocal task_started
             task_started = True
 
-        def start_task(title: str, goal: str, runs_code: bool, master: bool) -> None:
+        def start_task(
+            title: str, goal: str, runs_code: bool, master: bool, self_change: bool
+        ) -> None:
             nonlocal start_failure
             assert models is not None
             start_failure = self._task(
-                NewTask(type="task", title=title, goal=goal, runs_code=runs_code, master=master),
+                NewTask(
+                    type="task",
+                    title=title,
+                    goal=goal,
+                    runs_code=runs_code,
+                    master=master,
+                    self_change=self_change,
+                ),
                 config,
                 models,
                 interlocutor,
@@ -1697,6 +1755,17 @@ class Chat:
         on_created: Callable[[], None] | None = None,
     ) -> str | None:
         """Start the task, returning a reason code if it could not start."""
+        if turn.self_change:
+            return self._self_task(
+                turn,
+                config,
+                models,
+                interlocutor,
+                by_person=by_person,
+                asked=asked,
+                attached=attached,
+                on_created=on_created,
+            )
         consent: tuple[commands.Entry, commands.RunArgs, Config | None] | None = None
 
         failure: str | None = None
@@ -1779,7 +1848,18 @@ class Chat:
             pending = self.pending_files.get(self.session_id or "")
             taken = pending.snapshot() if pending is not None else []
             inputs = [*taken, *(attached or [])]
-            given = [task_files.handover(root, source, ref) for source, ref in self._sources(turn)]
+            given = []
+            for source, ref in self._sources(turn):
+                copy_of_desman = self.store.self_base(source) is not None
+                if copy_of_desman:
+                    ui.warn(
+                        t(
+                            "Task {source} worked on a copy of DESMAN: the new task gets its other "
+                            "files, not the copy.",
+                            source=ref,
+                        )
+                    )
+                given.append(task_files.handover(root, source, ref, without_copy=copy_of_desman))
             for handover in given:
                 if handover.left:
                     ui.warn(
@@ -1942,6 +2022,330 @@ class Chat:
             )
         return None
 
+    def _self_task(
+        self,
+        turn: NewTask,
+        config: Config,
+        models: runs.Models,
+        interlocutor: Interlocutor | None,
+        *,
+        by_person: bool,
+        asked: bool,
+        attached: list[task_files.Given] | None,
+        on_created: Callable[[], None] | None,
+    ) -> str | None:
+        """A task on a copy of DESMAN's own code (ADR 0025, SC.3): the goal is its only
+        subtask, on the copy exported by code. Asked by the interlocutor, it starts only after
+        the person's choice in a window built by code: the usual models or the master module.
+        Returns as `_task` does, or DECLINED when the person cancelled the window."""
+
+        def failed_start(reason: str, code: str, *, complete: bool = False) -> str:
+            ui.error(reason)
+            if asked:
+                said = t("{command} did not run: {error}", command="/run", error=reason)
+            elif complete:  # the reason says it was not started already
+                said = reason
+            else:
+                said = t("The task was not started: {error}", error=reason)
+            self._result(said, None, config)
+            return code
+
+        try:
+            repo = selfcode.checkout()
+            base = selfcode.head(repo)
+        except selfcode.SelfCodeError as e:
+            return failed_start(
+                t("DESMAN's own code cannot be changed from here: {error}", error=e),
+                type(e).__name__,
+            )
+        sandbox = Sandbox()
+        if (problem := self_checks_unavailable(sandbox)) is not None:
+            # Such work is done only after check_desman passed, which runs nowhere else.
+            return failed_start(
+                t(
+                    "DESMAN's own code can be changed only on Linux with bubblewrap, where its "
+                    "checks run: {reason}",
+                    reason=problem,
+                ),
+                "checks_unavailable",
+            )
+        # runs_code is not needed: such work is done only after DESMAN's own checks passed on
+        # the copy (check_desman), whatever the model marked.
+        if turn.files_from:
+            # The copy of DESMAN is all its work gets from earlier tasks.
+            ui.warn(
+                t(
+                    "A change to DESMAN's own code gets no files of earlier tasks; attach a file "
+                    "with /file PATH."
+                )
+            )
+        found = models.master_status()
+        master_ready = found.models is not None or models.choice is None  # a fake serves it
+        wants_master = turn.master or self.master_mode
+        if wants_master and not master_ready:
+            return failed_start(
+                found.problem or t("No model ready for a master module."), "master_unavailable"
+            )
+        entry = commands.find("run")
+        assert entry is not None
+        consent: Config | None = None
+        consented = False
+        if (by_person or asked) and not config.permissions.shell_execution:
+            ui.warn(  # the window says it otherwise
+                t(
+                    "Its checks run only with the shell_execution permission: turn it on with "
+                    "/permissions, or the work waits for you."
+                )
+            )
+        if not by_person and not asked:
+            try:
+                runs.guard(self.store)
+            except click.ClickException as e:
+                return failed_start(e.format_message(), type(e).__name__)
+            consent, consented = self._saved_config(), True
+            chosen = self._self_window(
+                turn, config, base, models, found, master_ready, wants_master
+            )
+            if chosen is None:
+                self._journal(
+                    entry,
+                    commands.RunArgs(
+                        title=turn.title, goal=turn.goal, master=wants_master, self_change=True
+                    ),
+                    False,
+                    consent,
+                )
+                ui.note(t("Nothing started."))
+                self._result(t("The person declined. Nothing started."), None, config)
+                return DECLINED
+            wants_master = chosen == "master"
+        failure: str | None = None
+        task_id: str | None = None
+        unwinding = False
+        pending = self.pending_files.get(self.session_id or "")
+        taken = pending.snapshot() if pending is not None else []
+        inputs = [*taken, *(attached or [])]
+        try:
+            try:
+                access = self._access(config, sandbox)
+            except click.ClickException as e:
+                failure = failed_start(e.format_message(), type(e).__name__)
+                return failure
+            # As `run --self`: no document digests, whose notes would be hand-ins that change
+            # nothing in the copy; long files are read with read_file by lines.
+            goal = turn.goal + task_files.goal_note(inputs)
+            if turn.files_from:  # the workers see only the goal: it says so, not the model
+                goal += "\n\nFiles of earlier tasks are not given to this work."
+            spec = selfcode.spec(goal, base, master=wants_master)
+            # The notes are the workers'; the goal, and so the proposal's summary, is the request.
+            spec = runs.tuned_spec(spec.model_copy(update={"goal": turn.goal}), config.tuning)
+            root = workspace_root_for(self.store.conn)
+            placed: list[str] = []
+            made: list[Path] = []
+            staging: Workspace | None = None
+
+            def copy(conn: sqlite3.Connection, new_task: str) -> None:
+                # Inside the transaction that creates the task, so only a rename: the copy was
+                # written before (hundreds of files must not hold the database's write lock).
+                # The copy first: a file of the person's cannot take its place.
+                assert staging is not None
+                try:
+                    workspace = Workspace(root, new_task)
+                    made.append(workspace.root)
+                    os.replace(staging.root / selfcode.FOLDER, workspace.root / selfcode.FOLDER)
+                except (OSError, PathEscapeError) as e:
+                    raise selfcode.SelfCodeError(str(e)) from e
+                if inputs:
+                    placed.extend(task_files.place(root, new_task, inputs))
+                if self.sessions.reply_to is not None:
+                    self.sessions.settle_turn(self.sessions.reply_to, task_id=new_task)
+
+            def create() -> str:
+                nonlocal staging
+                try:
+                    try:
+                        _sweep_staging(root)
+                        staging = Workspace(root, f"{STAGING_PREFIX}{secrets.token_hex(8)}")
+                        selfcode.export(repo, staging, base)
+                    except (OSError, PathEscapeError) as e:
+                        raise selfcode.SelfCodeError(str(e)) from e
+                    return self.store.create_task(
+                        spec,
+                        details={"title": turn.title},
+                        session_id=self.session_id,
+                        also=copy,
+                        self_base=base,
+                    )
+                except BaseException:
+                    for folder in made:  # rolled back, unless it was committed just before
+                        held = self.store.conn.execute(
+                            "SELECT 1 FROM tasks WHERE id = ?", (folder.name,)
+                        ).fetchone()
+                        if held is None:
+                            shutil.rmtree(folder, ignore_errors=True)
+                    raise
+                finally:
+                    if staging is not None:
+                        shutil.rmtree(staging.root, ignore_errors=True)
+
+            try:
+                task_id = create()
+            except selfcode.SelfCodeError as e:
+                failure = failed_start(
+                    t("DESMAN's own code cannot be changed from here: {error}", error=e),
+                    type(e).__name__,
+                )
+                if taken:
+                    ui.note(t("Your files are still pending."))
+                return failure
+            except (OSError, PathEscapeError, sqlite3.Error, task_files.GivenFileError) as e:
+                if not inputs:
+                    raise
+                failure = failed_start(
+                    t(
+                        "The attached files could not be saved. The task was not started: {error}",
+                        error=e,
+                    ),
+                    type(e).__name__,
+                    complete=True,
+                )
+                if taken:
+                    ui.note(t("Your files are still pending."))
+                return failure
+            if on_created is not None:
+                on_created()
+        except BaseException as e:  # the page's Stop is one too; re-raised
+            failure = type(e).__name__
+            unwinding = True
+            raise
+        finally:
+            if consented:
+                args = commands.RunArgs(
+                    title=turn.title, goal=turn.goal, master=wants_master, self_change=True
+                )
+                with suppress(Exception) if unwinding else nullcontext():
+                    self._journal(entry, args, task_id is not None, consent, start_failure=failure)
+        if pending is not None:
+            pending.consume(taken)
+        ref = self.store.short_id(task_id)
+        if wants_master and found.choice is not None:
+            actions.show_master(found.choice.provider.name, found.choice.model)
+        if self.background_tasks:
+            started = t(
+                "Task {ref} started: {title} (a change to DESMAN's own code). I will tell you "
+                "here when it is done.",
+                ref=ref,
+                title=turn.title,
+            )
+        else:
+            started = t(
+                "Task {ref} started: {title} (a change to DESMAN's own code).",
+                ref=ref,
+                title=turn.title,
+            )
+        self._event(started, task_id)
+        self._event(
+            t(
+                "The work has a copy of DESMAN at {commit} in its folder {folder}/. "
+                "Its change is checked there and never applied to your DESMAN by itself.",
+                commit=base[:12],
+                folder=selfcode.FOLDER,
+            ),
+            task_id,
+        )
+        if inputs:
+            self._file_event(
+                t(
+                    "Task {ref} received the attached files: {files}",
+                    ref=ref,
+                    files=", ".join(placed[: len(inputs)]),
+                ),
+                task_id,
+            )
+        if not self.background_tasks:
+            self._work(task_id, ref, config, models, access, interlocutor, sandbox)
+        return None
+
+    def _first_code_model(self, models: runs.Models) -> router.Choice | None:
+        """The model a code subtask's executor asks first (the code lineup, ROADMAP 4.5)."""
+        main, _ = models.executor(WorkKind.CODE)
+        try:
+            with calls.for_(calls.Purpose(calls.Role.EXECUTOR, session_id=self.session_id)):
+                lineup = getattr(main, "choices", None)
+        except (ProviderError, router.NoProvider, ConfigError):  # none to name: the work says
+            return None
+        return lineup[0] if lineup else None
+
+    def _self_window(
+        self,
+        turn: NewTask,
+        config: Config,
+        base: str,
+        models: runs.Models,
+        found: runs.Master,
+        master_ready: bool,
+        wants_master: bool,
+    ) -> str | None:
+        """The window of a change to DESMAN's own code, built by code: what changes (the
+        person's request as the interlocutor put it, labelled as data), on which commit, which
+        models work on it. Returns "free", "master" or None (cancelled)."""
+        lines = [
+            commands.self_change_line(),
+            t("From commit {commit}.", commit=base[:12]),
+            t("Code will be run for this task."),
+        ]
+        if not config.permissions.shell_execution:
+            lines.append(
+                t(
+                    "Its checks run only with the shell_execution permission: turn it on with "
+                    "/permissions, or the work waits for you."
+                )
+            )
+        first = self._first_code_model(models)
+        if first is not None and not wants_master:
+            lines.append(
+                t(
+                    "The usual models do the work, first {provider}/{model}.",
+                    provider=first.provider.id,
+                    model=first.model,
+                )
+            )
+        if master_ready and found.choice is not None and wants_master:
+            lines.append(
+                t(
+                    "One master model does the whole task: {provider}/{model}",
+                    provider=found.choice.provider.id,
+                    model=found.choice.model,
+                )
+            )
+        elif master_ready and found.choice is not None:
+            lines.append(
+                t(
+                    "Or one master model does it whole: {provider}/{model}",
+                    provider=found.choice.provider.id,
+                    model=found.choice.model,
+                )
+            )
+        lines.extend(commands.task_preview(turn.title, turn.goal))
+        items: list[ui.Choice | ui.Heading] = []
+        if not wants_master:
+            items.append(ui.Choice(t("Start with the usual models"), "free"))
+        if master_ready:
+            items.append(ui.Choice(t("Start with the master module"), "master"))
+        items.append(ui.Choice(t("Cancel"), "cancel"))
+        question = t("Start this change of DESMAN?")
+        try:
+            if self.background_tasks:
+                chosen = ui.select("\n".join([*lines, question]), items, default="cancel")
+            else:
+                ui.section(t("Confirm"))
+                for line in lines:
+                    ui.out(Text("  " + line))
+                chosen = ui.select(question, items, default="cancel")
+        except (ui.Cancelled, click.Abort):
+            return None
+        return None if chosen in (None, "cancel") else str(chosen)
+
     def _sources(self, turn: NewTask) -> list[tuple[str, str]]:
         """The tasks of `turn.files_from` (id and short ref) that are this session's own; the
         others are said to be left out (the interlocutor named a task not had here)."""
@@ -2041,6 +2445,9 @@ class Chat:
                 shown = actions.result_text(_redacted(result, config))
                 ui.out(Text(t("The result as it is:") + "\n" + shown))
             self._files(task_id, ref, workspace_root_for(self.store.conn))
+            change = self._self_change(task_id, self.store.task_status(task_id))
+            if change is not None:
+                self._event(self._self_change_text(ref, change), task_id)
         else:
             self._outcome(task_id, ref, interlocutor)
 
@@ -2214,7 +2621,9 @@ class Chat:
             ui.note(line)
         result = self.store.final_result(task_id)
         root = workspace_root_for(self.store.conn)
-        files = task_files.for_retelling(root, task_id)
+        files = task_files.for_retelling(
+            root, task_id, without_copy=self.store.self_base(task_id) is not None
+        )
         proposal: str | None = None
         remember: AddNode | ChangeNode | None = None
         latest = self.sessions.conn.execute(
@@ -2261,6 +2670,9 @@ class Chat:
             outcome["failed_handovers"] = failures
         if files:
             outcome["files"] = files
+        change = self._self_change(task_id, report.status)
+        if change is not None and "proposal" in change:
+            outcome["desman_change"] = change
         if report.suggestions:  # the person may ask for one: `models add`, with the window
             outcome["suggested_models"] = [
                 {
@@ -2300,7 +2712,9 @@ class Chat:
                 )
         else:
             # Code the task never produced must not reach the person as its work.
-            if unbacked_code(retold, [result, [f["content"] for f in files]]):
+            if unbacked_code(
+                retold, [result, [f["content"] for f in files], self._changed_code(task_id, change)]
+            ):
                 self._event(
                     t(
                         "The retelling showed code that task {ref} did not produce, so it is "
@@ -2336,6 +2750,8 @@ class Chat:
                 task_id,
             )
         self._files(task_id, ref, root)
+        if change is not None:
+            self._event(self._self_change_text(ref, change), task_id)
         if failures:
             with ui.chat_output(False):  # alias paths as they are, never rewritten as commands
                 self._event(
@@ -2352,8 +2768,125 @@ class Chat:
             self._confirm_handovers(task_id, ref, handover.pending(self.store, task_id))
         if report.status is TaskStatus.DONE and remember is not None:
             self._remember(task_id, remember, interlocutor)
-        if report.status is TaskStatus.DONE and proposal:
+        settled = change is not None and ("proposal" in change or change.get("not_recorded"))
+        if report.status is TaskStatus.DONE and proposal and not settled:
+            # A change that became a proposal is not continued: it holds the diff it had (SC.2).
             self._propose_continuation(task_id, ref, proposal, interlocutor)
+
+    def _self_change(self, task_id: str, status: TaskStatus) -> dict[str, Any] | None:
+        """What a task on DESMAN's own code left, read by code: its proposal (adopted now, as
+        any command reading proposals would), the files it changes and the last outcome of
+        each check it ran on the copy. None for any other task."""
+        if self.store.self_base(task_id) is None or status not in (
+            TaskStatus.DONE,
+            TaskStatus.FAILED,
+            TaskStatus.CANCELLED,
+        ):
+            return None  # still going: its proposal, if any, comes when it is done
+        found: dict[str, Any] = {}
+        if status is TaskStatus.DONE:
+            try:  # as any command reading proposals would; the retelling goes on without it
+                for adopted in code_proposals.adopt(self.store):
+                    with suppress(OSError):  # the database keeps the diff anyway
+                        improve.write_file(self.store.conn, adopted)
+            except (sqlite3.Error, ValueError) as e:
+                diag.event("self_change_adopt_failed", error=type(e).__name__)
+                found["not_recorded"] = True
+            row = self.store.conn.execute(
+                "SELECT id FROM proposals WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            if row is not None:
+                proposal = proposals.get(self.store.conn, row["id"])
+                if proposal is not None:
+                    found["proposal"] = proposal.id
+                    found["files"] = code_proposals.files_of(proposal)
+        checks: dict[str, bool] = {}
+        failed: set[str] = set()
+        rows: list[sqlite3.Row] = []
+        for subtask in self.store.list_subtasks(task_id):
+            # Only the execution that handed in the accepted result: a rejected attempt's
+            # checks ran on code that may have changed since.
+            execution = self.store.accepted_execution(subtask)
+            if execution is not None:
+                rows += self.store.conn.execute(
+                    """SELECT result_json, finished_at, ordinal FROM effects
+                       WHERE subtask_id = ? AND execution = ? AND tool = ? AND state = 'done'""",
+                    (subtask.id, execution, SELF_CHECK_TOOL),
+                ).fetchall()
+        rows.sort(key=lambda row: (row["finished_at"], row["ordinal"]))  # across subtasks
+        for row in rows:
+            try:
+                result = ToolResult.model_validate_json(row["result_json"])
+            except ValueError:
+                continue
+            output = result.output
+            if result.ok and isinstance(output, dict) and isinstance(output.get("check"), str):
+                checks[output["check"]] = output.get("passed") is True
+                if not checks[output["check"]]:
+                    failed.add(output["check"])
+        # Which files each run covered is not journaled: a pass after a failure may be of
+        # other files, so it is told as such.
+        found["checks_on_the_copy"] = {
+            check: ("passed after failing" if check in failed else "passed") if passed else "failed"
+            for check, passed in checks.items()
+        }
+        return found
+
+    def _changed_code(self, task_id: str, change: dict[str, Any] | None) -> list[str]:
+        """The changed files of a change to DESMAN as its copy holds them: what a retelling may
+        quote (the copy is not among the task's files)."""
+        if change is None:
+            return []
+        workspace = Workspace(workspace_root_for(self.store.conn), task_id)
+        texts: list[str] = []
+        for path in change.get("files") or []:
+            with suppress(OSError, PathEscapeError, UnicodeDecodeError):
+                texts.append(workspace.read(f"{selfcode.FOLDER}/{path}").decode())
+        return texts
+
+    def _self_change_text(self, ref: str, change: dict[str, Any]) -> str:
+        """What code says after the retelling of a task on DESMAN's own code."""
+        lines: list[str] = []
+        checks = change.get("checks_on_the_copy") or {}
+        if checks:
+            lines.append(
+                t(
+                    "Checks the accepted work ran last on its copy, on the files it chose: "
+                    "{checks}.",
+                    checks=", ".join(
+                        _check_outcome(check, outcome) for check, outcome in checks.items()
+                    ),
+                )
+            )
+        proposal = change.get("proposal")
+        if proposal is None and change.get("not_recorded"):
+            lines.append(
+                t(
+                    "Task {ref} finished a change of DESMAN's code, but its proposal could not "
+                    "be recorded yet: /proposals list records and shows it.",
+                    ref=ref,
+                )
+            )
+            return "\n".join(lines)
+        if proposal is None:
+            lines.append(
+                t(
+                    "Task {ref} left no change of DESMAN's code to apply, so there is no proposal.",
+                    ref=ref,
+                )
+            )
+            return "\n".join(lines)
+        lines.append(
+            t(
+                "Proposal {id} holds this change of DESMAN's code ({files}). Nothing is applied "
+                "until you apply it: /proposals show {id} shows the diff, /proposals evaluate "
+                "{id} runs the whole test suite and the benchmark on it, /proposals apply {id} "
+                "applies it.",
+                id=proposal,
+                files=", ".join(change.get("files") or []) or "—",
+            )
+        )
+        return "\n".join(lines)
 
     def _confirm_handovers(self, task_id: str, ref: str, pending: list[handover.Pending]) -> None:
         if not pending:
@@ -3663,6 +4196,28 @@ def _paused_until(report: TaskReport) -> str | None:
         if s.status is SubtaskStatus.PAUSED and s.paused_until is not None
     ]
     return min(pauses) if pauses else None
+
+
+STAGING_PREFIX = "staging-"
+"""A folder of the workspaces root holding a copy of DESMAN while a self-change starts."""
+
+
+def _sweep_staging(root: Path) -> None:
+    """Remove copies left by a start that was killed (an hour old: none is still being made)."""
+    cutoff = time.time() - 3_600
+    for path in root.glob(f"{STAGING_PREFIX}*"):
+        with suppress(OSError):
+            info = path.lstat()
+            if stat.S_ISDIR(info.st_mode) and info.st_mtime < cutoff:
+                shutil.rmtree(path, ignore_errors=True)
+
+
+def _check_outcome(check: str, outcome: str) -> str:
+    if outcome == "passed":
+        return t("{check} passed", check=check)
+    if outcome == "passed after failing":
+        return t("{check} passed after failing (perhaps on other files)", check=check)
+    return t("{check} failed", check=check)
 
 
 def _when(moment: str) -> str:

@@ -2558,3 +2558,28 @@ MESSAGES.update(
         "Tests it adds: {files}": "Testes que ela adiciona: {files}",
     }
 )
+MESSAGES.update(
+    {
+        "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "Uma alteração no próprio código do DESMAN: o trabalho recebe uma cópia deste DESMAN e entrega uma alteração verificada nela. Nada é aplicado ao seu DESMAN até você aplicar a proposta.",
+        "From commit {commit}.": "A partir do commit {commit}.",
+        "Or one master model does it whole: {provider}/{model}": "Ou um único modelo mestre faz tudo: {provider}/{model}",
+        "Proposal {id} holds this change of DESMAN's code ({files}). Nothing is applied until you apply it: /proposals show {id} shows the diff, /proposals evaluate {id} runs the whole test suite and the benchmark on it, /proposals apply {id} applies it.": "A proposta {id} contém esta alteração no código do DESMAN ({files}). Nada é aplicado até você aplicá-la: /proposals show {id} mostra o diff, /proposals evaluate {id} executa todos os testes e o benchmark com ela, /proposals apply {id} aplica-a.",
+        "Start this change of DESMAN?": "Iniciar esta alteração do DESMAN?",
+        "Start with the master module": "Iniciar com o módulo mestre",
+        "Task {ref} left no change of DESMAN's code to apply, so there is no proposal.": "A tarefa {ref} não deixou nenhuma alteração no código do DESMAN para aplicar, por isso não há proposta.",
+        "Task {ref} started: {title} (a change to DESMAN's own code).": "Tarefa {ref} iniciada: {title} (uma alteração no próprio código do DESMAN).",
+        "Task {ref} started: {title} (a change to DESMAN's own code). I will tell you here when it is done.": "Tarefa {ref} iniciada: {title} (uma alteração no próprio código do DESMAN). Avisarei aqui quando terminar.",
+        "{check} failed": "{check} falhou",
+        "{check} passed": "{check} passou",
+        "Checks the accepted work ran last on its copy, on the files it chose: {checks}.": "Verificações que o trabalho aceito executou por último na sua cópia, nos arquivos que escolheu: {checks}.",
+        "--self cannot be used with --runs-code": "--self não pode ser usado com --runs-code",
+        "A change to DESMAN's own code gets no files of earlier tasks; attach a file with /file PATH.": "Uma alteração no próprio código do DESMAN não recebe arquivos de tarefas anteriores; anexe um arquivo com /file PATH.",
+        "The usual models do the work, first {provider}/{model}.": "Os modelos habituais fazem o trabalho, primeiro {provider}/{model}.",
+        "Start with the usual models": "Iniciar com os modelos habituais",
+        "{check} passed after failing (perhaps on other files)": "{check} passou depois de falhar (talvez em outros arquivos)",
+        "Its checks run only with the shell_execution permission: turn it on with /permissions, or the work waits for you.": "As verificações só rodam com a permissão shell_execution: ative-a com /permissions, ou o trabalho fica esperando por você.",
+        "Task {ref} finished a change of DESMAN's code, but its proposal could not be recorded yet: /proposals list records and shows it.": "A tarefa {ref} terminou uma alteração no código do DESMAN, mas a proposta ainda não pôde ser registrada: /proposals list a registra e mostra.",
+        "Task {source} worked on a copy of DESMAN: the new task gets its other files, not the copy.": "A tarefa {source} trabalhou numa cópia do DESMAN: a nova tarefa recebe os outros arquivos dela, não a cópia.",
+        "DESMAN's own code can be changed only on Linux with bubblewrap, where its checks run: {reason}": "O próprio código do DESMAN só pode ser alterado no Linux com bubblewrap, onde suas verificações rodam: {reason}",
+    }
+)
