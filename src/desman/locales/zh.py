@@ -1643,7 +1643,6 @@ MESSAGES: dict[str, Forms] = {
     "Its last evaluation: {verdict}.": "它最近一次评估：{verdict}。",
     "applied": "已应用",
     "reverted": "已撤销",
-    "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures. Only you apply one (apply), and you can take it back (revert).": "Improvement Analyst 根据失败提出的对 DESMAN 提示词和工作流程的修改。只有你能应用（apply），也可以撤销（revert）。",
     "Take back PROPOSAL, applied before: a commit reverting its commit, and its settings as\nthey were (those you changed since are left as they are).": "撤销之前应用的 PROPOSAL：一个撤销其提交的提交，以及其设置恢复原值（你此后修改过的保持不变）。",
     "Apply PROPOSAL: its diff becomes a git commit of the checkout DESMAN runs from, on the\nbranch it is on, and its settings are changed. Nothing else is touched; if you have\nuncommitted changes in those files, nothing is done. Take it back with `revert`.": "应用 PROPOSAL：它的 diff 成为 DESMAN 所运行的检出目录中当前分支上的一个 git 提交，并修改它的设置。不改动其他任何内容；如果这些文件中有未提交的修改，则什么都不做。用 `revert` 撤销。",
     "proposal {id} proposes nothing ({status})": "提案 {id} 没有提出任何内容（{status}）",
@@ -2354,5 +2353,32 @@ MESSAGES.update(
         "solved": "已解决",
         "unfinished": "未完成",
         "{passed} passed, {failed} failed": "{passed} 个通过，{failed} 个失败",
+    }
+)
+
+MESSAGES.update(
+    {
+        "proposal {id} names no files for its diff": "提案 {id} 没有为其 diff 指明文件",
+        "Proposal {id} changes DESMAN's code; it stays on this computer.": "提案 {id} 修改 DESMAN 的代码；它只留在这台电脑上。",
+        "Proposal {id} changes DESMAN's code: ruff, mypy and the whole test suite, then the benchmark, run on the current version and on the proposed one, each in a git worktree of its own. It can take an hour or more; nothing is applied.": "提案 {id} 修改 DESMAN 的代码：ruff、mypy 和整套测试，然后是基准测试，分别在当前版本和提议版本上运行，各自在独立的 git worktree 中。可能需要一小时或更久；不会应用任何内容。",
+        "A change to DESMAN's code made by task {ref} on commit {commit}.": "任务 {ref} 在提交 {commit} 上对 DESMAN 代码所做的修改。",
+        "{n} file:": ("{n} 个文件：",),
+        "not installed": "未安装",
+        "did not finish": "未完成",
+        "passes": "通过",
+        "fails": "失败",
+        "Workers and chats already running keep the old code until they start again.": "已在运行的 worker 和聊天在重启之前继续使用旧代码。",
+        "It changes existing tests: {files}. They judge it as they are now.": "它修改了现有测试：{files}。评判它时使用这些测试的当前版本。",
+        "Tests that fail only on the proposed version: {tests}": "仅在提议版本上失败的测试：{tests}",
+        "Tests that pass only on the proposed version: {tests}": "仅在提议版本上通过的测试：{tests}",
+        "Current version: {step}…": "当前版本：{step}…",
+        "Proposed version: {step}…": "提议版本：{step}…",
+        "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures, and changes to its code made by `desman run --self`. Only you apply one\n(apply), and you can take it back (revert).": "Improvement Analyst 根据失败提出的 DESMAN 提示词和工作流程修改，以及通过 `desman run --self` 做出的代码修改。只有你能应用（apply），也可以撤销（revert）。",
+        "Task {ref} already became proposal {id}: start a new change with desman run --self.": "任务 {ref} 已经成为提案 {id}：请用 desman run --self 开始新的修改。",
+        "It changes db.py: if it adds a database migration, DESMAN cannot revert it once the migration has run (go back with git and a backup of the database).": "它修改了 db.py：如果它添加了数据库迁移，迁移运行后 DESMAN 就无法撤销它（请用 git 和数据库备份恢复）。",
+        "The benchmark runs on your models and spends their quota.": "基准测试在你的模型上运行，会消耗它们的配额。",
+        "benchmark": "基准测试",
+        "Of those, passed when run alone (flaky, or failing after other tests): {tests}": "其中单独运行时通过的（不稳定，或仅在其他测试之后失败）：{tests}",
+        "Tests it adds: {files}": "它新增的测试：{files}",
     }
 )

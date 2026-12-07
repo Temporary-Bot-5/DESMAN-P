@@ -53,6 +53,62 @@ in `Sandbox`; every step is journaled and reversible through git.
 3. `proposals apply N` and `revert N` stay as they are (5.6): only the person's command, one git
    commit built by code, `git revert` to undo. A diff that no longer applies to HEAD is refused.
 
+### 2a. The rules of SC.2, as built (2026-12-07)
+
+**Where a proposal comes from.** Every command that reads proposals first settles what ended
+(`improve.settle`); it also adopts each self-change task that is done and has no proposal yet:
+the newest accepted result of the task that holds `desman_change` becomes a proposal of kind
+`code`, `proposed` at once (no `analysing` step), with the diff, `base` (the exported commit),
+`files` and `task`. Its summary is the task's goal (the person's words), never the model's. A
+self-change task that failed or was cancelled leaves no proposal; one that became a proposal is
+not continued (`task extend`/redo): its proposal would keep the older diff. A code proposal is never sent
+to desman-global (`global propose` refuses it: the registry's protocol carries text proposals
+only).
+
+**How the proposed version is made** (`code_proposals.build`, the same for evaluate and apply),
+in a fresh worktree of HEAD; any rule broken → refused, nothing recorded:
+
+| # | Rule | Refused because |
+|---|------|-----------------|
+| 1 | `base` is a commit of this checkout | the diff cannot be compared with what it was made from |
+| 2 | each file of `files` is the same at `base` and at HEAD (bytes, or absent in both) | it answers other versions of those files: run the task again |
+| 3 | `git apply` of the diff (no hooks, no config) succeeds in the worktree | it no longer applies |
+| 4 | git sees exactly `files` changed, added or removed, nothing else, none of them ignored by the checkout (`.gitignore`, `.git/info/exclude`); each is a regular file | the patch did more than it shows, or git would not commit it |
+| 5 | the diff built again by code from HEAD's files and the worktree's (`selfcode._diff`) is the proposal's, to the byte (so modes, renames, binary parts cannot hide) | what would run is not what the person reads |
+| 6 | SC.1's refusals hold against **HEAD's** `protected.toml` and db.py (areas, protected files, `policy.toml`, old migrations, text only, size) | the list or a migration may have grown since the task |
+
+**What judges it** (evaluate): both versions, in worktrees of HEAD under bwrap without network,
+with the Python DESMAN runs on, read-only: `ruff check`, `ruff format --check`, `mypy` (the
+project's config), the **whole** `pytest` (`--continue-on-collection-errors`, failing test ids
+read from its summary, compared in full), then the benchmark (`--real` as for any proposal). In
+the proposed version, every existing file under `tests/` that the proposal changed or removed is
+put back as HEAD has it before anything runs; the files it adds under `tests/` are moved out
+while HEAD's tests run (a new `conftest.py` or module could change how they run), then its new
+test modules (`test_*.py`, `*_test.py`) run in a pytest of their own. HEAD's tests failing only on
+the proposed version run once more there, alone (at most 20): those that pass are shown to the
+person as "passed alone", without changing the verdict (a test may fail only after others ran,
+from state the change leaks; a run alone does not tell that from a flaky test). The
+changed old tests are listed first when the person reads the proposal and its evaluation.
+
+| Verdict | When |
+|---------|------|
+| failed | a check or the benchmark of the **current** version could not finish (timeout, no result): this machine's trouble, not the proposal's |
+| worse | a check that passed on the current version fails on the proposed one; one of HEAD's tests fails that did not; fewer of HEAD's tests ran (passed or failed) than before; one of its new tests fails; a pytest run or the benchmark of the proposed version did not finish; the benchmark compares worse |
+| better | not worse, and a test or check failing on the current version passes, or the benchmark compares better |
+| same | otherwise |
+
+**Applying** builds the version by the same rules (1–6) in a worktree of HEAD, without putting
+tests back, stages exactly `files` (added, changed, removed) and commits as 5.6 does, then
+fast-forwards. Reverting is 5.6's `git revert`, except for a proposal that added a migration:
+every DESMAN command opens the database with the new code, which runs it, so the code a revert
+would leave could not open the database. That revert is refused; applying a change to db.py
+warns of it first. The person goes back with git and a backup.
+
+**What it does not stop.** The proposed code runs in the same pytest as HEAD's tests (that is
+what is tested), so code written to defeat the evaluation (patching pytest when imported, say)
+can make it lie, as in ADR 0019's residual risk. The evaluation guards against mistakes and
+careless changes; the person still reads the diff, and nothing applies without them.
+
 ## 3. From the chat (SC.3)
 
 "Fix this in DESMAN" in the chat is a `task` turn of the self-change kind. The chat shows the

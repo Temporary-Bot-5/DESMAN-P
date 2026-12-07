@@ -251,7 +251,7 @@ def spec(store: Store, since: str | None, config: Config | None = None) -> TaskS
             {"status": p.status.value, "changed": changed(p), "summary": p.summary}
             | settings_of(p)
             | evaluated(conn, p)
-            for p in proposals.listing(conn, EARLIER)
+            for p in proposals.listing(conn, EARLIER, kind=proposals.Kind.PROMPT)
             if p.status is not Status.ANALYSING
         ],
     }
@@ -336,8 +336,10 @@ def evaluated(conn: sqlite3.Connection, proposal: Proposal) -> dict[str, Any]:
 
 
 def changed(proposal: Proposal) -> list[str]:
-    """The targets and settings a proposal changes."""
+    """The targets and settings a proposal changes; a code proposal's files."""
     details = proposal.details
+    if proposal.kind is proposals.Kind.CODE:
+        return [str(f) for f in details.get("files", [])]
     return [str(c["target"]) for c in details.get("changes", [])] + [
         str(c["setting"]) for c in details.get("settings", [])
     ]
@@ -381,6 +383,12 @@ def settle(store: Store) -> list[Proposal]:
             with contextlib.suppress(OSError):  # the database keeps the diff anyway
                 write_file(conn, found)
             settled.append(found)
+    from desman import code_proposals  # it needs the evaluation, which needs this module
+
+    for found in code_proposals.adopt(store):  # self-change tasks done (SC.2)
+        with contextlib.suppress(OSError):
+            write_file(conn, found)
+        settled.append(found)
     return settled
 
 
@@ -705,6 +713,8 @@ def write_file(conn: sqlite3.Connection, proposal: Proposal) -> Path | None:
     # database and `desman proposals show`; the diff and the settings were built and checked
     # by code from the targets and the values shown (`render`).
     header = [f"# DESMAN proposal {proposal.id} (task {proposal.task_id})"]
+    if proposal.kind is proposals.Kind.CODE:
+        header.append(f"# A change to DESMAN's code from commit {proposal.details.get('base')}")
     header.append(f"# Why: desman proposals show {proposal.id}")
     for item in proposal.details.get("settings", []):
         header.append(f"# Setting {item['setting']}: {item['old']} -> {item['new']}")

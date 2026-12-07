@@ -42,7 +42,7 @@ from typing import Any, Literal
 
 from pydantic import ValidationError
 
-from desman import evaluation, improve
+from desman import code_proposals, evaluation, improve, selfcode
 from desman.config import ConfigError, ConfigManager, Tuning
 from desman.core import db, operator, proposals
 from desman.core.proposals import Application, Proposal, Status
@@ -123,6 +123,12 @@ def plan_apply(
     if not proposal.diff:
         return Plan(proposal, "applied", last, settings=settings)
     repo, head, branch = checkout(repo)
+    if proposal.kind is proposals.Kind.CODE:  # checked in full when the commit is built
+        files = sorted(set(code_proposals.files_of(proposal)))
+        if not files:
+            raise ApplyError(t("proposal {id} names no files for its diff", id=proposal.id))
+        clean(repo, files)
+        return Plan(proposal, "applied", last, repo, head, branch, files, settings)
     files = sorted({improve.SOURCE_PREFIX + improve.BY_ID[t].path for t in _targets(proposal)})
     clean(repo, files)
     differ = [
@@ -170,10 +176,38 @@ def plan_revert(
             )
         ) from None
     files = sorted(
-        _git(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", last.commit).split()
+        _git(
+            repo,
+            "diff-tree",
+            "--no-commit-id",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            "-r",
+            last.commit,
+        ).split("\0")[:-1]
     )
+    if selfcode.MIGRATIONS_FILE in files:
+        _schema_kept(repo, last.commit)
     clean(repo, files)
     return Plan(proposal, "reverted", last, repo, head, branch, files, settings, left)
+
+
+def _schema_kept(repo: Path, commit: str) -> None:
+    """A code proposal that added a migration is not reverted by DESMAN: every DESMAN command
+    opens the database with the new code, which runs the migration, so the code a revert
+    leaves could not open it. The person goes back with git and a backup of the database."""
+
+    def count(revision: str) -> int | None:
+        text = _git(repo, "show", f"{revision}:{selfcode.MIGRATIONS_FILE}").encode("utf-8")
+        found = selfcode.migrations(text)
+        return None if found is None else len(found.entries)
+
+    added, before = count(commit), count(f"{commit}^")
+    if added is None or before is None or added > before:
+        raise ApplyError(
+            t("The database schema grew since this update; the older version could not open it.")
+        )
 
 
 def _targets(proposal: Proposal) -> list[str]:
@@ -300,6 +334,8 @@ def _unmoved(plan: Plan) -> None:
 def _commit_apply(plan: Plan) -> str:
     """Build the proposal's commit using the shared text-only builder."""
     p = plan.proposal
+    if p.kind is proposals.Kind.CODE:
+        return _commit_code(plan)
     message = (
         f"DESMAN proposal {p.id}: {', '.join(_targets(p))}\n\n"
         f"Applied by the person: desman proposals apply {p.id}\n"
@@ -316,6 +352,38 @@ def _commit_apply(plan: Plan) -> str:
         files=plan.files,
         message=message,
     )
+
+
+def _commit_code(plan: Plan) -> str:
+    """The code proposal's commit: its version made by `code_proposals.build` (ADR 0025 §2a) in
+    a worktree of HEAD, exactly its files staged."""
+    p = plan.proposal
+    assert plan.repo is not None and plan.head is not None
+    goal = _subject(p.summary or "", 60)
+    message = (
+        f"DESMAN proposal {p.id}: {goal}\n\n"
+        f"A change made by DESMAN task {p.task_id}.\n"
+        f"Applied by the person: desman proposals apply {p.id}\n"
+        f"Why: desman proposals show {p.id}\n\n"
+        f"{TRAILER}: {p.id}\n"
+    )
+    with _worktrees(plan.repo, plan.head, 1) as trees:
+        try:
+            built = code_proposals.build(plan.repo, trees[0], p, plan.head)
+        except evaluation.EvaluationError as e:
+            raise ApplyError(str(e)) from e
+        if built.files != plan.files:
+            raise ApplyError(t("the commit would change other files than the proposal's"))
+        # -f: `build` refused what the checkout ignores; the person's own excludes file (which
+        # `build`'s git does not read) does not keep a proposal's file out of its commit.
+        _git(trees[0], "add", "--all", "--force", "--", *built.files)
+        return _commit(trees[0], message, built.files)
+
+
+def _subject(text: str, limit: int) -> str:
+    """The first line of `text`, cut to `limit` characters: a commit's subject."""
+    line = " ".join(text.split())
+    return line if len(line) <= limit else line[: limit - 1] + "…"
 
 
 def commit_texts(
@@ -369,11 +437,14 @@ def _commit(tree: Path, message: str, files: list[str]) -> str:
     """Commit what is staged in `tree`, after checking it is exactly a change to `files`; the
     commit must hold that very tree. No hook runs (`_git`): what is committed was built and
     checked by code, and a hook could change it after the check, or take any time."""
-    staged = set(_git(tree, "diff", "--cached", "--name-only").split())
+    staged = set(
+        _git(tree, "diff", "--cached", "--no-renames", "--name-only", "-z").split("\0")[:-1]
+    )
     if staged != set(files):
         raise ApplyError(t("the commit would change other files than the proposal's"))
-    rest = _git(tree, "status", "--porcelain", "--untracked-files=all", "--ignored")
-    if any(not line.startswith("M  ") for line in rest.splitlines()):
+    rest = _git(tree, "status", "--porcelain", "--no-renames", "--untracked-files=all", "--ignored")
+    # Staged only: changed, added (a code proposal's new file) or removed.
+    if any(not line.startswith(("M  ", "A  ", "D  ")) for line in rest.splitlines()):
         raise ApplyError(t("the worktree holds changes that would not be committed"))
     checked = _git(tree, "write-tree").strip()
     parent = _git(tree, "rev-parse", "HEAD").strip()

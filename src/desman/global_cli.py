@@ -461,6 +461,10 @@ def proposal_upload(
         raise click.ClickException(t("No proposal {id}.", id=proposal_id))
     if found.status is not stored_proposals.Status.PROPOSED:
         raise click.ClickException(t("Proposal {id} has nothing to submit.", id=proposal_id))
+    if found.kind is stored_proposals.Kind.CODE:  # the registry carries text proposals only
+        raise click.ClickException(
+            t("Proposal {id} changes DESMAN's code; it stays on this computer.", id=proposal_id)
+        )
     evaluations = stored_proposals.evaluations(conn, proposal_id)
     evaluation = evaluations[0] if evaluations else None
     if (

@@ -20,7 +20,7 @@ from typing import Any
 import click
 from rich.text import Text
 
-from desman import actions, applying, bench, evaluation, improve, ui
+from desman import actions, applying, bench, code_proposals, evaluation, improve, ui
 from desman.config import Config, ConfigError, ConfigManager, open_config
 from desman.config_cli import json_option, load_config, parse_window
 from desman.core import calls, db, proposals
@@ -35,7 +35,8 @@ from desman.protected_cli import db_option
 @click.pass_context
 def proposals_group(ctx: click.Context) -> None:
     """Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from
-    the failures. Only you apply one (apply), and you can take it back (revert)."""
+    the failures, and changes to its code made by `desman run --self`. Only you apply one
+    (apply), and you can take it back (revert)."""
     if ctx.invoked_subcommand is None:
         ctx.invoke(list_command)
 
@@ -247,7 +248,22 @@ def cautions(store: Store, plan: applying.Plan) -> list[str]:
             found.append(
                 t("Its last evaluation: {verdict}.", verdict=verdict_label(done[0].verdict))
             )
-    if plan.repo is not None:
+    if (
+        plan.action == "applied"
+        and plan.proposal.kind is proposals.Kind.CODE
+        and "src/desman/core/db.py" in plan.files
+    ):
+        found.append(
+            t(
+                "It changes db.py: if it adds a database migration, DESMAN cannot revert it "
+                "once the migration has run (go back with git and a backup of the database)."
+            )
+        )
+    if plan.repo is not None and plan.proposal.kind is proposals.Kind.CODE:
+        found.append(
+            t("Workers and chats already running keep the old code until they start again.")
+        )
+    elif plan.repo is not None:
         found.append(
             t("Workers and chats already running keep the old prompts until they start again.")
         )
@@ -262,8 +278,10 @@ def evaluate_now(
     provider: str | None = None,
     model: str | None = None,
     quiet: bool = False,
+    announce: bool = True,
 ) -> Evaluation:
-    """Evaluate `proposal` (`evaluation.evaluate`), telling the person what runs."""
+    """Evaluate `proposal` (`evaluation.evaluate`), telling the person what runs. `announce`:
+    say what the evaluation does first (False: the chat's window said it)."""
     try:  # the person's tuning is the current version's, also with the fake
         config = open_config().load()
     except ConfigError as e:
@@ -278,6 +296,14 @@ def evaluate_now(
                 t("{name} is a paid provider: every call is billed.", name=first.provider.name),
                 stderr=quiet,
             )
+    if proposal.kind is proposals.Kind.CODE:
+        if proposal.status is not Status.PROPOSED:
+            raise click.ClickException(
+                t("Proposal {id} proposes nothing to evaluate.", id=proposal.id)
+            )
+        if announce and not quiet:  # after the checks above: nothing is said of what fails
+            ui.note(code_evaluation_line(proposal.id))
+        return _evaluate_code(store, proposal, config, real, provider, model, quiet)
     if not quiet:
         ui.note(
             tn(
@@ -312,6 +338,53 @@ def evaluate_now(
         raise click.ClickException(
             t("Cannot evaluate proposal {id}: {reason}", id=proposal.id, reason=e)
         ) from e
+
+
+def _evaluate_code(
+    store: Store,
+    proposal: Proposal,
+    config: Config,
+    real: bool,
+    provider: str | None,
+    model: str | None,
+    quiet: bool,
+) -> Evaluation:
+    """A code proposal: DESMAN's checks and the whole test suite on both versions, then the
+    benchmark (`code_proposals.evaluate`). What runs is said before (the command, the chat's
+    window); here each step."""
+
+    def on_step(side: evaluation.Side, step: str) -> None:
+        if quiet:
+            return
+        step = t("benchmark") if step == "benchmark" else step  # the others are tools' names
+        if side == "base":
+            ui.note(t("Current version: {step}…", step=step))
+        else:
+            ui.note(t("Proposed version: {step}…", step=step))
+
+    try:
+        return code_proposals.evaluate(
+            store.conn,
+            proposal,
+            mode="real" if real else "fake",
+            tuning=config.tuning,
+            provider=provider,
+            model=model,
+            on_step=on_step,
+        )
+    except evaluation.EvaluationError as e:
+        raise click.ClickException(
+            t("Cannot evaluate proposal {id}: {reason}", id=proposal.id, reason=e)
+        ) from e
+
+
+def code_evaluation_line(proposal_id: int) -> str:
+    return t(
+        "Proposal {id} changes DESMAN's code: ruff, mypy and the whole test suite, then the "
+        "benchmark, run on the current version and on the proposed one, each in a git worktree "
+        "of its own. It can take an hour or more; nothing is applied.",
+        id=proposal_id,
+    )
 
 
 def find(store: Store, proposal_id: int) -> Proposal:
@@ -424,6 +497,9 @@ def print_proposal(store: Store, p: Proposal) -> None:
         ui.warn(t("Not usable: {reason}", reason=p.reason))
     if p.status is not Status.PROPOSED:
         return
+    if p.kind is proposals.Kind.CODE:
+        _print_code(store, p)
+        return
     changes = p.details.get("changes", [])
     settings = p.details.get("settings", [])
     if p.details.get("expected_effect"):
@@ -458,6 +534,45 @@ def print_proposal(store: Store, p: Proposal) -> None:
                     "{n} earlier evaluations (see --json)",
                 )
             )
+    else:
+        ui.note(t("Not evaluated yet: desman proposals evaluate {id}", id=p.id))
+    print_state(store, p)
+
+
+def _print_code(store: Store, p: Proposal) -> None:
+    """A code proposal: the existing tests it changes first (the evaluation does not run them
+    as it changed them), the files, the diff, then the evaluations and its state."""
+    ui.note(
+        t(
+            "A change to DESMAN's code made by task {ref} on commit {commit}.",
+            ref=store.short_id(p.task_id),
+            commit=str(p.details.get("base", ""))[:12],
+        )
+    )
+    files = code_proposals.files_of(p)
+    tests = [f for f in files if f.startswith("tests/")]
+    found = proposals.evaluations(store.conn, p.id)
+    changed = code_proposals.changed_tests(p)
+    if changed:
+        ui.warn(
+            t(
+                "It changes existing tests: {files}. They judge it as they are now.",
+                files=", ".join(changed),
+            )
+        )
+    new = [f for f in tests if f not in changed]
+    if new:
+        ui.note(t("Tests it adds: {files}", files=", ".join(new)))
+    ui.note(tn(len(files), "{n} file:", "{n} files:"))
+    for name in files:
+        ui.out(Text(f"  {name}"))
+    assert p.diff is not None
+    ui.out(Text(p.diff))
+    path = improve.file_for(store.conn, p)
+    if path is not None and path.exists():
+        ui.note(t("The diff is also in {path}", path=path))
+    if found:
+        print_evaluation(found[0])
     else:
         ui.note(t("Not evaluated yet: desman proposals evaluate {id}", id=p.id))
     print_state(store, p)
@@ -556,6 +671,8 @@ def print_evaluation(e: Evaluation) -> None:
     )
     if e.reason:
         ui.warn(e.reason)
+    if e.base is not None and "checks" in e.base:
+        _print_checks(e.base, e.candidate)
     base, candidate = evaluation.metrics_of(e)
     if base is not None:
         table = ui.table("", t("current version"), t("proposed version"))
@@ -581,6 +698,59 @@ def print_evaluation(e: Evaluation) -> None:
                 "again adds another run."
             )
         )
+
+
+def _print_checks(base: dict[str, Any], candidate: dict[str, Any] | None) -> None:
+    """A code proposal's checks on both versions, and the tests whose outcome differs."""
+    table = ui.table("", t("current version"), t("proposed version"))
+    for check in code_proposals.CHECKS:
+        old = base["checks"].get(check, {})
+        new = None if candidate is None else candidate["checks"].get(check, {})
+        table.add_row(
+            check, _check_cell(check, old), "—" if new is None else _check_cell(check, new)
+        )
+    ui.out(table)
+    if candidate is None:
+        return
+    if candidate.get("why"):  # code's words, kept untranslated like every stored reason
+        ui.warn("; ".join(str(w) for w in candidate["why"]))
+    if candidate.get("new_failures"):
+        ui.warn(
+            t(
+                "Tests that fail only on the proposed version: {tests}",
+                tests=", ".join(candidate["new_failures"][:20]),
+            )
+        )
+    alone = candidate["checks"].get("pytest", {}).get("passed_alone")
+    if alone:
+        ui.note(
+            t(
+                "Of those, passed when run alone (flaky, or failing after other tests): {tests}",
+                tests=", ".join(alone[:20]),
+            )
+        )
+    if candidate.get("fixed"):
+        ui.note(
+            t(
+                "Tests that pass only on the proposed version: {tests}",
+                tests=", ".join(candidate["fixed"][:20]),
+            )
+        )
+
+
+def _check_cell(check: str, found: dict[str, Any]) -> str:
+    if found.get("missing"):
+        return t("not installed")
+    if found.get("timed_out") or (check == "pytest" and not found.get("finished", True)):
+        return t("did not finish")
+    if check == "pytest":
+        counts = found.get("counts", {})
+        return t(
+            "{passed} passed, {failed} failed",
+            passed=counts.get("passed", 0),
+            failed=counts.get("failed", 0) + counts.get("errors", 0),
+        )
+    return t("passes") if found.get("passed") else t("fails")
 
 
 def _value(value: Any) -> str:

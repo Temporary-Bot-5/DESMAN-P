@@ -946,6 +946,13 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     CREATE TRIGGER code_checks_no_delete BEFORE DELETE ON code_checks
         BEGIN SELECT RAISE(ABORT, 'code_checks is append-only'); END;
     """,
+    # 58: a proposal is a prompt/settings change of the Improvement Analyst or, from a finished
+    # self-change task (ROADMAP SC.2, ADR 0025), a change to DESMAN's code; a code proposal is
+    # proposed from the start, never analysed.
+    """
+    ALTER TABLE proposals ADD COLUMN kind TEXT NOT NULL DEFAULT 'prompt'
+        CHECK (kind IN ('prompt', 'code') AND (kind = 'prompt' OR status = 'proposed'));
+    """,
 )
 
 SCHEMA_VERSION: Final = len(MIGRATIONS)

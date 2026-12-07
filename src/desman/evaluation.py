@@ -167,6 +167,23 @@ def evaluate(
     `EvaluationError` when the proposal cannot be evaluated at all."""
     if proposal.status is not Status.PROPOSED:
         raise EvaluationError(f"proposal {proposal.id} proposes nothing ({proposal.status})")
+    if proposal.kind is proposals.Kind.CODE:  # its own rules (ADR 0025 §2a)
+        from desman import code_proposals
+
+        return code_proposals.evaluate(
+            conn,
+            proposal,
+            mode=mode,
+            tuning=tuning,
+            provider=provider,
+            model=model,
+            repo=repo,
+            python=python,
+            on_step=None  # told once per version, at its first check
+            if on_run is None
+            else (lambda side, step: on_run(side) if step == code_proposals.CHECKS[0] else None),
+            box=box,
+        )
     repo = repository() if repo is None else repo
     commit = _git(repo, "rev-parse", "HEAD").strip()
     candidate_tuning = proposed_tuning(tuning, proposal)
@@ -453,7 +470,18 @@ def _assigned(node: ast.stmt) -> str | None:
 def _git(where: Path, *args: str, stdin: str | None = None) -> str:
     try:
         done = subprocess.run(
-            ["git", "-c", "core.autocrlf=false", "-C", str(where), *args],
+            # No hook of the person's checkout runs (a post-checkout hook would change the
+            # worktree a version is made in).
+            [
+                "git",
+                "-c",
+                "core.autocrlf=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-C",
+                str(where),
+                *args,
+            ],
             input=None if stdin is None else stdin.encode("utf-8"),
             capture_output=True,
             timeout=GIT_TIMEOUT,
@@ -721,6 +749,8 @@ def metrics_of(evaluation: Evaluation) -> tuple[dict[str, int] | None, dict[str,
     """The compared numbers of both runs (None for a run that did not report)."""
 
     def of(data: dict[str, Any] | None) -> dict[str, int] | None:
+        if data is not None and "checks" in data:  # a code proposal's: the benchmark inside
+            data = data.get("bench")
         if data is None:
             return None
         try:
