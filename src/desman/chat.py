@@ -40,6 +40,7 @@ import secrets
 import shlex
 import shutil
 import sqlite3
+import stat
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack, nullcontext, suppress
@@ -1838,12 +1839,18 @@ class Chat:
             pending = self.pending_files.get(self.session_id or "")
             taken = pending.snapshot() if pending is not None else []
             inputs = [*taken, *(attached or [])]
-            given = [
-                task_files.handover(
-                    root, source, ref, without_copy=self.store.self_base(source) is not None
-                )
-                for source, ref in self._sources(turn)
-            ]
+            given = []
+            for source, ref in self._sources(turn):
+                copy_of_desman = self.store.self_base(source) is not None
+                if copy_of_desman:
+                    ui.warn(
+                        t(
+                            "Task {source} worked on a copy of DESMAN: the new task gets its other "
+                            "files (change.diff), not the copy.",
+                            source=ref,
+                        )
+                    )
+                given.append(task_files.handover(root, source, ref, without_copy=copy_of_desman))
             for handover in given:
                 if handover.left:
                     ui.warn(
@@ -2067,7 +2074,9 @@ class Chat:
             except click.ClickException as e:
                 return failed_start(e.format_message(), type(e).__name__)
             consent, consented = self._saved_config(), True
-            chosen = self._self_window(turn, base, models, found, master_ready, wants_master)
+            chosen = self._self_window(
+                turn, config, base, models, found, master_ready, wants_master
+            )
             if chosen is None:
                 self._journal(
                     entry,
@@ -2115,7 +2124,7 @@ class Chat:
                     made.append(workspace.root)
                     os.replace(staging.root / selfcode.FOLDER, workspace.root / selfcode.FOLDER)
                 except (OSError, PathEscapeError) as e:
-                    raise selfcode.SelfCodeError(f"the copy could not be moved: {e}") from e
+                    raise selfcode.SelfCodeError(str(e)) from e
                 if inputs:
                     placed.extend(task_files.place(root, new_task, inputs))
                 if self.sessions.reply_to is not None:
@@ -2125,10 +2134,11 @@ class Chat:
                 nonlocal staging
                 try:
                     try:
-                        staging = Workspace(root, f"staging-{secrets.token_hex(8)}")
+                        _sweep_staging(root)
+                        staging = Workspace(root, f"{STAGING_PREFIX}{secrets.token_hex(8)}")
                         selfcode.export(repo, staging, base)
                     except (OSError, PathEscapeError) as e:
-                        raise selfcode.SelfCodeError(f"the copy could not be written: {e}") from e
+                        raise selfcode.SelfCodeError(str(e)) from e
                     return self.store.create_task(
                         spec,
                         details={"title": turn.title},
@@ -2224,6 +2234,7 @@ class Chat:
     def _self_window(
         self,
         turn: NewTask,
+        config: Config,
         base: str,
         models: runs.Models,
         found: runs.Master,
@@ -2233,7 +2244,18 @@ class Chat:
         """The window of a change to DESMAN's own code, built by code: what changes (the
         person's request as the interlocutor put it, labelled as data), on which commit, which
         models work on it. Returns "free", "master" or None (cancelled)."""
-        lines = [commands.self_change_line(), t("From commit {commit}.", commit=base[:12])]
+        lines = [
+            commands.self_change_line(),
+            t("From commit {commit}.", commit=base[:12]),
+            t("Code will be run for this task."),
+        ]
+        if not config.permissions.shell_execution:
+            lines.append(
+                t(
+                    "Its checks run only with the shell_execution permission: turn it on with "
+                    "/permissions, or the work waits for you."
+                )
+            )
         if models.choice is not None and not wants_master:
             lines.append(
                 t(
@@ -2720,6 +2742,7 @@ class Chat:
                         improve.write_file(self.store.conn, adopted)
             except (sqlite3.Error, ValueError) as e:
                 diag.event("self_change_adopt_failed", error=type(e).__name__)
+                found["not_recorded"] = True
             row = self.store.conn.execute(
                 "SELECT id FROM proposals WHERE task_id = ?", (task_id,)
             ).fetchone()
@@ -2737,10 +2760,11 @@ class Chat:
             execution = self.store.accepted_execution(subtask)
             if execution is not None:
                 rows += self.store.conn.execute(
-                    """SELECT result_json FROM effects WHERE subtask_id = ? AND execution = ?
-                       AND tool = ? AND state = 'done' ORDER BY finished_at, ordinal""",
+                    """SELECT result_json, finished_at, ordinal FROM effects
+                       WHERE subtask_id = ? AND execution = ? AND tool = ? AND state = 'done'""",
                     (subtask.id, execution, SELF_CHECK_TOOL),
                 ).fetchall()
+        rows.sort(key=lambda row: (row["finished_at"], row["ordinal"]))  # across subtasks
         for row in rows:
             try:
                 result = ToolResult.model_validate_json(row["result_json"])
@@ -2774,6 +2798,15 @@ class Chat:
                 )
             )
         proposal = change.get("proposal")
+        if proposal is None and change.get("not_recorded"):
+            lines.append(
+                t(
+                    "Task {ref} finished a change of DESMAN's code, but its proposal could not "
+                    "be recorded yet: /proposals list records and shows it.",
+                    ref=ref,
+                )
+            )
+            return "\n".join(lines)
         if proposal is None:
             lines.append(
                 t(
@@ -4102,6 +4135,20 @@ def _paused_until(report: TaskReport) -> str | None:
         if s.status is SubtaskStatus.PAUSED and s.paused_until is not None
     ]
     return min(pauses) if pauses else None
+
+
+STAGING_PREFIX = "staging-"
+"""A folder of the workspaces root holding a copy of DESMAN while a self-change starts."""
+
+
+def _sweep_staging(root: Path) -> None:
+    """Remove copies left by a start that was killed (an hour old: none is still being made)."""
+    cutoff = time.time() - 3_600
+    for path in root.glob(f"{STAGING_PREFIX}*"):
+        with suppress(OSError):
+            info = path.lstat()
+            if stat.S_ISDIR(info.st_mode) and info.st_mtime < cutoff:
+                shutil.rmtree(path, ignore_errors=True)
 
 
 def _check_outcome(check: str, outcome: str) -> str:

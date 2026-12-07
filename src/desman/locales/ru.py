@@ -2860,5 +2860,8 @@ MESSAGES.update(
         "The usual models do the work, first {provider}/{model}.": "Работают обычные модели, первая — {provider}/{model}.",
         "Start with the usual models": "Начать с обычными моделями",
         "{check} passed after failing (perhaps on other files)": "{check} прошла после неудачи (возможно, на других файлах)",
+        "Its checks run only with the shell_execution permission: turn it on with /permissions, or the work waits for you.": "Её проверки запускаются только с разрешением shell_execution: включите его через /permissions, иначе работа будет ждать вас.",
+        "Task {ref} finished a change of DESMAN's code, but its proposal could not be recorded yet: /proposals list records and shows it.": "Задача {ref} закончила изменение кода DESMAN, но её предложение пока не удалось записать: /proposals list запишет и покажет его.",
+        "Task {source} worked on a copy of DESMAN: the new task gets its other files (change.diff), not the copy.": "Задача {source} работала над копией DESMAN: новая задача получит её остальные файлы (change.diff), но не копию.",
     }
 )

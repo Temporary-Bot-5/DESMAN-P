@@ -2627,5 +2627,8 @@ MESSAGES.update(
         "The usual models do the work, first {provider}/{model}.": "Pracują zwykłe modele, najpierw {provider}/{model}.",
         "Start with the usual models": "Rozpocznij ze zwykłymi modelami",
         "{check} passed after failing (perhaps on other files)": "{check} przeszło po niepowodzeniu (może na innych plikach)",
+        "Its checks run only with the shell_execution permission: turn it on with /permissions, or the work waits for you.": "Jej sprawdzenia działają tylko z uprawnieniem shell_execution: włącz je przez /permissions, inaczej praca będzie na Ciebie czekać.",
+        "Task {ref} finished a change of DESMAN's code, but its proposal could not be recorded yet: /proposals list records and shows it.": "Zadanie {ref} zakończyło zmianę kodu DESMAN, ale jego propozycji nie udało się jeszcze zapisać: /proposals list ją zapisze i pokaże.",
+        "Task {source} worked on a copy of DESMAN: the new task gets its other files (change.diff), not the copy.": "Zadanie {source} pracowało na kopii DESMAN: nowe zadanie dostaje jego pozostałe pliki (change.diff), nie kopię.",
     }
 )

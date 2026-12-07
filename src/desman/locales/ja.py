@@ -2432,5 +2432,8 @@ MESSAGES.update(
         "The usual models do the work, first {provider}/{model}.": "いつものモデルが作業します。最初は {provider}/{model}。",
         "Start with the usual models": "いつものモデルで開始",
         "{check} passed after failing (perhaps on other files)": "{check} 失敗の後に成功（別のファイルかもしれません）",
+        "Its checks run only with the shell_execution permission: turn it on with /permissions, or the work waits for you.": "チェックは shell_execution の権限があるときだけ実行されます。/permissions でオンにしてください。そうでないと作業はあなたを待ちます。",
+        "Task {ref} finished a change of DESMAN's code, but its proposal could not be recorded yet: /proposals list records and shows it.": "タスク {ref} は DESMAN のコード変更を終えましたが、提案をまだ記録できませんでした: /proposals list で記録して表示します。",
+        "Task {source} worked on a copy of DESMAN: the new task gets its other files (change.diff), not the copy.": "タスク {source} は DESMAN のコピーで作業しました。新しいタスクはコピーではなく、その他のファイル（change.diff）を受け取ります。",
     }
 )

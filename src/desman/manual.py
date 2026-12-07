@@ -268,7 +268,7 @@ _TOPICS = (
         "files have uncommitted changes. Running workers and chats keep old prompts until "
         "restarted. `/proposals revert N` reverts that commit and the settings (unless "
         "changed since).\n"
-        'DESMAN\'s own code: ask in the chat ("fix X in DESMAN") or `desman run --self GOAL`. '
+        'DESMAN\'s own code: ask in the chat ("fix X in DESMAN") or `/run --self GOAL`. '
         "A window shows the request, commit and models (the usual ones or the master module) first. "
         "The work changes a copy and checks it; done, it is a code proposal, named in the "
         "chat with its checks. Evaluate then runs ruff, mypy, all tests (old ones unchanged) "

@@ -2444,5 +2444,8 @@ MESSAGES.update(
         "The usual models do the work, first {provider}/{model}.": "평소 모델이 작업합니다. 처음은 {provider}/{model}.",
         "Start with the usual models": "평소 모델로 시작",
         "{check} passed after failing (perhaps on other files)": "{check} 실패 후 통과 (다른 파일일 수 있음)",
+        "Its checks run only with the shell_execution permission: turn it on with /permissions, or the work waits for you.": "검사는 shell_execution 권한이 있을 때만 실행됩니다. /permissions로 켜지 않으면 작업이 사용자를 기다립니다.",
+        "Task {ref} finished a change of DESMAN's code, but its proposal could not be recorded yet: /proposals list records and shows it.": "작업 {ref}이(가) DESMAN 코드 변경을 마쳤지만 제안을 아직 기록하지 못했습니다: /proposals list가 기록하고 보여 줍니다.",
+        "Task {source} worked on a copy of DESMAN: the new task gets its other files (change.diff), not the copy.": "작업 {source}은(는) DESMAN의 사본에서 작업했습니다: 새 작업은 사본이 아니라 다른 파일(change.diff)을 받습니다.",
     }
 )

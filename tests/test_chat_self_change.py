@@ -98,8 +98,15 @@ def test_the_interlocutor_s_self_change_starts_after_the_person_s_choice(
     lines = question.splitlines()
     assert lines[0] == commands.self_change_line()
     assert lines[1] == f"From commit {base[:12]}."
-    assert lines[2] == "The usual models do the work, first groq/free-model."
-    assert lines[3] == "Or one master model does it whole: groq/strong-model"
+    assert lines[2] == "Code will be run for this task."
+    models = [line for line in lines if "models do the work" in line or "master model" in line]
+    assert models == [
+        "The usual models do the work, first groq/free-model.",
+        "Or one master model does it whole: groq/strong-model",
+    ]
+    permission = any("shell_execution" in line for line in lines)
+    config = ConfigManager(default_config_path()).load()
+    assert permission == (not config.permissions.shell_execution)
     assert "\n".join(commands.task_preview("Greeting", GOAL)) in question
     assert lines[-1] == "Start this change of DESMAN?"
     assert values == ["free", "master", "cancel"]
@@ -428,3 +435,47 @@ def test_other_tasks_say_nothing_of_code(sessions: Sessions, clock: FakeClock) -
         TaskSpec(goal="g", subtasks=[SubtaskSpec(description="d", acceptance_criteria="a")])
     )
     assert Chat(sessions)._self_change(task, TaskStatus.DONE) is None
+
+
+def test_a_proposal_not_recorded_yet_is_not_told_as_no_change(
+    sessions: Sessions,
+    clock: FakeClock,
+    tmp_path: Path,
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sqlite3
+
+    from desman import code_proposals
+
+    store = Store(sessions.conn, clock=clock)
+    task, _ = _run(store, clock, tmp_path, repo, {"repo/src/desman/greet.py": GREET})
+
+    def locked(_store: Store) -> list[Any]:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(code_proposals, "adopt", locked)
+    chat = Chat(sessions)
+    change = chat._self_change(task, TaskStatus.DONE)
+    assert change is not None and change["not_recorded"] is True and "proposal" not in change
+    text = chat._self_change_text(task[:8], change)
+    assert "could not be recorded yet: /proposals list" in text
+    assert "no proposal" not in text
+
+
+def test_a_copy_left_by_a_killed_start_is_swept(tmp_path: Path) -> None:
+    import os
+    import time
+
+    from desman.chat import STAGING_PREFIX, _sweep_staging
+
+    old = tmp_path / f"{STAGING_PREFIX}old"
+    new = tmp_path / f"{STAGING_PREFIX}new"
+    task = tmp_path / "sometask"
+    for folder in (old, new, task):
+        (folder / "repo").mkdir(parents=True)
+    hours_ago = time.time() - 2 * 3_600
+    for folder in (old, task):
+        os.utime(folder, (hours_ago, hours_ago))
+    _sweep_staging(tmp_path)
+    assert not old.exists() and new.exists() and task.exists()
