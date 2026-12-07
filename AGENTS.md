@@ -75,6 +75,9 @@ Confirmed handovers (ADR 0023, `handover.py`) can create folders and new files o
 computer only after the person confirms the window. They never replace anything.
 A commit that changes a file listed in `src/desman/protected.toml` updates its hash there
 (`tests/test_protected.py` prints the line); agents never touch that list or its approvals. Every tool call is journaled (`core/effects.py`); a tool safe to run twice declares `repeatable`. Generated code runs only through `Sandbox` (the `run_command` tool), never with `subprocess` directly.
+The chat's start of a change to DESMAN's own code (ADR 0025 §3) is code's, before any agent has
+the task: it exports the copy into a `staging-*` folder of the workspaces root and renames it into
+the new workspace inside the transaction that creates the task.
 For L.5 (ADR 0019), `runs.py` creates and removes its own disposable scratch directory under the
 workspaces root, separate from the agent's workspace. It writes the copied files and the
 reviewer's tests through `Workspace`, runs the tests through the same Sandbox, and records

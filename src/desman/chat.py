@@ -2088,6 +2088,13 @@ class Chat:
         assert entry is not None
         consent: Config | None = None
         consented = False
+        if (by_person or asked) and not config.permissions.shell_execution:
+            ui.warn(  # the window says it otherwise
+                t(
+                    "Its checks run only with the shell_execution permission: turn it on with "
+                    "/permissions, or the work waits for you."
+                )
+            )
         if not by_person and not asked:
             try:
                 runs.guard(self.store)
@@ -2168,8 +2175,12 @@ class Chat:
                         self_base=base,
                     )
                 except BaseException:
-                    for folder in made:  # no task holds it: rolled back
-                        shutil.rmtree(folder, ignore_errors=True)
+                    for folder in made:  # rolled back, unless it was committed just before
+                        held = self.store.conn.execute(
+                            "SELECT 1 FROM tasks WHERE id = ?", (folder.name,)
+                        ).fetchone()
+                        if held is None:
+                            shutil.rmtree(folder, ignore_errors=True)
                     raise
                 finally:
                     if staging is not None:
@@ -2752,8 +2763,9 @@ class Chat:
             self._confirm_handovers(task_id, ref, handover.pending(self.store, task_id))
         if report.status is TaskStatus.DONE and remember is not None:
             self._remember(task_id, remember, interlocutor)
-        if report.status is TaskStatus.DONE and proposal and change is None:
-            # A change to DESMAN is not continued: its proposal holds the diff it had (SC.2).
+        settled = change is not None and ("proposal" in change or change.get("not_recorded"))
+        if report.status is TaskStatus.DONE and proposal and not settled:
+            # A change that became a proposal is not continued: it holds the diff it had (SC.2).
             self._propose_continuation(task_id, ref, proposal, interlocutor)
 
     def _self_change(self, task_id: str, status: TaskStatus) -> dict[str, Any] | None:

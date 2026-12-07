@@ -530,3 +530,46 @@ def test_a_copy_left_by_a_killed_start_is_swept(tmp_path: Path) -> None:
         os.utime(folder, (hours_ago, hours_ago))
     _sweep_staging(tmp_path)
     assert not old.exists() and new.exists() and task.exists()
+
+
+def test_a_done_change_without_a_proposal_may_be_continued(
+    sessions: Sessions,
+    clock: FakeClock,
+    tmp_path: Path,
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(sessions.conn, clock=clock)
+    task, _ = _run(store, clock, tmp_path, repo, {"repo/src/desman/greet.py": GREET})
+    chat = Chat(sessions)
+    chat.session_id = sessions.add(None, Role.USER, "Fix the greeting").session_id
+    monkeypatch.setattr(chat, "_self_change", lambda *_a: {"checks_on_the_copy": {}})
+    offered: list[str] = []
+    monkeypatch.setattr(
+        chat, "_propose_continuation", lambda _t, _r, proposal, _i: offered.append(proposal)
+    )
+    reteller = FakeLLM().on(RETELL, '{"text": "Not fixed.", "continue_with": "Fix it."}')
+    chat._outcome(task, task[:8], Interlocutor(reteller, "en"))
+    assert offered == ["Fix it."]
+
+
+def test_an_interrupt_after_the_commit_keeps_the_task_s_copy(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, clock: FakeClock, repo: Path
+) -> None:
+    configured()
+    monkeypatch.setattr(selfcode, "checkout", lambda: repo)
+    asking(the_turn(), monkeypatch)
+    window(monkeypatch, "free")
+    chat = Chat(sessions, background_tasks=True, sleep=clock.sleep)
+    create = chat.store.create_task
+
+    def committed_then_interrupted(*args: Any, **kwargs: Any) -> str:
+        create(*args, **kwargs)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(chat.store, "create_task", committed_then_interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        chat._message("Fix the greeting in DESMAN")
+    [row] = sessions.conn.execute("SELECT id FROM tasks").fetchall()
+    copy = workspace_root_for(sessions.conn) / row["id"] / selfcode.FOLDER
+    assert (copy / "src/desman/greet.py").is_file()
