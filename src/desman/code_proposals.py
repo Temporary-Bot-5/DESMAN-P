@@ -182,7 +182,9 @@ def _build(repo: Path, tree: Path, proposal: Proposal, head: str) -> Built:
     entries = [entry for entry in status.split("\0") if entry]
     ignored = sorted(entry[3:] for entry in entries if entry.startswith("!!"))
     if ignored:  # 4: git would not commit them
-        raise Refused(f"{', '.join(ignored)}: ignored by the checkout's .gitignore")
+        raise Refused(
+            f"{', '.join(ignored)}: ignored by git in this checkout (.gitignore or .git/info/exclude)"
+        )
     if {entry[3:] for entry in entries} != set(files):  # 4
         raise Refused("the diff changes other files than it names")
     after: dict[str, bytes] = {}
@@ -211,15 +213,24 @@ def _build(repo: Path, tree: Path, proposal: Proposal, head: str) -> Built:
 
 
 def added(proposal: Proposal) -> set[str]:
-    """The files the proposal's diff creates (as code built it: `a/` and `b/` paths)."""
+    """The files the proposal's diff creates: `--- /dev/null`, then `+++ b/PATH` (quoted by git,
+    with octal escapes, when the path is not plain ASCII)."""
     found: set[str] = set()
-    current: str | None = None
-    for line in (proposal.diff or "").splitlines():
-        if line.startswith("diff --git "):  # "a/X b/X", or "b/X b/X" for a new file
-            current = line.rsplit(" b/", 1)[-1]
-        elif line.startswith("new file mode") and current is not None:
-            found.add(current)
+    lines = (proposal.diff or "").splitlines()
+    for before, line in zip(lines, lines[1:], strict=False):
+        if before == "--- /dev/null" and line.startswith("+++ "):
+            path = _unquoted(line[4:])
+            if path.startswith("b/"):
+                found.add(path[2:])
     return found
+
+
+def _unquoted(path: str) -> str:
+    """A path as git writes it in a diff: as it is, or in quotes with C escapes."""
+    if not (path.startswith('"') and path.endswith('"')):
+        return path
+    raw = path[1:-1].encode("latin-1", "backslashreplace")
+    return raw.decode("unicode_escape").encode("latin-1").decode("utf-8", "replace")
 
 
 def changed_tests(proposal: Proposal) -> list[str]:
@@ -344,7 +355,9 @@ def _side(
             found["checks"][check] = run_check(check, tree, python, box)
     modules = [f for f in new_tests if _test_module(f)]
     if modules:
-        found["checks"]["pytest_new"] = run_check("pytest", tree, python, box, paths=modules)
+        found["checks"]["pytest_new"] = run_check(
+            "pytest", tree, python, box, paths=modules, empty_ok=True
+        )
     if on_step is not None:
         on_step(side, "benchmark")
     try:
@@ -467,7 +480,13 @@ def _limits(seconds: float) -> Limits:
 
 
 def run_check(
-    check: Check, tree: Path, python: str, box: Sandbox, *, paths: list[str] | None = None
+    check: Check,
+    tree: Path,
+    python: str,
+    box: Sandbox,
+    *,
+    paths: list[str] | None = None,
+    empty_ok: bool = False,
 ) -> dict[str, Any]:
     """One check on one version: under bubblewrap, no network, the tree read-only, a home of its
     own in memory. {passed, exit_code, output}; `missing` when ruff is not installed; pytest adds
@@ -509,11 +528,11 @@ def run_check(
         )
         found["failed"] = failed  # in full: compared first, then cut (`_cut`)
         found["counts"] = _counts(done.stdout)
-        # Finished: it ran the tests and said which failed (exit 1), or all passed (0); a run of
-        # given tests that collects none (exit 5: a module without tests) finished too.
-        finished = (0, 1, 5) if paths else (0, 1)
+        # Finished: it ran the tests and said which failed (exit 1), or all passed (0); with
+        # `empty_ok`, new modules that hold no test (exit 5) finished too.
+        finished = (0, 1, 5) if empty_ok else (0, 1)
         found["finished"] = not done.timed_out and done.exit_code in finished
-        if paths and done.exit_code == 5:
+        if empty_ok and done.exit_code == 5:
             found["passed"] = True
     return found
 
@@ -524,6 +543,11 @@ def _counts(stdout: str) -> dict[str, int]:
     for number, word in COUNT.findall(lines[-1] if lines else ""):
         counts["errors" if word.startswith("error") else word] = int(number)
     return counts
+
+
+def _ran(found: dict[str, Any]) -> int:
+    counts = found.get("counts", {})
+    return int(counts.get("passed", 0)) + int(counts.get("failed", 0))
 
 
 def judge(base: dict[str, Any], candidate: dict[str, Any]) -> tuple[str, str | None]:
@@ -541,14 +565,15 @@ def judge(base: dict[str, Any], candidate: dict[str, Any]) -> tuple[str, str | N
     failed_before = set(old["pytest"].get("failed", []))
     failed_now = set(new["pytest"].get("failed", []))
     candidate["new_failures"] = sorted(failed_now - failed_before)
-    candidate["fixed"] = sorted(failed_before - failed_now)
+    # A test of a module that no longer imports did not run: it is not fixed.
+    candidate["fixed"] = sorted(
+        i for i in failed_before - failed_now if not any(i.startswith(f + "::") for f in failed_now)
+    )
     worse: list[str] = []
-    passed_before = old["pytest"].get("counts", {}).get("passed", 0)
-    passed_now = new["pytest"].get("counts", {}).get("passed", 0)
-    # Its fixed tests pass now, its new failures do not; any other drop means tests went missing.
-    expected = passed_before + len(candidate["fixed"]) - len(candidate["new_failures"])
-    if new["pytest"].get("finished") and passed_now < expected:
-        worse.append(f"fewer of HEAD's tests ran: {passed_now} passed, {expected} expected")
+    # HEAD's tests whose body ran (passed or failed): fewer means tests went missing or skipped.
+    ran_before, ran_now = _ran(old["pytest"]), _ran(new["pytest"])
+    if new["pytest"].get("finished") and ran_now < ran_before:
+        worse.append(f"fewer of HEAD's tests ran: {ran_now}, {ran_before} before")
     extra = new.get("pytest_new")
     if extra is not None:
         if not extra.get("finished"):

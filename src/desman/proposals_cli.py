@@ -110,8 +110,6 @@ def evaluate_command(
     try:
         improve.settle(store)
         found = find(store, proposal)
-        if found.kind is proposals.Kind.CODE and not as_json:  # the chat says it in its window
-            ui.note(code_evaluation_line(found.id))
         done = evaluate_now(
             store, found, real=real, provider=provider_name, model=model, quiet=as_json
         )
@@ -280,8 +278,10 @@ def evaluate_now(
     provider: str | None = None,
     model: str | None = None,
     quiet: bool = False,
+    announce: bool = True,
 ) -> Evaluation:
-    """Evaluate `proposal` (`evaluation.evaluate`), telling the person what runs."""
+    """Evaluate `proposal` (`evaluation.evaluate`), telling the person what runs. `announce`:
+    say what the evaluation does first (False: the chat's window said it)."""
     try:  # the person's tuning is the current version's, also with the fake
         config = open_config().load()
     except ConfigError as e:
@@ -297,6 +297,12 @@ def evaluate_now(
                 stderr=quiet,
             )
     if proposal.kind is proposals.Kind.CODE:
+        if proposal.status is not Status.PROPOSED:
+            raise click.ClickException(
+                t("Proposal {id} proposes nothing to evaluate.", id=proposal.id)
+            )
+        if announce and not quiet:  # after the checks above: nothing is said of what fails
+            ui.note(code_evaluation_line(proposal.id))
         return _evaluate_code(store, proposal, config, real, provider, model, quiet)
     if not quiet:
         ui.note(
@@ -554,8 +560,9 @@ def _print_code(store: Store, p: Proposal) -> None:
                 files=", ".join(changed),
             )
         )
-    elif tests:
-        ui.note(t("Tests it adds: {files}", files=", ".join(tests)))
+    new = [f for f in tests if f not in changed]
+    if new:
+        ui.note(t("Tests it adds: {files}", files=", ".join(new)))
     ui.note(tn(len(files), "{n} file:", "{n} files:"))
     for name in files:
         ui.out(Text(f"  {name}"))

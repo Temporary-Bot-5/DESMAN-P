@@ -374,7 +374,9 @@ def _commit_code(plan: Plan) -> str:
             raise ApplyError(str(e)) from e
         if built.files != plan.files:
             raise ApplyError(t("the commit would change other files than the proposal's"))
-        _git(trees[0], "add", "--all", "--", *built.files)
+        # -f: `build` refused what the checkout ignores; the person's own excludes file (which
+        # `build`'s git does not read) does not keep a proposal's file out of its commit.
+        _git(trees[0], "add", "--all", "--force", "--", *built.files)
         return _commit(trees[0], message, built.files)
 
 

@@ -1902,7 +1902,7 @@ def _proposals_evaluate(ctx: Context, args: EvaluateArgs) -> Proposal:
         )
 
     def apply() -> Outcome:
-        done = proposals_cli.evaluate_now(ctx.store, found, real=args.real)
+        done = proposals_cli.evaluate_now(ctx.store, found, real=args.real, announce=False)
         proposals_cli.print_evaluation(done)
         return Outcome(proposals_cli.evaluation_json(done))
 

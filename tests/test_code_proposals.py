@@ -212,7 +212,7 @@ def test_another_file_changed_since_does_not_matter(store: Store, repo: Path) ->
     ("case", "refusal"),
     [
         ("unknown base", "is not here"),
-        ("ignored file", "ignored by the checkout's .gitignore"),
+        ("ignored file", "ignored by git in this checkout"),
         ("file changed since", "changed since commit"),
         ("does not apply", "changed since commit"),
         ("more files than named", "other files than it names"),
@@ -367,7 +367,13 @@ def _evaluate(
     monkeypatch.setattr(evaluation, "_probe_runtime", lambda box, python, home: None)
 
     def run_check(
-        check: str, tree: Path, python: str, box: Sandbox, *, paths: list[str] | None = None
+        check: str,
+        tree: Path,
+        python: str,
+        box: Sandbox,
+        *,
+        paths: list[str] | None = None,
+        empty_ok: bool = False,
     ) -> dict[str, Any]:
         seen.append((tree.name, check, tuple(paths or ())))
         if check != "pytest":
@@ -509,7 +515,28 @@ def test_tests_fixed_do_not_hide_tests_gone() -> None:
     candidate = side()
     candidate["checks"]["pytest"]["counts"] = {"passed": 3}  # t1 fixed, another one gone
     verdict, _ = code_proposals.judge(base, candidate)
-    assert verdict == "worse" and "4 expected" in candidate["why"][0]
+    assert verdict == "worse" and "3, 4 before" in candidate["why"][0]
+
+
+@pytest.mark.usefixtures("same_bench")
+def test_a_teardown_error_fixed_is_better() -> None:
+    base = side(["tests/test_a.py::t1"])
+    base["checks"]["pytest"]["counts"] = {"passed": 4, "errors": 1}  # its body passed
+    assert code_proposals.judge(base, side()) == ("better", None)
+
+
+@pytest.mark.usefixtures("same_bench")
+def test_a_test_of_a_module_that_stopped_importing_is_not_fixed() -> None:
+    candidate = side(["tests/test_m.py"])
+    candidate["checks"]["pytest"]["counts"] = {"passed": 2, "errors": 1}
+    verdict, _ = code_proposals.judge(side(["tests/test_m.py::t1"]), candidate)
+    assert verdict == "worse" and candidate["fixed"] == []
+
+
+def test_new_files_are_read_from_the_diff_even_with_quoted_paths(store: Store, repo: Path) -> None:
+    p = a_proposal(store, repo, {"tests/test_é.py": NEW_TEST, "tests/test_greet.py": None})
+    assert code_proposals.added(p) == {"tests/test_é.py"}
+    assert code_proposals.changed_tests(p) == ["tests/test_greet.py"]
 
 
 def test_a_task_that_became_a_proposal_is_not_continued(
