@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -338,54 +339,131 @@ def test_the_benchmark_decides_when_the_checks_agree(monkeypatch: pytest.MonkeyP
 # ── Evaluating ──────────────────────────────────────────────────────────────
 
 
-def test_evaluate_checks_both_versions_with_heads_tests(
-    store: Store, repo: Path, monkeypatch: pytest.MonkeyPatch, same_bench: None
-) -> None:
-    p = a_proposal(
-        store,
-        repo,
-        {
-            "src/desman/greet.py": GREET,
-            "tests/test_greet.py": FILES_TEST.replace("Hello", "Hi"),
-            "tests/test_hi.py": NEW_TEST,
-        },
-    )
-    seen: list[tuple[str, str]] = []
+def _evaluate(
+    store: Store,
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    p: Proposal,
+    fail: Callable[[Path, list[str] | None, int], list[str]],
+) -> tuple[proposals.Evaluation, list[tuple[str, str, tuple[str, ...]]]]:
+    """Evaluate `p` with checks faked: `fail(tree, paths, nth pytest run of that tree)` says
+    which tests fail."""
+    seen: list[tuple[str, str, tuple[str, ...]]] = []
+    runs: dict[str, int] = {}
     monkeypatch.setattr(evaluation, "isolation", lambda box=None: None)
     monkeypatch.setattr(evaluation, "_probe_runtime", lambda box, python, home: None)
 
-    def run_check(check: str, tree: Path, python: str, box: Sandbox) -> dict[str, Any]:
-        greet = (tree / "src/desman/greet.py").read_text()
-        test = (tree / "tests/test_greet.py").read_text()
-        seen.append((tree.name, check))
+    def run_check(
+        check: str, tree: Path, python: str, box: Sandbox, *, paths: list[str] | None = None
+    ) -> dict[str, Any]:
+        seen.append((tree.name, check, tuple(paths or ())))
         if check != "pytest":
             return {"passed": True, "exit_code": 0, "output": ""}
-        assert test == FILES_TEST  # HEAD's test in both versions
-        failed = ["tests/test_greet.py::test_greet"] if "Hi" in greet else []
-        return {"passed": not failed, "failed": failed, "finished": True, "counts": {}}
+        assert (tree / "tests/test_greet.py").read_text() == FILES_TEST  # HEAD's, both sides
+        runs[tree.name] = runs.get(tree.name, 0) + 1
+        failed = fail(tree, paths, runs[tree.name])
+        return {
+            "passed": not failed,
+            "failed": failed,
+            "finished": True,
+            "counts": {"passed": 3 - len(failed)},
+        }
 
     monkeypatch.setattr(code_proposals, "run_check", run_check)
     monkeypatch.setattr(evaluation, "_run", lambda *a, **k: bench.Result.model_validate(RESULT))
-    steps: list[tuple[str, str]] = []
     done = code_proposals.evaluate(
-        store.conn,
-        p,
-        mode="fake",
-        tuning=open_config().load().tuning,
-        repo=repo,
-        on_step=lambda s, step: steps.append((s, step)),
-        box=Sandbox(),
+        store.conn, p, mode="fake", tuning=open_config().load().tuning, repo=repo, box=Sandbox()
     )
+    return done, seen
+
+
+CHANGE: dict[str, str | None] = {
+    "src/desman/greet.py": GREET,
+    "tests/test_greet.py": FILES_TEST.replace("Hello", "Hi"),
+    "tests/test_hi.py": NEW_TEST,
+}
+
+
+@pytest.mark.usefixtures("same_bench")
+def test_evaluate_judges_by_heads_tests_and_runs_new_ones_apart(
+    store: Store, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = a_proposal(store, repo, CHANGE)
+
+    def fail(tree: Path, paths: list[str] | None, nth: int) -> list[str]:
+        if paths == ["tests/test_hi.py"]:
+            return []
+        assert not (tree / "tests/test_hi.py").exists()  # HEAD's tests run without it
+        hi = "Hi" in (tree / "src/desman/greet.py").read_text()
+        return ["tests/test_greet.py::test_greet"] if hi else []
+
+    done, seen = _evaluate(store, repo, monkeypatch, p, fail)
     assert done.verdict == "worse"
     assert done.candidate is not None
     assert done.candidate["new_failures"] == ["tests/test_greet.py::test_greet"]
     assert done.candidate["changed_tests"] == ["tests/test_greet.py"]
-    assert [s for s, _ in seen] == ["current"] * 4 + ["proposed"] * 4
-    assert steps[0] == ("base", "ruff") and steps[-1] == ("candidate", "benchmark")
-    assert proposals.evaluations(store.conn, p.id)[0].id == done.id
+    assert done.candidate["new_tests"] == ["tests/test_hi.py"]
+    assert [(t, c) for t, c, _ in seen] == [
+        *[("current", c) for c in code_proposals.CHECKS],
+        *[("proposed", c) for c in code_proposals.CHECKS],
+        ("proposed", "pytest"),  # its new tests
+        ("proposed", "pytest"),  # the new failure once more
+    ]
+    assert seen[-2][2] == ("tests/test_hi.py",)
+    assert seen[-1][2] == ("tests/test_greet.py::test_greet",)
+    assert (Path(repo) / "src/desman/greet.py").read_text() != GREET  # the checkout untouched
     assert "desman-code-eval" not in _git(repo, "worktree", "list")
     proposals_cli.print_evaluation(done)  # every label is there
     proposals_cli.print_proposal(store, p)
+
+
+@pytest.mark.usefixtures("same_bench")
+def test_a_test_that_passes_when_run_again_is_flaky_not_worse(
+    store: Store, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = a_proposal(store, repo, {"docs/notes.md": "# Changed\n"})
+
+    def fail(tree: Path, paths: list[str] | None, nth: int) -> list[str]:
+        return ["tests/test_x.py::t"] if tree.name == "proposed" and nth == 1 else []
+
+    done, _ = _evaluate(store, repo, monkeypatch, p, fail)
+    assert done.verdict == "same" and done.candidate is not None
+    assert done.candidate["checks"]["pytest"]["flaky"] == ["tests/test_x.py::t"]
+
+
+@pytest.mark.usefixtures("same_bench")
+def test_its_new_tests_failing_make_it_worse(
+    store: Store, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = a_proposal(store, repo, {"tests/test_hi.py": NEW_TEST})
+
+    def fail(tree: Path, paths: list[str] | None, nth: int) -> list[str]:
+        return ["tests/test_hi.py::test_hi"] if paths == ["tests/test_hi.py"] else []
+
+    done, _ = _evaluate(store, repo, monkeypatch, p, fail)
+    assert done.verdict == "worse" and done.candidate is not None
+    assert done.candidate["new_failures"] == ["tests/test_hi.py::test_hi"]
+
+
+@pytest.mark.usefixtures("same_bench")
+def test_fewer_of_heads_tests_passing_is_worse() -> None:
+    candidate = side()
+    candidate["checks"]["pytest"]["counts"] = {"passed": 1}
+    verdict, _ = code_proposals.judge(side(), candidate)
+    assert verdict == "worse" and "fewer of HEAD's tests ran" in candidate["why"][0]
+
+
+def test_a_task_that_became_a_proposal_is_not_continued(
+    store: Store, clock: FakeClock, tmp_path: Path, repo: Path
+) -> None:
+    import click
+
+    from desman import actions
+
+    task, _ = _run(store, clock, tmp_path, repo, {"repo/src/desman/greet.py": GREET})
+    [p] = improve.settle(store)
+    with pytest.raises(click.ClickException, match=f"proposal {p.id}"):
+        actions.prepare_continuation(store, task, "also fix X", None)
 
 
 def test_evaluate_records_nothing_for_a_refused_proposal(
@@ -466,12 +544,12 @@ def test_a_new_migration_once_run_is_not_reverted_by_desman(store: Store, repo: 
         '    "CREATE TABLE b (y)",\n', '    "CREATE TABLE b (y)",\n    "CREATE TABLE c (z)",\n'
     )
     p = a_proposal(store, repo, {"src/desman/core/db.py": grown})
-    apply(store, p, repo)
-    store.conn.execute("PRAGMA user_version = 3")  # the new one ran
+    apply(store, p, repo)  # the next DESMAN command runs the migration it adds
     with pytest.raises(applying.ApplyError, match="schema grew"):
         revert(store, p, repo)
-    store.conn.execute("PRAGMA user_version = 2")  # it did not: the old code opens it
-    revert(store, p, repo)
+    other = a_proposal(store, repo, {"src/desman/greet.py": GREET})
+    apply(store, other, repo)
+    revert(store, other, repo)  # a change to other code is reverted as ever
 
 
 def test_a_code_proposal_stays_on_this_computer(store: Store, repo: Path) -> None:

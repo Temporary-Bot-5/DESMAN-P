@@ -2375,5 +2375,8 @@ MESSAGES.update(
         "Proposed version: {step}…": "提议版本：{step}…",
         "Tests it adds or changes: {files}": "它新增或修改的测试：{files}",
         "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures, and changes to its code made by `desman run --self`. Only you apply one\n(apply), and you can take it back (revert).": "Improvement Analyst 根据失败提出的 DESMAN 提示词和工作流程修改，以及通过 `desman run --self` 做出的代码修改。只有你能应用（apply），也可以撤销（revert）。",
+        "Task {ref} already became proposal {id}: start a new change with desman run --self.": "任务 {ref} 已经成为提案 {id}：请用 desman run --self 开始新的修改。",
+        "It changes db.py: if it adds a database migration, DESMAN cannot revert it once the migration has run (go back with git and a backup of the database).": "它修改了 db.py：如果它添加了数据库迁移，迁移运行后 DESMAN 就无法撤销它（请用 git 和数据库备份恢复）。",
+        "The benchmark runs on your models and spends their quota.": "基准测试在你的模型上运行，会消耗它们的配额。",
     }
 )

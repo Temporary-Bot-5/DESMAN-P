@@ -248,6 +248,17 @@ def cautions(store: Store, plan: applying.Plan) -> list[str]:
             found.append(
                 t("Its last evaluation: {verdict}.", verdict=verdict_label(done[0].verdict))
             )
+    if (
+        plan.action == "applied"
+        and plan.proposal.kind is proposals.Kind.CODE
+        and "src/desman/core/db.py" in plan.files
+    ):
+        found.append(
+            t(
+                "It changes db.py: if it adds a database migration, DESMAN cannot revert it "
+                "once the migration has run (go back with git and a backup of the database)."
+            )
+        )
     if plan.repo is not None and plan.proposal.kind is proposals.Kind.CODE:
         found.append(
             t("Workers and chats already running keep the old code until they start again.")

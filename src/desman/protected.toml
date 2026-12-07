@@ -42,8 +42,8 @@
 # What a change to DESMAN's own code may touch (ADR 0025): checked by code, not the agent's.
 "selfcode.py" = "4f9ca6199f8599771bed57167868c6218cec5ade963bfc756023fb55b7c4d22c"
 # How a proposal is applied and reverted: only what the person confirmed, built by code.
-"code_proposals.py" = "2ca14acc98621404e9c0c3409b268afbcb29fc0a772ce98fe8871cc728707060"
-"applying.py" = "c9007728e63d922792e10621cf3a42ff962e84e3a234d67729b6299f418af090"
+"code_proposals.py" = "b014e91ea721a659c8bb3e6bc03140217968c0458d939c7b674aab53b00dcca5"
+"applying.py" = "d93dd75c6837bd345ccc526047137b266bb4e81bf93031adfab449a923952b25"
 # desman-global (ADR 0004): the root of trust and the code that checks signatures by it,
 # records and requests alike, and the registry catalog checked by it.
 "net/root.pub" = "1212bec4b18e53e1025fd017bfe26f2a2416e5180cd262724e3a175594372a2d"

@@ -186,10 +186,17 @@ def get(conn: sqlite3.Connection, proposal_id: int) -> Proposal | None:
     return None if row is None else _proposal(row)
 
 
-def listing(conn: sqlite3.Connection, limit: int | None = None) -> list[Proposal]:
-    """Newest first."""
+def listing(
+    conn: sqlite3.Connection, limit: int | None = None, *, kind: Kind | None = None
+) -> list[Proposal]:
+    """Newest first; only of `kind` when given."""
     rows = conn.execute(
-        "SELECT * FROM proposals ORDER BY id DESC LIMIT ?", (-1 if limit is None else limit,)
+        "SELECT * FROM proposals WHERE ? IS NULL OR kind = ? ORDER BY id DESC LIMIT ?",
+        (
+            None if kind is None else kind.value,
+            None if kind is None else kind.value,
+            -1 if limit is None else limit,
+        ),
     ).fetchall()
     return [_proposal(r) for r in rows]
 

@@ -2551,5 +2551,8 @@ MESSAGES.update(
         "Proposed version: {step}…": "Versão proposta: {step}…",
         "Tests it adds or changes: {files}": "Testes que ela adiciona ou altera: {files}",
         "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures, and changes to its code made by `desman run --self`. Only you apply one\n(apply), and you can take it back (revert).": "Alterações nos prompts e no fluxo de trabalho do DESMAN que o Improvement Analyst propôs a partir das falhas, e alterações no seu código feitas com `desman run --self`. Só você aplica uma (apply), e pode desfazê-la (revert).",
+        "Task {ref} already became proposal {id}: start a new change with desman run --self.": "A tarefa {ref} já virou a proposta {id}: comece uma nova alteração com desman run --self.",
+        "It changes db.py: if it adds a database migration, DESMAN cannot revert it once the migration has run (go back with git and a backup of the database).": "Ela altera db.py: se adicionar uma migração do banco, o DESMAN não consegue desfazê-la depois que a migração rodar (volte com git e um backup do banco).",
+        "The benchmark runs on your models and spends their quota.": "O benchmark roda nos seus modelos e gasta a cota deles.",
     }
 )

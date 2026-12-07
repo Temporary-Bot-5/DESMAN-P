@@ -27,9 +27,9 @@ import shutil
 import sqlite3
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Final, Literal
 
 from desman import bench, evaluation, selfcode
@@ -47,13 +47,16 @@ TIMEOUTS: Final[dict[Check, float]] = {
     "ruff": 300.0,
     "format": 300.0,
     "mypy": 1200.0,
-    "pytest": 3600.0,
+    "pytest": 7200.0,
 }
 """Seconds each check may take on one version."""
 OUTPUT_CHARS: Final = 2_000
 """What is kept of a check's output (its end)."""
 FAILED_IDS: Final = 300
 """The most failing test ids kept per version."""
+RERUN_MAX: Final = 20
+"""Tests failing only on the proposed version are run once more when there are at most this
+many (a flaky test is not the proposal's failure; many failures are)."""
 SUMMARY_LINE: Final = re.compile(r"^(FAILED|ERROR) (\S+)")
 COUNT: Final = re.compile(r"(\d+) (passed|failed|errors?|skipped|xfailed|xpassed|deselected)")
 
@@ -132,13 +135,23 @@ class Built:
     """What it changes, adds or removes (relative to the checkout), sorted."""
     changed_tests: list[str]
     """Existing files under tests/ it changes or removes: put back for an evaluation."""
+    new_tests: list[str]
+    """Files under tests/ it adds: kept out of the run of HEAD's tests, run on their own."""
     head_files: dict[str, bytes | None]
     """HEAD's content of each changed file (None: HEAD has none)."""
 
 
 def build(repo: Path, tree: Path, proposal: Proposal, head: str) -> Built:
     """Make the proposed version in `tree`, a fresh worktree of `head` (ADR 0025 §2a, rules
-    1–6). Raises `Refused` when a rule does not hold; then `tree` is to be thrown away."""
+    1–6). Raises `Refused` when a rule does not hold, `EvaluationError` when git or the disk
+    fails; then `tree` is to be thrown away."""
+    try:
+        return _build(repo, tree, proposal, head)
+    except (selfcode.SelfCodeError, OSError) as e:
+        raise evaluation.EvaluationError(f"the proposed version could not be made: {e}") from e
+
+
+def _build(repo: Path, tree: Path, proposal: Proposal, head: str) -> Built:
     if not is_code(proposal) or proposal.status is not Status.PROPOSED or not proposal.diff:
         raise Refused(f"proposal {proposal.id} is not a proposed change to the code")
     base = str(proposal.details.get("base", ""))
@@ -149,10 +162,7 @@ def build(repo: Path, tree: Path, proposal: Proposal, head: str) -> Built:
         selfcode._git(repo, "cat-file", "-e", f"{base}^{{commit}}")
     except selfcode.SelfCodeError as e:
         raise Refused(f"commit {base[:12]}, which the proposal was made from, is not here") from e
-    try:
-        at_base, at_head = selfcode.snapshot(repo, base), selfcode.snapshot(repo, head)
-    except selfcode.SelfCodeError as e:
-        raise evaluation.EvaluationError(str(e)) from e
+    at_base, at_head = selfcode.snapshot(repo, base), selfcode.snapshot(repo, head)
     differ = [f for f in files if at_base.get(f) != at_head.get(f)]
     if differ:  # 2
         raise Refused(
@@ -193,7 +203,8 @@ def build(repo: Path, tree: Path, proposal: Proposal, head: str) -> Built:
     if refused:  # 6
         raise Refused("; ".join(refused))
     changed_tests = [f for f in files if f.startswith("tests/") and f in at_head]
-    return Built(files, changed_tests, {f: at_head.get(f) for f in files})
+    new_tests = [f for f in files if f.startswith("tests/") and f not in at_head]
+    return Built(files, changed_tests, new_tests, {f: at_head.get(f) for f in files})
 
 
 def put_tests_back(tree: Path, built: Built) -> None:
@@ -247,18 +258,25 @@ def evaluate(
             trees.append(tree)
             evaluation._git(repo, "worktree", "add", "--detach", str(tree), commit)
         built = build(repo, proposed, proposal, commit)
-        put_tests_back(proposed, built)
+        try:
+            put_tests_back(proposed, built)
+        except OSError as e:
+            raise evaluation.EvaluationError(f"the proposed version could not be made: {e}") from e
         sides: dict[evaluation.Side, dict[str, Any]] = {}
-        order: tuple[tuple[evaluation.Side, Path], ...] = (
-            ("base", current),
-            ("candidate", proposed),
+        order: tuple[tuple[evaluation.Side, Path, list[str]], ...] = (
+            ("base", current, []),
+            ("candidate", proposed, built.new_tests),
         )
-        for side, tree in order:
+        for side, tree, new_tests in order:
             sides[side] = _side(
-                side, tree, folder, mode, tuning, provider, model, python, box, on_step
+                side, tree, folder, mode, tuning, provider, model, python, box, on_step, new_tests
             )
+        _rerun(sides["base"], sides["candidate"], proposed, folder, built.new_tests, python, box)
         verdict, reason = judge(sides["base"], sides["candidate"])
         sides["candidate"]["changed_tests"] = built.changed_tests
+        sides["candidate"]["new_tests"] = built.new_tests
+        for found in sides.values():
+            _cut(found)
         return proposals.record_evaluation(
             conn,
             proposal.id,
@@ -289,13 +307,25 @@ def _side(
     python: str,
     box: Sandbox,
     on_step: Step | None,
+    new_tests: list[str],
 ) -> dict[str, Any]:
-    """One version's checks, then its benchmark."""
+    """One version's checks, then its benchmark. The proposed version's new test files are
+    kept out of the run of HEAD's tests (a new conftest.py or module could change how those
+    run), then run on their own (`pytest_new`)."""
     found: dict[str, Any] = {"checks": {}}
     for check in CHECKS:
         if on_step is not None:
             on_step(side, check)
-        found["checks"][check] = run_check(check, tree, python, box)
+        if check == "pytest":
+            with _aside(tree, new_tests, folder):
+                found["checks"][check] = run_check(check, tree, python, box)
+        else:
+            found["checks"][check] = run_check(check, tree, python, box)
+    modules = [
+        f for f in new_tests if PurePosixPath(f).name.startswith("test_") and f.endswith(".py")
+    ]
+    if modules:
+        found["checks"]["pytest_new"] = run_check("pytest", tree, python, box, paths=modules)
     if on_step is not None:
         on_step(side, "benchmark")
     try:
@@ -309,7 +339,68 @@ def _side(
     return found
 
 
-def _command(check: Check, python: str, home: Path) -> list[str] | None:
+@contextlib.contextmanager
+def _aside(tree: Path, files: list[str], folder: Path) -> Iterator[None]:
+    """`files` of `tree` moved out of it for a while (into `folder`), then back."""
+    aside = folder / "aside"
+    moved: list[str] = []
+    try:
+        for name in files:
+            target = aside / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            (tree / name).replace(target)
+            moved.append(name)
+        yield
+    finally:
+        for name in moved:
+            (aside / name).replace(tree / name)
+
+
+def _rerun(
+    base: dict[str, Any],
+    candidate: dict[str, Any],
+    tree: Path,
+    folder: Path,
+    new_tests: list[str],
+    python: str,
+    box: Sandbox,
+) -> None:
+    """HEAD's tests that failed only on the proposed version run once more there (HEAD's tests
+    alone, as before): those that pass now are `flaky`, not the proposal's failures."""
+    ran = candidate["checks"]["pytest"]
+    if not ran.get("finished"):
+        return
+    again = sorted(set(ran["failed"]) - set(base["checks"]["pytest"].get("failed", [])))
+    again = [i for i in again if i.startswith("tests/") and not i.startswith("-")]
+    if not again or len(again) > RERUN_MAX:
+        return
+    with _aside(tree, new_tests, folder):
+        rerun = run_check("pytest", tree, python, box, paths=again)
+    if not rerun.get("finished"):
+        return
+    flaky = sorted(set(again) - set(rerun["failed"]))
+    if flaky:
+        ran["flaky"] = flaky
+        ran["failed"] = sorted(set(ran["failed"]) - set(flaky))
+        counts = ran.setdefault("counts", {})
+        counts["passed"] = counts.get("passed", 0) + len(flaky)
+
+
+def _cut(found: dict[str, Any]) -> None:
+    """What is kept of a long list of failing tests (compared in full before)."""
+    for check in ("pytest", "pytest_new"):
+        ran = found["checks"].get(check)
+        if ran and len(ran.get("failed", [])) > FAILED_IDS:
+            ran["failed_cut"] = len(ran["failed"])
+            ran["failed"] = ran["failed"][:FAILED_IDS]
+    for key in ("new_failures", "fixed"):
+        if len(found.get(key, [])) > FAILED_IDS:
+            found[key] = found[key][:FAILED_IDS]
+
+
+def _command(
+    check: Check, python: str, home: Path, paths: list[str] | None = None
+) -> list[str] | None:
     if check in ("ruff", "format"):
         ruff = selfcode._program("ruff")
         if ruff is None:
@@ -331,6 +422,7 @@ def _command(check: Check, python: str, home: Path) -> list[str] | None:
         "-p",
         "no:cacheprovider",
         "--continue-on-collection-errors",
+        *(paths or []),
     ]
 
 
@@ -349,13 +441,16 @@ def _limits(seconds: float) -> Limits:
     )
 
 
-def run_check(check: Check, tree: Path, python: str, box: Sandbox) -> dict[str, Any]:
+def run_check(
+    check: Check, tree: Path, python: str, box: Sandbox, *, paths: list[str] | None = None
+) -> dict[str, Any]:
     """One check on one version: under bubblewrap, no network, the tree read-only, a home of its
     own in memory. {passed, exit_code, output}; `missing` when ruff is not installed; pytest adds
-    `failed` (ids) and `counts`; `timed_out` when it did not finish."""
+    `failed` (ids) and `counts`; `timed_out` when it did not finish. `paths`: the tests pytest
+    runs (default: all)."""
     with tempfile.TemporaryDirectory(prefix="desman-code-check-") as home_dir:
         home = Path(home_dir)
-        command = _command(check, python, home)
+        command = _command(check, python, home, paths)
         if command is None:
             return {"missing": True, "passed": False, "exit_code": None, "output": ""}
         read_only = [*evaluation._runtime(python), tree]
@@ -387,9 +482,7 @@ def run_check(check: Check, tree: Path, python: str, box: Sandbox) -> dict[str, 
         failed = sorted(
             {m.group(2) for line in done.stdout.splitlines() if (m := SUMMARY_LINE.match(line))}
         )
-        found["failed"] = failed[:FAILED_IDS]
-        if len(failed) > FAILED_IDS:
-            found["failed_cut"] = len(failed)
+        found["failed"] = failed  # in full: compared first, then cut (`_cut`)
         found["counts"] = _counts(done.stdout)
         # Finished: it ran the tests and said which failed (exit 1), or all passed (0).
         found["finished"] = not done.timed_out and done.exit_code in (0, 1)
@@ -421,6 +514,20 @@ def judge(base: dict[str, Any], candidate: dict[str, Any]) -> tuple[str, str | N
     candidate["new_failures"] = sorted(failed_now - failed_before)
     candidate["fixed"] = sorted(failed_before - failed_now)
     worse: list[str] = []
+    passed_before = old["pytest"].get("counts", {}).get("passed", 0)
+    passed_now = new["pytest"].get("counts", {}).get("passed", 0)
+    if (
+        new["pytest"].get("finished")
+        and passed_now + len(candidate["new_failures"]) < passed_before
+    ):
+        worse.append(f"fewer of HEAD's tests ran: {passed_now} passed, {passed_before} before")
+    extra = new.get("pytest_new")
+    if extra is not None:
+        if not extra.get("finished"):
+            worse.append("its new tests did not finish")
+        elif extra.get("failed"):
+            candidate["new_failures"] = sorted({*candidate["new_failures"], *extra["failed"]})
+            worse.append(f"{len(extra['failed'])} of its new test(s) fail")
     for check in ("ruff", "format", "mypy"):
         if old[check].get("missing"):
             continue
@@ -428,8 +535,8 @@ def judge(base: dict[str, Any], candidate: dict[str, Any]) -> tuple[str, str | N
             worse.append(f"{check} fails")
     if not new["pytest"].get("finished"):
         worse.append("pytest did not finish")
-    elif candidate["new_failures"]:
-        worse.append(f"{len(candidate['new_failures'])} test(s) fail that passed")
+    elif failed_now - failed_before:
+        worse.append(f"{len(failed_now - failed_before)} test(s) fail that passed")
     compared: str | None = None
     if candidate.get("bench") is None:
         worse.append("the benchmark did not finish")

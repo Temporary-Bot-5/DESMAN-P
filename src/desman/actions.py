@@ -1104,6 +1104,19 @@ def prepare_continuation(
         raise click.ClickException(t("A job lent by desman-global is not continued here."))
     if store.task_status(task_id) is TaskStatus.CANCELLED:
         raise click.ClickException(t("A cancelled task is not continued."))
+    if store.self_base(task_id) is not None:  # its proposal holds the diff it had (SC.2)
+        made = store.conn.execute(
+            "SELECT id FROM proposals WHERE task_id = ?", (task_id,)
+        ).fetchone()
+        if made is not None:
+            raise click.ClickException(
+                t(
+                    "Task {ref} already became proposal {id}: start a new change with "
+                    "desman run --self.",
+                    ref=store.short_id(task_id),
+                    id=made[0],
+                )
+            )
     last = [s for s in store.list_subtasks(task_id) if s.parent_id is None][-1]
     if last.status is not SubtaskStatus.DONE:  # new work starts from the result
         raise click.ClickException(

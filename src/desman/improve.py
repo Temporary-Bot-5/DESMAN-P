@@ -251,8 +251,8 @@ def spec(store: Store, since: str | None, config: Config | None = None) -> TaskS
             {"status": p.status.value, "changed": changed(p), "summary": p.summary}
             | settings_of(p)
             | evaluated(conn, p)
-            for p in proposals.listing(conn, EARLIER)
-            if p.status is not Status.ANALYSING and p.kind is proposals.Kind.PROMPT
+            for p in proposals.listing(conn, EARLIER, kind=proposals.Kind.PROMPT)
+            if p.status is not Status.ANALYSING
         ],
     }
     return TaskSpec(

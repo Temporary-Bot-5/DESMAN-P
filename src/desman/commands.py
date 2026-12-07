@@ -1884,6 +1884,8 @@ def _proposals_evaluate(ctx: Context, args: EvaluateArgs) -> Proposal:
         raise click.ClickException(t("Proposal {id} proposes nothing to evaluate.", id=found.id))
     if found.kind is proposals.Kind.CODE:
         line = proposals_cli.code_evaluation_line(found.id)
+        if args.real:
+            line += " " + t("The benchmark runs on your models and spends their quota.")
     elif args.real:
         line = t(
             "Evaluate proposal {id} on your models: the benchmark runs on the current version "

@@ -188,26 +188,23 @@ def plan_revert(
         ).split("\0")[:-1]
     )
     if selfcode.MIGRATIONS_FILE in files:
-        _schema_kept(conn, repo, head, last.commit)
+        _schema_kept(repo, last.commit)
     clean(repo, files)
     return Plan(proposal, "reverted", last, repo, head, branch, files, settings, left)
 
 
-def _schema_kept(conn: sqlite3.Connection, repo: Path, head: str, commit: str) -> None:
-    """The code a revert leaves can open the database: it knows every migration the database
-    has had. HEAD's migrations less those `commit` added (a change that added one, once run,
-    cannot be reverted by DESMAN)."""
+def _schema_kept(repo: Path, commit: str) -> None:
+    """A code proposal that added a migration is not reverted by DESMAN: every DESMAN command
+    opens the database with the new code, which runs the migration, so the code a revert
+    leaves could not open it. The person goes back with git and a backup of the database."""
 
     def count(revision: str) -> int | None:
         text = _git(repo, "show", f"{revision}:{selfcode.MIGRATIONS_FILE}").encode("utf-8")
         found = selfcode.migrations(text)
         return None if found is None else len(found.entries)
 
-    now, added, before = count(head), count(commit), count(f"{commit}^")
-    left = -1  # cannot be told: refused, the person reverts with git
-    if now is not None and added is not None and before is not None:
-        left = now - max(added - before, 0)
-    if conn.execute("PRAGMA user_version").fetchone()[0] > left:
+    added, before = count(commit), count(f"{commit}^")
+    if added is None or before is None or added > before:
         raise ApplyError(
             t("The database schema grew since this update; the older version could not open it.")
         )
