@@ -132,6 +132,7 @@ LISTED_SESSIONS = 20
 
 _EARLIER = "earlier"  # not a session id: those are uuid hex
 DECLINED = "declined"
+"""What `_self_task` returns when the person cancelled its window (not a failure)."""
 
 
 def self_checks_unavailable(sandbox: Sandbox) -> str | None:
@@ -139,9 +140,6 @@ def self_checks_unavailable(sandbox: Sandbox) -> str | None:
     if not sys.platform.startswith("linux"):
         return sys.platform
     return sandbox.unavailable()
-
-
-"""What `_self_task` returns when the person cancelled its window (not a failure)."""
 
 
 TERMINAL_COMMANDS = {
@@ -2259,10 +2257,10 @@ class Chat:
         main, _ = models.executor(WorkKind.CODE)
         try:
             with calls.for_(calls.Purpose(calls.Role.EXECUTOR, session_id=self.session_id)):
-                choices = getattr(main, "choices", None)
-        except ProviderError:  # no module left for the role: none to name
+                lineup = getattr(main, "choices", None)
+        except (ProviderError, router.NoProvider, ConfigError):  # none to name: the work says
             return None
-        return choices[0] if choices else None
+        return lineup[0] if lineup else None
 
     def _self_window(
         self,

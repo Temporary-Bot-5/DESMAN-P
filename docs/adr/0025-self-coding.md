@@ -125,11 +125,13 @@ the one `run --self` makes. After the retelling, code (not the model) tells the 
 each check the work ran on its copy, and the proposal the task became with `/proposals show`,
 `evaluate` and `apply`; a task that ends without a change says there is no proposal. The
 manual's `proposals` topic covers it (no new topic: each topic's name costs the turn prompt).
-The chat refuses a change where `check_desman` cannot run (not Linux, no bubblewrap). Code (no
-agent yet) writes the copy into a `staging-*` folder of the workspaces root before the
-transaction that creates the task, which only renames it into the new workspace (hundreds of
-writes would hold the database's write lock); a start killed midway leaves a folder swept after
-an hour. The task's goal stays the request: it is the proposal's summary.
+The chat refuses a change where `check_desman` cannot run (not Linux, no bubblewrap). Code, not
+on an agent's behalf (no agent has the task yet), writes the copy into a `staging-*` folder of
+the workspaces root before the transaction that creates the task, which only renames it into the
+new workspace (hundreds of writes would hold the database's write lock). A start killed while
+exporting leaves a staging folder, swept after an hour; one killed between the rename and the
+commit leaves a workspace folder without a task (not swept: a folder is never removed by
+guessing it has no task). The task's goal stays the request: it is the proposal's summary.
 
 ## 4. Tools DESMAN makes for itself (SC.4)
 

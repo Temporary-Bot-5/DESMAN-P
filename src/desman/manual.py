@@ -252,7 +252,7 @@ _TOPICS = (
     ),
     Topic(
         "proposals",
-        "proposed changes to DESMAN (prompts, its own code): evaluation, applying",
+        "Improvement Analyst; changes to DESMAN's prompts or code",
         "The Improvement Analyst studies what went wrong (failures, reviewers' feedback, "
         "plans that fell back to the template, stats totals) and proposes new texts for some "
         "prompts (a diff) or tuning settings (a `/tuning` command). It runs as an ordinary "
