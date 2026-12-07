@@ -38,11 +38,12 @@
 # How well models write code (L.7): the hidden tests, their run and the record of it.
 "bench_code.py" = "b82eaca6b51989764141a1de4ede334f20b1f888b78e93cf21dd60816f789edf"
 "bench_cli.py" = "b85f66b99fd645b1e0a666d5709b71ab9c3a3a4cad85a999cd26c31ac823d458"
-"evaluation.py" = "890547eb3b492806c88d429ca7cb2e24f0c475a05bad3902a1e3f5d533c9b862"
+"evaluation.py" = "0909b4eec50a8dcd854b80ecf00679965b59edce9c4453725485350df7afda70"
 # What a change to DESMAN's own code may touch (ADR 0025): checked by code, not the agent's.
 "selfcode.py" = "4f9ca6199f8599771bed57167868c6218cec5ade963bfc756023fb55b7c4d22c"
 # How a proposal is applied and reverted: only what the person confirmed, built by code.
-"applying.py" = "71ea010ea6102e6db663a48aed5ca284c9814bac1d555337d973d16edd366d77"
+"code_proposals.py" = "2ca14acc98621404e9c0c3409b268afbcb29fc0a772ce98fe8871cc728707060"
+"applying.py" = "c9007728e63d922792e10621cf3a42ff962e84e3a234d67729b6299f418af090"
 # desman-global (ADR 0004): the root of trust and the code that checks signatures by it,
 # records and requests alike, and the registry catalog checked by it.
 "net/root.pub" = "1212bec4b18e53e1025fd017bfe26f2a2416e5180cd262724e3a175594372a2d"

@@ -1774,7 +1774,6 @@ MESSAGES: dict[str, Forms] = {
     "Its last evaluation: {verdict}.": "Її остання оцінка: {verdict}.",
     "applied": "застосовано",
     "reverted": "відкочено",
-    "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures. Only you apply one (apply), and you can take it back (revert).": "Зміни промптів і порядку роботи DESMAN, які Improvement Analyst запропонував за відмовами. Застосовуєте їх лише ви (apply), і можете відкотити (revert).",
     "Take back PROPOSAL, applied before: a commit reverting its commit, and its settings as\nthey were (those you changed since are left as they are).": "Відкотити PROPOSAL, застосовану раніше: коміт, що відкочує її коміт, і попередні значення її налаштувань (ті, що ви змінили відтоді, лишаються як є).",
     "Apply PROPOSAL: its diff becomes a git commit of the checkout DESMAN runs from, on the\nbranch it is on, and its settings are changed. Nothing else is touched; if you have\nuncommitted changes in those files, nothing is done. Take it back with `revert`.": "Застосувати PROPOSAL: її diff стає git-комітом у чекауті, з якого запущено DESMAN, у поточній гілці, і змінюються її налаштування. Більше нічого не зачіпається; якщо в цих файлах є незакомічені зміни, нічого не робиться. Скасувати — `revert`.",
     "proposal {id} proposes nothing ({status})": "пропозиція {id} нічого не пропонує ({status})",
@@ -2576,5 +2575,27 @@ MESSAGES.update(
         "solved": "розв’язано",
         "unfinished": "не завершено",
         "{passed} passed, {failed} failed": "{passed} пройшло, {failed} не пройшло",
+    }
+)
+
+MESSAGES.update(
+    {
+        "proposal {id} names no files for its diff": "у пропозиції {id} не названо файлів для її diff",
+        "Proposal {id} changes DESMAN's code; it stays on this computer.": "Пропозиція {id} змінює код DESMAN; вона залишається на цьому комп’ютері.",
+        "Proposal {id} changes DESMAN's code: ruff, mypy and the whole test suite, then the benchmark, run on the current version and on the proposed one, each in a git worktree of its own. It can take an hour or more; nothing is applied.": "Пропозиція {id} змінює код DESMAN: ruff, mypy і весь набір тестів, потім бенчмарк запускаються на поточній версії та на запропонованій, кожна у власному git worktree. Це може тривати годину й довше; нічого не застосовується.",
+        "A change to DESMAN's code made by task {ref} on commit {commit}.": "Зміна коду DESMAN, зроблена завданням {ref} на коміті {commit}.",
+        "{n} file:": ("{n} файл:", "{n} файли:", "{n} файлів:"),
+        "not installed": "не встановлено",
+        "did not finish": "не завершилося",
+        "passes": "проходить",
+        "fails": "не проходить",
+        "Workers and chats already running keep the old code until they start again.": "Уже запущені воркери й чати використовують старий код, доки їх не перезапустять.",
+        "It changes existing tests: {files}. They judge it as they are now.": "Вона змінює наявні тести: {files}. Оцінюють її вони в теперішньому вигляді.",
+        "Tests that fail only on the proposed version: {tests}": "Тести, які не проходять лише на запропонованій версії: {tests}",
+        "Tests that pass only on the proposed version: {tests}": "Тести, які проходять лише на запропонованій версії: {tests}",
+        "Current version: {step}…": "Поточна версія: {step}…",
+        "Proposed version: {step}…": "Запропонована версія: {step}…",
+        "Tests it adds or changes: {files}": "Тести, які вона додає або змінює: {files}",
+        "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures, and changes to its code made by `desman run --self`. Only you apply one\n(apply), and you can take it back (revert).": "Зміни промптів і порядку роботи DESMAN, які Improvement Analyst запропонував за збоями, і зміни його коду, зроблені через `desman run --self`. Застосовуєте їх лише ви (apply), і можете відкотити (revert).",
     }
 )

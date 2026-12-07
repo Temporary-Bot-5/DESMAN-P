@@ -1,0 +1,452 @@
+"""Proposals of kind `code`: a self-change task's change to DESMAN's code, evaluated and applied
+only by the person (ROADMAP SC.2, ADR 0025 §2a, whose tables are the rules here).
+
+A self-change task that is done becomes a proposal (`adopt`): the diff code built when its
+result was handed in (`desman_change`), the commit its copy came from, the files. Nothing of it
+is the model's word.
+
+The proposed version is always made the same way (`build`), for an evaluation and for applying:
+in a fresh git worktree of HEAD, the diff applied by git, then checked so that what would run is
+exactly what the person reads: only the proposal's files changed, each a regular file, the diff
+built again by code from HEAD's files and the worktree's equal to the proposal's to the byte,
+and SC.1's refusals held against HEAD's own list of protected files and its migrations.
+
+An evaluation (`evaluate`) runs DESMAN's own checks on both versions under bubblewrap without
+network (ruff, ruff format, mypy, the whole pytest), then the benchmark (`desman.evaluation`). In
+the proposed version the existing test files the proposal changed or removed are put back as
+HEAD has them first: what judges the change is not the change's to rewrite.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import json
+import re
+import shutil
+import sqlite3
+import sys
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final, Literal
+
+from desman import bench, evaluation, selfcode
+from desman.config import Tuning
+from desman.core import proposals
+from desman.core.coordinator import SELF_CHANGE_KEY
+from desman.core.proposals import Evaluation, Kind, Proposal, Status
+from desman.core.sandbox import Limits, Sandbox, SandboxUnavailable
+from desman.core.states import TaskStatus
+from desman.core.store import Store
+
+Check = Literal["ruff", "format", "mypy", "pytest"]
+CHECKS: Final[tuple[Check, ...]] = ("ruff", "format", "mypy", "pytest")
+TIMEOUTS: Final[dict[Check, float]] = {
+    "ruff": 300.0,
+    "format": 300.0,
+    "mypy": 1200.0,
+    "pytest": 3600.0,
+}
+"""Seconds each check may take on one version."""
+OUTPUT_CHARS: Final = 2_000
+"""What is kept of a check's output (its end)."""
+FAILED_IDS: Final = 300
+"""The most failing test ids kept per version."""
+SUMMARY_LINE: Final = re.compile(r"^(FAILED|ERROR) (\S+)")
+COUNT: Final = re.compile(r"(\d+) (passed|failed|errors?|skipped|xfailed|xpassed|deselected)")
+
+
+class Refused(evaluation.EvaluationError):
+    """The proposed version cannot be made from this proposal on this HEAD (ADR 0025 §2a)."""
+
+
+# ── Where a proposal comes from ──────────────────────────────────────────────
+
+
+def adopt(store: Store) -> list[Proposal]:
+    """A proposal for every self-change task that is done and has none yet; returns the new
+    ones. A task that failed, was cancelled or is still running gets none."""
+    conn = store.conn
+    rows = conn.execute(
+        """SELECT id, goal, self_base FROM tasks
+           WHERE self_base IS NOT NULL AND id NOT IN (SELECT task_id FROM proposals)
+           ORDER BY created_at"""
+    ).fetchall()
+    made = []
+    for row in rows:
+        if store.task_status(row["id"]) is not TaskStatus.DONE:
+            continue
+        change = _accepted_change(conn, row["id"])
+        if change is None:
+            continue
+        diff, files = change.get("diff"), change.get("files")
+        if not isinstance(diff, str) or not diff or not isinstance(files, list):
+            continue
+        found = proposals.record_code(
+            conn,
+            row["id"],
+            summary=row["goal"],
+            details={"base": row["self_base"], "files": [str(f) for f in files], "task": row["id"]},
+            diff=diff,
+        )
+        if found is not None:
+            made.append(found)
+    return made
+
+
+def _accepted_change(conn: sqlite3.Connection, task_id: str) -> dict[str, Any] | None:
+    """`desman_change` of the task's newest accepted result that holds one: each hand-in is
+    compared with the whole copy, so the newest holds everything its task changed."""
+    row = conn.execute(
+        """SELECT json_extract(a.content_json, '$.' || ?) FROM subtasks s
+           JOIN artifacts a ON a.subtask_id = s.id AND a.attempt = s.accepted_attempt
+           WHERE s.task_id = ? AND s.status = 'done'
+             AND json_type(a.content_json, '$.' || ?) = 'object'
+           ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1""",
+        (SELF_CHANGE_KEY, task_id, SELF_CHANGE_KEY),
+    ).fetchone()
+    if row is None:
+        return None
+    value = json.loads(row[0])
+    return value if isinstance(value, dict) else None
+
+
+def is_code(proposal: Proposal) -> bool:
+    return proposal.kind is Kind.CODE
+
+
+def files_of(proposal: Proposal) -> list[str]:
+    return [str(f) for f in proposal.details.get("files", [])]
+
+
+# ── The proposed version ─────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Built:
+    """The proposed version made in a worktree."""
+
+    files: list[str]
+    """What it changes, adds or removes (relative to the checkout), sorted."""
+    changed_tests: list[str]
+    """Existing files under tests/ it changes or removes: put back for an evaluation."""
+    head_files: dict[str, bytes | None]
+    """HEAD's content of each changed file (None: HEAD has none)."""
+
+
+def build(repo: Path, tree: Path, proposal: Proposal, head: str) -> Built:
+    """Make the proposed version in `tree`, a fresh worktree of `head` (ADR 0025 §2a, rules
+    1–6). Raises `Refused` when a rule does not hold; then `tree` is to be thrown away."""
+    if not is_code(proposal) or proposal.status is not Status.PROPOSED or not proposal.diff:
+        raise Refused(f"proposal {proposal.id} is not a proposed change to the code")
+    base = str(proposal.details.get("base", ""))
+    files = sorted(set(files_of(proposal)))
+    if not re.fullmatch(r"[0-9a-f]{40}", base) or not files:
+        raise Refused("the proposal names no commit or no files")
+    try:  # 1: the commit it was made from
+        selfcode._git(repo, "cat-file", "-e", f"{base}^{{commit}}")
+    except selfcode.SelfCodeError as e:
+        raise Refused(f"commit {base[:12]}, which the proposal was made from, is not here") from e
+    try:
+        at_base, at_head = selfcode.snapshot(repo, base), selfcode.snapshot(repo, head)
+    except selfcode.SelfCodeError as e:
+        raise evaluation.EvaluationError(str(e)) from e
+    differ = [f for f in files if at_base.get(f) != at_head.get(f)]
+    if differ:  # 2
+        raise Refused(
+            f"{', '.join(differ)} changed since commit {base[:12]}, which the proposal was made "
+            "from: run the task again"
+        )
+    with tempfile.TemporaryDirectory(prefix="desman-patch-") as folder:
+        patch = Path(folder) / "change.diff"
+        patch.write_text(proposal.diff, encoding="utf-8", newline="")
+        try:  # 3
+            selfcode._git(tree, "apply", "--whitespace=nowarn", str(patch))
+        except selfcode.SelfCodeError as e:
+            raise Refused(f"the diff no longer applies: {e}") from e
+    status = selfcode._git(
+        tree, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored", "--no-renames"
+    ).decode("utf-8", "replace")
+    touched = {entry[3:] for entry in status.split("\0") if entry}
+    if touched != set(files):  # 4
+        raise Refused("the diff changes other files than it names")
+    after: dict[str, bytes] = {}
+    for name in files:
+        path = tree / name
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise Refused(f"{name}: not a regular file")
+        if path.is_file():
+            after[name] = path.read_bytes()
+    before = {f: at_head[f] for f in files if f in at_head}
+    if selfcode._diff(files, before, after) != proposal.diff:  # 5
+        raise Refused("the diff is not the one its files make")
+    never = selfcode.protected(at_head)
+    refused = [
+        reason
+        for name in files
+        if (reason := selfcode._refusal(name, before.get(name), after.get(name), never))
+    ]
+    if len(proposal.diff) > selfcode.MAX_DIFF_CHARS:
+        refused.append(f"the diff is longer than {selfcode.MAX_DIFF_CHARS} characters")
+    if refused:  # 6
+        raise Refused("; ".join(refused))
+    changed_tests = [f for f in files if f.startswith("tests/") and f in at_head]
+    return Built(files, changed_tests, {f: at_head.get(f) for f in files})
+
+
+def put_tests_back(tree: Path, built: Built) -> None:
+    """The existing test files as HEAD has them: the proposal's new tests stay."""
+    for name in built.changed_tests:
+        data = built.head_files[name]
+        assert data is not None
+        path = tree / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+
+# ── Evaluating ───────────────────────────────────────────────────────────────
+
+
+Step = Callable[[evaluation.Side, str], None]
+"""Told before each step runs: the version, and the check (or "benchmark")."""
+
+
+def evaluate(
+    conn: sqlite3.Connection,
+    proposal: Proposal,
+    *,
+    mode: bench.Mode,
+    tuning: Tuning,
+    provider: str | None = None,
+    model: str | None = None,
+    repo: Path | None = None,
+    python: str = sys.executable,
+    on_step: Step | None = None,
+    box: Sandbox | None = None,
+) -> Evaluation:
+    """Check both versions and record what was found (ADR 0025 §2a). Raises `EvaluationError`
+    (and records nothing) when the proposal cannot be evaluated here at all."""
+    if proposal.status is not Status.PROPOSED:
+        raise evaluation.EvaluationError(
+            f"proposal {proposal.id} proposes nothing ({proposal.status})"
+        )
+    repo = evaluation.repository() if repo is None else repo
+    commit = evaluation._git(repo, "rev-parse", "HEAD").strip()
+    problem = evaluation.isolation(box)
+    box = evaluation._sandbox() if box is None else box
+    if problem is not None:
+        raise evaluation.Unconfined(f"the checks cannot run confined here: {problem}")
+    folder = Path(tempfile.mkdtemp(prefix="desman-code-eval-"))
+    trees: list[Path] = []
+    try:
+        evaluation._probe_runtime(box, python, folder / "probe")
+        current, proposed = folder / "current", folder / "proposed"
+        for tree in (current, proposed):
+            trees.append(tree)
+            evaluation._git(repo, "worktree", "add", "--detach", str(tree), commit)
+        built = build(repo, proposed, proposal, commit)
+        put_tests_back(proposed, built)
+        sides: dict[evaluation.Side, dict[str, Any]] = {}
+        order: tuple[tuple[evaluation.Side, Path], ...] = (
+            ("base", current),
+            ("candidate", proposed),
+        )
+        for side, tree in order:
+            sides[side] = _side(
+                side, tree, folder, mode, tuning, provider, model, python, box, on_step
+            )
+        verdict, reason = judge(sides["base"], sides["candidate"])
+        sides["candidate"]["changed_tests"] = built.changed_tests
+        return proposals.record_evaluation(
+            conn,
+            proposal.id,
+            mode=mode,
+            commit=commit,
+            verdict=verdict,
+            reason=reason,
+            base=sides["base"],
+            candidate=sides["candidate"],
+        )
+    finally:
+        for tree in trees:
+            with contextlib.suppress(evaluation.EvaluationError):
+                evaluation._git(repo, "worktree", "remove", "--force", str(tree))
+        shutil.rmtree(folder, ignore_errors=True)
+        with contextlib.suppress(evaluation.EvaluationError):
+            evaluation._git(repo, "worktree", "prune")
+
+
+def _side(
+    side: evaluation.Side,
+    tree: Path,
+    folder: Path,
+    mode: bench.Mode,
+    tuning: Tuning,
+    provider: str | None,
+    model: str | None,
+    python: str,
+    box: Sandbox,
+    on_step: Step | None,
+) -> dict[str, Any]:
+    """One version's checks, then its benchmark."""
+    found: dict[str, Any] = {"checks": {}}
+    for check in CHECKS:
+        if on_step is not None:
+            on_step(side, check)
+        found["checks"][check] = run_check(check, tree, python, box)
+    if on_step is not None:
+        on_step(side, "benchmark")
+    try:
+        result = evaluation._run(
+            tree, folder, mode, tuning, provider=provider, model=model, python=python, box=box
+        )
+        found["bench"] = result.model_dump(mode="json")
+    except evaluation.RunFailed as e:
+        found["bench"] = None
+        found["bench_error"] = str(e)[:500]
+    return found
+
+
+def _command(check: Check, python: str, home: Path) -> list[str] | None:
+    if check in ("ruff", "format"):
+        ruff = selfcode._program("ruff")
+        if ruff is None:
+            return None
+        if check == "ruff":
+            return [str(ruff), "check", "--no-cache", "."]
+        return [str(ruff), "format", "--check", "--no-cache", "."]
+    if check == "mypy":
+        return [python, "-m", "mypy", "--cache-dir", str(home / "mypy")]
+    return [
+        python,
+        "-m",
+        "pytest",
+        "-q",
+        "--tb=no",
+        "-rfE",
+        "-o",
+        "addopts=",
+        "-p",
+        "no:cacheprovider",
+        "--continue-on-collection-errors",
+    ]
+
+
+def _limits(seconds: float) -> Limits:
+    """The whole suite of DESMAN: its temporary files, processes and output."""
+    return dataclasses.replace(
+        Limits(),
+        timeout=seconds,
+        cpu_seconds=int(seconds) * 2,
+        tmp_bytes=2 * 2**30,
+        memory_bytes=8 * 2**30,
+        file_bytes=256 * 2**20,
+        processes=256,
+        stdout_chars=2_000_000,
+        stderr_chars=20_000,
+    )
+
+
+def run_check(check: Check, tree: Path, python: str, box: Sandbox) -> dict[str, Any]:
+    """One check on one version: under bubblewrap, no network, the tree read-only, a home of its
+    own in memory. {passed, exit_code, output}; `missing` when ruff is not installed; pytest adds
+    `failed` (ids) and `counts`; `timed_out` when it did not finish."""
+    with tempfile.TemporaryDirectory(prefix="desman-code-check-") as home_dir:
+        home = Path(home_dir)
+        command = _command(check, python, home)
+        if command is None:
+            return {"missing": True, "passed": False, "exit_code": None, "output": ""}
+        read_only = [*evaluation._runtime(python), tree]
+        ruff = selfcode._program("ruff")
+        if ruff is not None:
+            read_only.append(ruff)
+        env = evaluation._python_env(home) | {"PYTHONPATH": str(tree / "src")}
+        try:
+            done = box.program(
+                command,
+                read_only=read_only,
+                writable=[],
+                scratch=[home],
+                env=env,
+                cwd=tree,
+                limits=_limits(TIMEOUTS[check]),
+            )
+        except (SandboxUnavailable, OSError) as e:
+            raise evaluation._unconfined(box, str(e)) from e
+    output = (done.stdout + ("\n" + done.stderr if done.stderr else "")).strip()
+    found: dict[str, Any] = {
+        "passed": done.exit_code == 0 and not done.timed_out,
+        "exit_code": done.exit_code,
+        "output": output[-OUTPUT_CHARS:],
+    }
+    if done.timed_out:
+        found["timed_out"] = True
+    if check == "pytest":
+        failed = sorted(
+            {m.group(2) for line in done.stdout.splitlines() if (m := SUMMARY_LINE.match(line))}
+        )
+        found["failed"] = failed[:FAILED_IDS]
+        if len(failed) > FAILED_IDS:
+            found["failed_cut"] = len(failed)
+        found["counts"] = _counts(done.stdout)
+        # Finished: it ran the tests and said which failed (exit 1), or all passed (0).
+        found["finished"] = not done.timed_out and done.exit_code in (0, 1)
+    return found
+
+
+def _counts(stdout: str) -> dict[str, int]:
+    lines = [line for line in stdout.strip().splitlines() if line.strip()]
+    counts: dict[str, int] = {}
+    for number, word in COUNT.findall(lines[-1] if lines else ""):
+        counts["errors" if word.startswith("error") else word] = int(number)
+    return counts
+
+
+def judge(base: dict[str, Any], candidate: dict[str, Any]) -> tuple[str, str | None]:
+    """The verdict and, for a failed evaluation, its reason (ADR 0025 §2a, the second table);
+    the comparison is put into `candidate`: `new_failures`, `fixed`, and `why` it is worse."""
+    old, new = base["checks"], candidate["checks"]
+    unfinished = [
+        c
+        for c in CHECKS
+        if old[c].get("timed_out") or (c == "pytest" and not old[c].get("finished"))
+    ]
+    if unfinished or base.get("bench") is None:
+        what = ", ".join(unfinished) or "benchmark"
+        return "failed", f"the current version's {what} did not finish"
+    failed_before = set(old["pytest"].get("failed", []))
+    failed_now = set(new["pytest"].get("failed", []))
+    candidate["new_failures"] = sorted(failed_now - failed_before)
+    candidate["fixed"] = sorted(failed_before - failed_now)
+    worse: list[str] = []
+    for check in ("ruff", "format", "mypy"):
+        if old[check].get("missing"):
+            continue
+        if old[check]["passed"] and not new[check]["passed"]:
+            worse.append(f"{check} fails")
+    if not new["pytest"].get("finished"):
+        worse.append("pytest did not finish")
+    elif candidate["new_failures"]:
+        worse.append(f"{len(candidate['new_failures'])} test(s) fail that passed")
+    compared: str | None = None
+    if candidate.get("bench") is None:
+        worse.append("the benchmark did not finish")
+    else:
+        compared = bench.compare(
+            bench.Result.model_validate(base["bench"]),
+            bench.Result.model_validate(candidate["bench"]),
+        )
+        if compared == "worse":
+            worse.append("the benchmark went worse")
+    if worse:  # the database keeps a reason for a failed evaluation only: this is the result's
+        candidate["why"] = worse
+        return "worse", None
+    gained = candidate["fixed"] or any(
+        not old[c].get("missing") and not old[c]["passed"] and new[c]["passed"]
+        for c in ("ruff", "format", "mypy")
+    )
+    if gained or compared == "better":
+        return "better", None
+    return "same", None

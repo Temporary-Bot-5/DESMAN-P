@@ -46,9 +46,17 @@ class Status(StrEnum):
     UNUSABLE = "unusable"
 
 
+class Kind(StrEnum):
+    PROMPT = "prompt"
+    """The Improvement Analyst's: prompt texts and settings (5.4)."""
+    CODE = "code"
+    """A self-change task's change to DESMAN's code (SC.2, ADR 0025)."""
+
+
 class Proposal(BaseModel):
     id: int
     task_id: str
+    kind: Kind = Kind.PROMPT
     created_at: str
     since: str | None
     """The start of the window the analysis read; None: all time."""
@@ -60,7 +68,8 @@ class Proposal(BaseModel):
     """Why the proposal is unusable."""
     details: dict[str, Any]
     """Proposed: `changes` (target, file, old and new value), `evidence`, `expected_effect`,
-    `base` (each changed file's SHA-256 when the diff was made)."""
+    `base` (each changed file's SHA-256 when the diff was made). A code proposal: `base` (the
+    commit its task's copy was exported from), `files` (the paths it changes), `task`."""
     diff: str | None
 
 
@@ -111,6 +120,32 @@ def adopt(conn: sqlite3.Connection) -> None:
 def _insert(conn: sqlite3.Connection, task_id: str, since: str | None) -> None:
     with db.transaction(conn):
         conn.execute("INSERT INTO proposals (task_id, since) VALUES (?, ?)", (task_id, since))
+
+
+def record_code(
+    conn: sqlite3.Connection, task_id: str, *, summary: str, details: dict[str, Any], diff: str
+) -> Proposal | None:
+    """A self-change task's change as a proposal of kind `code`, proposed at once; None when the
+    task already has a proposal (adopted by another process)."""
+    with db.transaction(conn):
+        cursor = conn.execute(
+            """INSERT INTO proposals (task_id, kind, status, settled_at, summary,
+                                      details_json, diff)
+               SELECT ?, 'code', 'proposed', ?, ?, ?, ?
+               WHERE NOT EXISTS (SELECT 1 FROM proposals WHERE task_id = ?)""",
+            (
+                task_id,
+                db.now_iso(),
+                summary,
+                json.dumps(details, ensure_ascii=False),
+                diff,
+                task_id,
+            ),
+        )
+    if cursor.rowcount != 1:
+        return None
+    assert cursor.lastrowid is not None
+    return get(conn, cursor.lastrowid)
 
 
 def settle(
@@ -168,6 +203,7 @@ def _proposal(row: sqlite3.Row) -> Proposal:
     return Proposal(
         id=row["id"],
         task_id=row["task_id"],
+        kind=Kind(row["kind"]),
         created_at=row["created_at"],
         since=row["since"],
         status=Status(row["status"]),

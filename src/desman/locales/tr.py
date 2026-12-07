@@ -1657,7 +1657,6 @@ MESSAGES: dict[str, Forms] = {
     "Its last evaluation: {verdict}.": "Son değerlendirmesi: {verdict}.",
     "applied": "uygulandı",
     "reverted": "geri alındı",
-    "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures. Only you apply one (apply), and you can take it back (revert).": "Improvement Analyst'in başarısızlıklardan yola çıkarak önerdiği, DESMAN'ın promptlarında ve iş akışında değişiklikler. Bir öneriyi yalnızca siz uygularsınız (apply) ve geri alabilirsiniz (revert).",
     "Take back PROPOSAL, applied before: a commit reverting its commit, and its settings as\nthey were (those you changed since are left as they are).": "Daha önce uygulanan PROPOSAL'ı geri al: commit'ini geri alan bir commit ve ayarlarının önceki değerleri (o zamandan beri değiştirdikleriniz olduğu gibi kalır).",
     "Apply PROPOSAL: its diff becomes a git commit of the checkout DESMAN runs from, on the\nbranch it is on, and its settings are changed. Nothing else is touched; if you have\nuncommitted changes in those files, nothing is done. Take it back with `revert`.": "PROPOSAL'ı uygula: diff'i, DESMAN'ın çalıştığı checkout'ta, bulunduğu dalda bir git commit'i olur ve ayarları değiştirilir. Başka hiçbir şeye dokunulmaz; bu dosyalarda commit edilmemiş değişiklikleriniz varsa hiçbir şey yapılmaz. `revert` ile geri alın.",
     "proposal {id} proposes nothing ({status})": "{id} numaralı öneri hiçbir şey önermiyor ({status})",
@@ -2429,5 +2428,27 @@ MESSAGES.update(
         "solved": "çözülen",
         "unfinished": "bitmedi",
         "{passed} passed, {failed} failed": "{passed} geçti, {failed} kaldı",
+    }
+)
+
+MESSAGES.update(
+    {
+        "proposal {id} names no files for its diff": "{id} numaralı öneri diff'i için dosya belirtmiyor",
+        "Proposal {id} changes DESMAN's code; it stays on this computer.": "{id} numaralı öneri DESMAN'ın kodunu değiştiriyor; bu bilgisayarda kalır.",
+        "Proposal {id} changes DESMAN's code: ruff, mypy and the whole test suite, then the benchmark, run on the current version and on the proposed one, each in a git worktree of its own. It can take an hour or more; nothing is applied.": "{id} numaralı öneri DESMAN'ın kodunu değiştiriyor: ruff, mypy ve tüm test takımı, ardından benchmark, mevcut sürümde ve önerilen sürümde, her biri kendi git worktree'sinde çalışır. Bir saat veya daha uzun sürebilir; hiçbir şey uygulanmaz.",
+        "A change to DESMAN's code made by task {ref} on commit {commit}.": "{ref} görevinin {commit} commit'i üzerinde yaptığı bir DESMAN kod değişikliği.",
+        "{n} file:": ("{n} dosya:",),
+        "not installed": "kurulu değil",
+        "did not finish": "bitmedi",
+        "passes": "geçiyor",
+        "fails": "başarısız",
+        "Workers and chats already running keep the old code until they start again.": "Zaten çalışan worker'lar ve sohbetler yeniden başlayana kadar eski kodu kullanır.",
+        "It changes existing tests: {files}. They judge it as they are now.": "Mevcut testleri değiştiriyor: {files}. Onu bu testlerin şimdiki hâli değerlendirir.",
+        "Tests that fail only on the proposed version: {tests}": "Yalnızca önerilen sürümde başarısız olan testler: {tests}",
+        "Tests that pass only on the proposed version: {tests}": "Yalnızca önerilen sürümde geçen testler: {tests}",
+        "Current version: {step}…": "Mevcut sürüm: {step}…",
+        "Proposed version: {step}…": "Önerilen sürüm: {step}…",
+        "Tests it adds or changes: {files}": "Eklediği veya değiştirdiği testler: {files}",
+        "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures, and changes to its code made by `desman run --self`. Only you apply one\n(apply), and you can take it back (revert).": "Improvement Analyst'in başarısızlıklardan önerdiği DESMAN istem ve iş akışı değişiklikleri ile `desman run --self` ile yapılan kod değişiklikleri. Birini yalnızca siz uygularsınız (apply) ve geri alabilirsiniz (revert).",
     }
 )

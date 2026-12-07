@@ -1655,7 +1655,6 @@ MESSAGES: dict[str, Forms] = {
     "Its last evaluation: {verdict}.": "最後の評価: {verdict}。",
     "applied": "適用済み",
     "reverted": "取り消し済み",
-    "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures. Only you apply one (apply), and you can take it back (revert).": "Improvement Analyst が失敗をもとに提案した、DESMAN のプロンプトと作業手順の変更。適用するのはあなただけ (apply) で、取り消すこともできます (revert)。",
     "Take back PROPOSAL, applied before: a commit reverting its commit, and its settings as\nthey were (those you changed since are left as they are).": "以前に適用した PROPOSAL を取り消す: そのコミットを取り消すコミットと、元の値に戻した設定（その後あなたが変更したものはそのまま）。",
     "Apply PROPOSAL: its diff becomes a git commit of the checkout DESMAN runs from, on the\nbranch it is on, and its settings are changed. Nothing else is touched; if you have\nuncommitted changes in those files, nothing is done. Take it back with `revert`.": "PROPOSAL を適用: その diff が、DESMAN を実行しているチェックアウトの現在のブランチ上の git コミットになり、その設定が変更されます。ほかには何も触れません。これらのファイルにコミットしていない変更があれば何もしません。取り消しは `revert`。",
     "proposal {id} proposes nothing ({status})": "提案 {id} は何も提案していません（{status}）",
@@ -2385,5 +2384,27 @@ MESSAGES.update(
         "solved": "解決",
         "unfinished": "未完了",
         "{passed} passed, {failed} failed": "{passed} 件成功、{failed} 件失敗",
+    }
+)
+
+MESSAGES.update(
+    {
+        "proposal {id} names no files for its diff": "提案 {id} は diff のファイルを示していません",
+        "Proposal {id} changes DESMAN's code; it stays on this computer.": "提案 {id} は DESMAN のコードを変更します。このコンピューターに留まります。",
+        "Proposal {id} changes DESMAN's code: ruff, mypy and the whole test suite, then the benchmark, run on the current version and on the proposed one, each in a git worktree of its own. It can take an hour or more; nothing is applied.": "提案 {id} は DESMAN のコードを変更します: ruff、mypy、テストスイート全体、続いてベンチマークを、現在のバージョンと提案されたバージョンでそれぞれ専用の git worktree で実行します。1 時間以上かかることがあります。何も適用されません。",
+        "A change to DESMAN's code made by task {ref} on commit {commit}.": "タスク {ref} がコミット {commit} 上で行った DESMAN のコード変更。",
+        "{n} file:": ("ファイル {n} 件:",),
+        "not installed": "未インストール",
+        "did not finish": "完了せず",
+        "passes": "合格",
+        "fails": "不合格",
+        "Workers and chats already running keep the old code until they start again.": "すでに動いているワーカーとチャットは、再起動するまで古いコードを使います。",
+        "It changes existing tests: {files}. They judge it as they are now.": "既存のテストを変更しています: {files}。判定には現在のままのテストを使います。",
+        "Tests that fail only on the proposed version: {tests}": "提案されたバージョンでのみ失敗するテスト: {tests}",
+        "Tests that pass only on the proposed version: {tests}": "提案されたバージョンでのみ合格するテスト: {tests}",
+        "Current version: {step}…": "現在のバージョン: {step}…",
+        "Proposed version: {step}…": "提案されたバージョン: {step}…",
+        "Tests it adds or changes: {files}": "追加または変更するテスト: {files}",
+        "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures, and changes to its code made by `desman run --self`. Only you apply one\n(apply), and you can take it back (revert).": "Improvement Analyst が失敗から提案した DESMAN のプロンプトと作業手順の変更、および `desman run --self` によるコードの変更。適用するのはあなただけで (apply)、元に戻せます (revert)。",
     }
 )

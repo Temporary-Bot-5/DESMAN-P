@@ -73,6 +73,11 @@ src/desman/
 │                  #   mypy, pytest under bwrap) for those tasks only; on hand-in code builds the
 │                  #   diff and refuses protected files, policy.toml, old migrations, other
 │                  #   areas, binaries. Applies nothing. Protected
+├── code_proposals.py # A done `run --self` task → proposal of kind code (SC.2, ADR 0025 §2a);
+│                  #   builds the proposed version in a worktree of HEAD (git apply, then the
+│                  #   rules 1–6 checked); evaluates it: ruff, format, mypy, whole pytest (HEAD's
+│                  #   old tests put back) and the benchmark on both versions under bwrap.
+│                  #   Protected
 ├── applying.py    # `proposals apply|revert` (5.6): only the person's command; the diff becomes a
 │                  #   git commit built by code in a worktree (as evaluation builds it), then the
 │                  #   checkout fast-forwarded; settings into `tuning`; revert = `git revert` the

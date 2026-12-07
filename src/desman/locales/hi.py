@@ -1720,7 +1720,6 @@ MESSAGES: dict[str, Forms] = {
     "Its last evaluation: {verdict}.": "इसका पिछला मूल्यांकन: {verdict}।",
     "applied": "लागू",
     "reverted": "वापस लिया गया",
-    "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures. Only you apply one (apply), and you can take it back (revert).": "DESMAN के prompts और कार्य-प्रवाह में बदलाव, जो Improvement Analyst ने विफलताओं से प्रस्तावित किए। इन्हें केवल आप लागू करते हैं (apply), और वापस ले सकते हैं (revert)।",
     "Take back PROPOSAL, applied before: a commit reverting its commit, and its settings as\nthey were (those you changed since are left as they are).": "पहले लागू किया गया PROPOSAL वापस लें: उसके commit को वापस लेने वाला commit, और उसकी settings पहले जैसी (जो आपने बाद में बदलीं, वे वैसी ही रहती हैं)।",
     "Apply PROPOSAL: its diff becomes a git commit of the checkout DESMAN runs from, on the\nbranch it is on, and its settings are changed. Nothing else is touched; if you have\nuncommitted changes in those files, nothing is done. Take it back with `revert`.": "PROPOSAL लागू करें: उसका diff उस checkout में, जहाँ से DESMAN चलता है, मौजूदा branch पर एक git commit बन जाता है, और उसकी settings बदली जाती हैं। और कुछ नहीं छुआ जाता; अगर इन फ़ाइलों में आपके uncommitted बदलाव हैं, तो कुछ नहीं होता। `revert` से वापस लें।",
     "proposal {id} proposes nothing ({status})": "प्रस्ताव {id} कुछ प्रस्तावित नहीं करता ({status})",
@@ -2520,5 +2519,27 @@ MESSAGES.update(
         "solved": "हल हुए",
         "unfinished": "अधूरा",
         "{passed} passed, {failed} failed": "{passed} पास, {failed} फ़ेल",
+    }
+)
+
+MESSAGES.update(
+    {
+        "proposal {id} names no files for its diff": "प्रस्ताव {id} अपने diff के लिए कोई फ़ाइल नहीं बताता",
+        "Proposal {id} changes DESMAN's code; it stays on this computer.": "प्रस्ताव {id} DESMAN का कोड बदलता है; यह इसी कंप्यूटर पर रहता है।",
+        "Proposal {id} changes DESMAN's code: ruff, mypy and the whole test suite, then the benchmark, run on the current version and on the proposed one, each in a git worktree of its own. It can take an hour or more; nothing is applied.": "प्रस्ताव {id} DESMAN का कोड बदलता है: ruff, mypy और पूरा टेस्ट सूट, फिर बेंचमार्क, मौजूदा संस्करण और प्रस्तावित संस्करण पर चलते हैं, हर एक अपने git worktree में। इसमें एक घंटा या उससे ज़्यादा लग सकता है; कुछ भी लागू नहीं होता।",
+        "A change to DESMAN's code made by task {ref} on commit {commit}.": "कार्य {ref} द्वारा कमिट {commit} पर किया गया DESMAN के कोड का बदलाव।",
+        "{n} file:": ("{n} फ़ाइल:", "{n} फ़ाइलें:"),
+        "not installed": "इंस्टॉल नहीं",
+        "did not finish": "पूरा नहीं हुआ",
+        "passes": "पास",
+        "fails": "फ़ेल",
+        "Workers and chats already running keep the old code until they start again.": "पहले से चल रहे वर्कर और चैट दोबारा शुरू होने तक पुराना कोड रखते हैं।",
+        "It changes existing tests: {files}. They judge it as they are now.": "यह मौजूदा टेस्ट बदलता है: {files}। वे इसे अपने अभी के रूप में जाँचते हैं।",
+        "Tests that fail only on the proposed version: {tests}": "जो टेस्ट केवल प्रस्तावित संस्करण पर फ़ेल होते हैं: {tests}",
+        "Tests that pass only on the proposed version: {tests}": "जो टेस्ट केवल प्रस्तावित संस्करण पर पास होते हैं: {tests}",
+        "Current version: {step}…": "मौजूदा संस्करण: {step}…",
+        "Proposed version: {step}…": "प्रस्तावित संस्करण: {step}…",
+        "Tests it adds or changes: {files}": "यह जो टेस्ट जोड़ता या बदलता है: {files}",
+        "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures, and changes to its code made by `desman run --self`. Only you apply one\n(apply), and you can take it back (revert).": "DESMAN के प्रॉम्प्ट और कार्यप्रवाह में बदलाव जो Improvement Analyst ने विफलताओं से प्रस्तावित किए, और `desman run --self` से किए गए उसके कोड के बदलाव। कोई प्रस्ताव केवल आप लागू करते हैं (apply), और आप उसे वापस ले सकते हैं (revert)।",
     }
 )

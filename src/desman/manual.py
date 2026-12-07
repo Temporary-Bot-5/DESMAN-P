@@ -259,14 +259,13 @@ _TOPICS = (
         "tuning (given as a `/tuning` command). It runs as an ordinary task without "
         "tools when the person asks (`/proposals analyze`), never on protected files, "
         "keys or permissions. Its outcome: proposed, nothing (no change worth making) or "
-        "unusable. `/proposals list` and `/proposals show N` show proposals; a "
-        "proposal never changes once made.\n"
+        "unusable. `/proposals list` and `/proposals show N` show them; a proposal never "
+        "changes.\n"
         "`/proposals evaluate N` runs a fixed benchmark on the current version and on it "
         "with the proposal, each in a separate copy of the source, and says which went "
         "better; by default on a scripted fake model, with real on the person's models "
-        "(spends their quota). Each runs under "
-        "bubblewrap, without the person's files (Linux only). The analyst sees "
-        "how earlier proposals did.\n"
+        "(spends their quota). Each runs under bubblewrap, without the person's files "
+        "(Linux only).\n"
         "Nothing is applied by DESMAN itself: only the person applies a proposal, with "
         "`/proposals apply N` (in the chat after confirming in a window). Its diff "
         "becomes a git commit of the checkout DESMAN runs from, on its branch, and its "
@@ -274,8 +273,9 @@ _TOPICS = (
         "Running workers and chats keep the old prompts until restarted. "
         "`/proposals revert N` takes it back: a commit reverting that one, and the "
         "settings as they were (unless the person changed them since).\n"
-        "In a terminal, desman run --self GOAL changes DESMAN code on a copy, checks it "
-        "and hands in a diff made by code (change.diff); not applied yet.",
+        "desman run --self GOAL (terminal) changes DESMAN code on a copy; done, it is a code "
+        "proposal: evaluate runs ruff, mypy, all tests (old ones unchanged) and the benchmark "
+        "on both versions.",
     ),
     Topic(
         "chat",

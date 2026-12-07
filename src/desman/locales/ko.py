@@ -1653,7 +1653,6 @@ MESSAGES: dict[str, Forms] = {
     "Its last evaluation: {verdict}.": "마지막 평가: {verdict}.",
     "applied": "적용됨",
     "reverted": "되돌려짐",
-    "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures. Only you apply one (apply), and you can take it back (revert).": "Improvement Analyst가 실패를 바탕으로 제안한 DESMAN의 프롬프트와 작업 흐름 변경입니다. 적용은 당신만 할 수 있고(apply), 되돌릴 수도 있습니다(revert).",
     "Take back PROPOSAL, applied before: a commit reverting its commit, and its settings as\nthey were (those you changed since are left as they are).": "이전에 적용한 PROPOSAL 되돌리기: 그 커밋을 되돌리는 커밋과 원래 값으로 돌린 설정(그 뒤 직접 바꾼 것은 그대로 둡니다).",
     "Apply PROPOSAL: its diff becomes a git commit of the checkout DESMAN runs from, on the\nbranch it is on, and its settings are changed. Nothing else is touched; if you have\nuncommitted changes in those files, nothing is done. Take it back with `revert`.": "PROPOSAL 적용: 그 diff가 DESMAN이 실행되는 체크아웃의 현재 브랜치에 git 커밋이 되고, 그 설정이 바뀝니다. 다른 것은 건드리지 않습니다. 그 파일들에 커밋하지 않은 변경이 있으면 아무것도 하지 않습니다. 되돌리려면 `revert`.",
     "proposal {id} proposes nothing ({status})": "제안 {id}은(는) 아무것도 제안하지 않습니다 ({status})",
@@ -2397,5 +2396,27 @@ MESSAGES.update(
         "solved": "해결",
         "unfinished": "미완료",
         "{passed} passed, {failed} failed": "{passed}개 통과, {failed}개 실패",
+    }
+)
+
+MESSAGES.update(
+    {
+        "proposal {id} names no files for its diff": "제안 {id}에는 diff의 파일이 지정되어 있지 않습니다",
+        "Proposal {id} changes DESMAN's code; it stays on this computer.": "제안 {id}은(는) DESMAN의 코드를 변경합니다. 이 컴퓨터에만 남습니다.",
+        "Proposal {id} changes DESMAN's code: ruff, mypy and the whole test suite, then the benchmark, run on the current version and on the proposed one, each in a git worktree of its own. It can take an hour or more; nothing is applied.": "제안 {id}은(는) DESMAN의 코드를 변경합니다: ruff, mypy, 전체 테스트 모음, 그다음 벤치마크를 현재 버전과 제안된 버전에서 각각 별도의 git worktree로 실행합니다. 한 시간 이상 걸릴 수 있으며, 아무것도 적용되지 않습니다.",
+        "A change to DESMAN's code made by task {ref} on commit {commit}.": "작업 {ref}이(가) 커밋 {commit}에서 만든 DESMAN 코드 변경.",
+        "{n} file:": ("파일 {n}개:",),
+        "not installed": "설치되지 않음",
+        "did not finish": "끝나지 않음",
+        "passes": "통과",
+        "fails": "실패",
+        "Workers and chats already running keep the old code until they start again.": "이미 실행 중인 워커와 채팅은 다시 시작할 때까지 이전 코드를 사용합니다.",
+        "It changes existing tests: {files}. They judge it as they are now.": "기존 테스트를 변경합니다: {files}. 평가에는 지금 상태의 테스트를 사용합니다.",
+        "Tests that fail only on the proposed version: {tests}": "제안된 버전에서만 실패하는 테스트: {tests}",
+        "Tests that pass only on the proposed version: {tests}": "제안된 버전에서만 통과하는 테스트: {tests}",
+        "Current version: {step}…": "현재 버전: {step}…",
+        "Proposed version: {step}…": "제안된 버전: {step}…",
+        "Tests it adds or changes: {files}": "추가하거나 변경하는 테스트: {files}",
+        "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures, and changes to its code made by `desman run --self`. Only you apply one\n(apply), and you can take it back (revert).": "Improvement Analyst가 실패를 바탕으로 제안한 DESMAN 프롬프트와 작업 흐름 변경, 그리고 `desman run --self`로 만든 코드 변경. 적용은 당신만 할 수 있고(apply), 되돌릴 수 있습니다(revert).",
     }
 )

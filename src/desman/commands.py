@@ -1882,7 +1882,9 @@ def _proposals_evaluate(ctx: Context, args: EvaluateArgs) -> Proposal:
     found = proposals_cli.find(ctx.store, args.proposal)
     if found.status is not proposals.Status.PROPOSED:
         raise click.ClickException(t("Proposal {id} proposes nothing to evaluate.", id=found.id))
-    if args.real:
+    if found.kind is proposals.Kind.CODE:
+        line = proposals_cli.code_evaluation_line(found.id)
+    elif args.real:
         line = t(
             "Evaluate proposal {id} on your models: the benchmark runs on the current version "
             "and on the proposed one, each in a git worktree of its own. It spends model calls; "

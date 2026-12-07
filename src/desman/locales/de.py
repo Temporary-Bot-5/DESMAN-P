@@ -1726,7 +1726,6 @@ MESSAGES: dict[str, Forms] = {
     "Its last evaluation: {verdict}.": "Seine letzte Bewertung: {verdict}.",
     "applied": "angewendet",
     "reverted": "zurückgenommen",
-    "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures. Only you apply one (apply), and you can take it back (revert).": "Änderungen an DESMANs Prompts und Arbeitsablauf, die der Improvement Analyst aus den Fehlschlägen vorgeschlagen hat. Nur du wendest einen an (apply), und du kannst ihn zurücknehmen (revert).",
     "Take back PROPOSAL, applied before: a commit reverting its commit, and its settings as\nthey were (those you changed since are left as they are).": "PROPOSAL zurücknehmen, das zuvor angewendet wurde: ein Commit, der seinen Commit zurücknimmt, und seine Einstellungen wie vorher (die du seitdem geändert hast, bleiben, wie sie sind).",
     "Apply PROPOSAL: its diff becomes a git commit of the checkout DESMAN runs from, on the\nbranch it is on, and its settings are changed. Nothing else is touched; if you have\nuncommitted changes in those files, nothing is done. Take it back with `revert`.": "PROPOSAL anwenden: sein Diff wird ein git-Commit im Checkout, aus dem DESMAN läuft, auf dem aktuellen Branch, und seine Einstellungen werden geändert. Sonst wird nichts angefasst; hast du nicht committete Änderungen in diesen Dateien, passiert nichts. Zurücknehmen mit `revert`.",
     "proposal {id} proposes nothing ({status})": "Vorschlag {id} schlägt nichts vor ({status})",
@@ -2532,5 +2531,27 @@ MESSAGES.update(
         "solved": "gelöst",
         "unfinished": "nicht beendet",
         "{passed} passed, {failed} failed": "{passed} bestanden, {failed} fehlgeschlagen",
+    }
+)
+
+MESSAGES.update(
+    {
+        "proposal {id} names no files for its diff": "Vorschlag {id} nennt keine Dateien für seinen Diff",
+        "Proposal {id} changes DESMAN's code; it stays on this computer.": "Vorschlag {id} ändert DESMANs Code; er bleibt auf diesem Computer.",
+        "Proposal {id} changes DESMAN's code: ruff, mypy and the whole test suite, then the benchmark, run on the current version and on the proposed one, each in a git worktree of its own. It can take an hour or more; nothing is applied.": "Vorschlag {id} ändert DESMANs Code: ruff, mypy und die ganze Testsuite, danach der Benchmark laufen auf der aktuellen und auf der vorgeschlagenen Version, jede in einem eigenen git worktree. Das kann eine Stunde oder länger dauern; nichts wird angewendet.",
+        "A change to DESMAN's code made by task {ref} on commit {commit}.": "Eine Änderung an DESMANs Code, gemacht von Aufgabe {ref} auf Commit {commit}.",
+        "{n} file:": ("{n} Datei:", "{n} Dateien:"),
+        "not installed": "nicht installiert",
+        "did not finish": "nicht beendet",
+        "passes": "besteht",
+        "fails": "scheitert",
+        "Workers and chats already running keep the old code until they start again.": "Bereits laufende Worker und Chats behalten den alten Code, bis sie neu starten.",
+        "It changes existing tests: {files}. They judge it as they are now.": "Er ändert vorhandene Tests: {files}. Diese beurteilen ihn so, wie sie jetzt sind.",
+        "Tests that fail only on the proposed version: {tests}": "Tests, die nur in der vorgeschlagenen Version scheitern: {tests}",
+        "Tests that pass only on the proposed version: {tests}": "Tests, die nur in der vorgeschlagenen Version bestehen: {tests}",
+        "Current version: {step}…": "Aktuelle Version: {step}…",
+        "Proposed version: {step}…": "Vorgeschlagene Version: {step}…",
+        "Tests it adds or changes: {files}": "Tests, die er hinzufügt oder ändert: {files}",
+        "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures, and changes to its code made by `desman run --self`. Only you apply one\n(apply), and you can take it back (revert).": "Änderungen an DESMANs Prompts und Arbeitsablauf, die der Improvement Analyst aus den Fehlschlägen vorgeschlagen hat, und Änderungen an seinem Code aus `desman run --self`. Nur du wendest einen an (apply), und du kannst ihn zurücknehmen (revert).",
     }
 )

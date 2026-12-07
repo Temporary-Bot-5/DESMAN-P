@@ -1726,7 +1726,6 @@ MESSAGES: dict[str, Forms] = {
     "Its last evaluation: {verdict}.": "Sa dernière évaluation : {verdict}.",
     "applied": "appliquée",
     "reverted": "annulée",
-    "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures. Only you apply one (apply), and you can take it back (revert).": "Modifications des prompts et du déroulement du travail de DESMAN que l'Improvement Analyst a proposées à partir des échecs. Vous seul en appliquez une (apply), et pouvez l'annuler (revert).",
     "Take back PROPOSAL, applied before: a commit reverting its commit, and its settings as\nthey were (those you changed since are left as they are).": "Annuler PROPOSAL, appliquée auparavant : un commit annulant son commit, et ses réglages tels qu'ils étaient (ceux que vous avez changés depuis restent tels quels).",
     "Apply PROPOSAL: its diff becomes a git commit of the checkout DESMAN runs from, on the\nbranch it is on, and its settings are changed. Nothing else is touched; if you have\nuncommitted changes in those files, nothing is done. Take it back with `revert`.": "Appliquer PROPOSAL : son diff devient un commit git du checkout d'où DESMAN s'exécute, sur sa branche actuelle, et ses réglages sont modifiés. Rien d'autre n'est touché ; si vous avez des modifications non commitées dans ces fichiers, rien n'est fait. L'annuler avec `revert`.",
     "proposal {id} proposes nothing ({status})": "la proposition {id} ne propose rien ({status})",
@@ -2539,5 +2538,27 @@ MESSAGES.update(
         "solved": "résolues",
         "unfinished": "inachevée",
         "{passed} passed, {failed} failed": "{passed} réussis, {failed} échoués",
+    }
+)
+
+MESSAGES.update(
+    {
+        "proposal {id} names no files for its diff": "la proposition {id} ne nomme aucun fichier pour son diff",
+        "Proposal {id} changes DESMAN's code; it stays on this computer.": "La proposition {id} modifie le code de DESMAN ; elle reste sur cet ordinateur.",
+        "Proposal {id} changes DESMAN's code: ruff, mypy and the whole test suite, then the benchmark, run on the current version and on the proposed one, each in a git worktree of its own. It can take an hour or more; nothing is applied.": "La proposition {id} modifie le code de DESMAN : ruff, mypy et toute la suite de tests, puis le benchmark, s’exécutent sur la version actuelle et sur la version proposée, chacune dans son propre git worktree. Cela peut prendre une heure ou plus ; rien n’est appliqué.",
+        "A change to DESMAN's code made by task {ref} on commit {commit}.": "Une modification du code de DESMAN faite par la tâche {ref} sur le commit {commit}.",
+        "{n} file:": ("{n} fichier :", "{n} fichiers :"),
+        "not installed": "non installé",
+        "did not finish": "n’a pas fini",
+        "passes": "réussit",
+        "fails": "échoue",
+        "Workers and chats already running keep the old code until they start again.": "Les workers et chats déjà lancés gardent l’ancien code jusqu’à leur redémarrage.",
+        "It changes existing tests: {files}. They judge it as they are now.": "Elle modifie des tests existants : {files}. Ils la jugent tels qu’ils sont maintenant.",
+        "Tests that fail only on the proposed version: {tests}": "Tests qui échouent seulement sur la version proposée : {tests}",
+        "Tests that pass only on the proposed version: {tests}": "Tests qui réussissent seulement sur la version proposée : {tests}",
+        "Current version: {step}…": "Version actuelle : {step}…",
+        "Proposed version: {step}…": "Version proposée : {step}…",
+        "Tests it adds or changes: {files}": "Tests qu’elle ajoute ou modifie : {files}",
+        "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures, and changes to its code made by `desman run --self`. Only you apply one\n(apply), and you can take it back (revert).": "Modifications des prompts et du déroulement du travail de DESMAN proposées par l’Improvement Analyst à partir des échecs, et modifications de son code faites par `desman run --self`. Vous seul en appliquez une (apply), et vous pouvez l’annuler (revert).",
     }
 )
