@@ -2382,3 +2382,21 @@ MESSAGES.update(
         "Tests it adds: {files}": "它新增的测试：{files}",
     }
 )
+MESSAGES.update(
+    {
+        "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "对 DESMAN 自身代码的修改：工作会得到这个 DESMAN 的一份副本，并交回在副本上检查过的修改。在你应用它的提案之前，不会对你的 DESMAN 做任何改动。",
+        "Checks the work ran last on its copy: {checks}.": "工作最后在其副本上运行的检查：{checks}。",
+        "Free models do the work, first {provider}/{model}.": "由免费模型完成工作，首先是 {provider}/{model}。",
+        "From commit {commit}.": "基于提交 {commit}。",
+        "Or one master model does it whole: {provider}/{model}": "或者由一个主模型完成全部工作：{provider}/{model}",
+        "Proposal {id} holds this change of DESMAN's code ({files}). Nothing is applied until you apply it: /proposals show {id} shows the diff, /proposals evaluate {id} runs the whole test suite and the benchmark on it, /proposals apply {id} applies it.": "提案 {id} 包含对 DESMAN 代码的这一修改（{files}）。在你应用之前不会改动任何东西：/proposals show {id} 显示 diff，/proposals evaluate {id} 在其上运行全部测试和基准测试，/proposals apply {id} 应用它。",
+        "Start this change of DESMAN?": "开始对 DESMAN 的这一修改？",
+        "Start with free models": "使用免费模型开始",
+        "Start with the master module": "使用主模块开始",
+        "Task {ref} left no change of DESMAN's code to apply, so there is no proposal.": "任务 {ref} 没有留下可应用的 DESMAN 代码修改，因此没有提案。",
+        "Task {ref} started: {title} (a change to DESMAN's own code).": "任务 {ref} 已开始：{title}（对 DESMAN 自身代码的修改）。",
+        "Task {ref} started: {title} (a change to DESMAN's own code). I will tell you here when it is done.": "任务 {ref} 已开始：{title}（对 DESMAN 自身代码的修改）。完成后我会在这里告诉你。",
+        "{check} failed": "{check} 未通过",
+        "{check} passed": "{check} 通过",
+    }
+)

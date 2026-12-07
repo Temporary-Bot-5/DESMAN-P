@@ -252,30 +252,27 @@ _TOPICS = (
     ),
     Topic(
         "proposals",
-        "the Improvement Analyst, its proposed changes and their evaluation",
+        "proposed changes to DESMAN (prompts, its own code): evaluation, applying",
         "The Improvement Analyst studies what went wrong (failures, reviewers' feedback, "
-        "plans that fell back to the template, the totals of stats) and proposes a change to "
-        "DESMAN: new texts for some of its prompts (shown as a diff), or settings of the "
-        "tuning (given as a `/tuning` command). It runs as an ordinary task without "
-        "tools when the person asks (`/proposals analyze`), never on protected files, "
-        "keys or permissions. Its outcome: proposed, nothing (no change worth making) or "
-        "unusable. `/proposals list` and `/proposals show N` show them; a proposal never "
-        "changes.\n"
-        "`/proposals evaluate N` runs a fixed benchmark on the current version and on it "
-        "with the proposal, each in a separate copy of the source, and says which went "
-        "better; by default on a scripted fake model, with real on the person's models "
-        "(spends their quota). Each runs under bubblewrap, without the person's files "
-        "(Linux only).\n"
-        "Nothing is applied by DESMAN itself: only the person applies a proposal, with "
-        "`/proposals apply N` (in the chat after confirming in a window). Its diff "
-        "becomes a git commit of the checkout DESMAN runs from, on its branch, and its "
-        "settings are changed; refused if those files have uncommitted changes. "
-        "Running workers and chats keep the old prompts until restarted. "
-        "`/proposals revert N` takes it back: a commit reverting that one, and the "
-        "settings as they were (unless the person changed them since).\n"
-        "desman run --self GOAL (terminal) changes DESMAN code on a copy; done, it is a code "
-        "proposal: evaluate runs ruff, mypy, all tests (old ones unchanged) and the benchmark "
-        "on both versions.",
+        "plans that fell back to the template, stats totals) and proposes new texts for some "
+        "prompts (a diff) or tuning settings (a `/tuning` command). It runs as an ordinary "
+        "task without tools when asked (`/proposals analyze`), never on protected files, keys "
+        "or permissions. Outcome: proposed, nothing or unusable. `/proposals list`, "
+        "`/proposals show N`; a proposal never changes.\n"
+        "`/proposals evaluate N` runs a fixed benchmark on the current version and with the "
+        "proposal, each in its own copy of the source under bubblewrap without the person's "
+        "files (Linux only), and says which went better; a scripted fake model by default, "
+        "real on the person's models (spends quota).\n"
+        "Only the person applies: `/proposals apply N` (in the chat after a window) makes its "
+        "diff a git commit of DESMAN's checkout and changes its settings; refused if those "
+        "files have uncommitted changes. Running workers and chats keep old prompts until "
+        "restarted. `/proposals revert N` reverts that commit and the settings (unless "
+        "changed since).\n"
+        'DESMAN\'s own code: ask in the chat ("fix X in DESMAN") or `desman run --self GOAL`. '
+        "A window shows the request, commit and models (free or the master module) first. "
+        "The work changes a copy and checks it; done, it is a code proposal, named in the "
+        "chat with its checks. Evaluate then runs ruff, mypy, all tests (old ones unchanged) "
+        "and the benchmark on both versions; only apply changes DESMAN.",
     ),
     Topic(
         "chat",

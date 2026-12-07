@@ -2841,3 +2841,21 @@ MESSAGES.update(
         "Tests it adds: {files}": "Тесты, которые оно добавляет: {files}",
     }
 )
+MESSAGES.update(
+    {
+        "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "Изменение собственного кода DESMAN: работа получает копию этого DESMAN и сдаёт изменение, проверенное на ней. К вашему DESMAN ничего не применяется, пока вы не примените его предложение.",
+        "Checks the work ran last on its copy: {checks}.": "Проверки, которые работа запускала на своей копии последними: {checks}.",
+        "Free models do the work, first {provider}/{model}.": "Работают бесплатные модели, первая — {provider}/{model}.",
+        "From commit {commit}.": "От коммита {commit}.",
+        "Or one master model does it whole: {provider}/{model}": "Или всё делает одна мастер-модель: {provider}/{model}",
+        "Proposal {id} holds this change of DESMAN's code ({files}). Nothing is applied until you apply it: /proposals show {id} shows the diff, /proposals evaluate {id} runs the whole test suite and the benchmark on it, /proposals apply {id} applies it.": "Предложение {id} содержит это изменение кода DESMAN ({files}). Ничего не применяется, пока вы его не примените: /proposals show {id} покажет diff, /proposals evaluate {id} прогонит на нём все тесты и бенчмарк, /proposals apply {id} применит его.",
+        "Start this change of DESMAN?": "Начать это изменение DESMAN?",
+        "Start with free models": "Начать с бесплатными моделями",
+        "Start with the master module": "Начать с мастер-модулем",
+        "Task {ref} left no change of DESMAN's code to apply, so there is no proposal.": "Задача {ref} не оставила изменения кода DESMAN, которое можно применить, поэтому предложения нет.",
+        "Task {ref} started: {title} (a change to DESMAN's own code).": "Задача {ref} начата: {title} (изменение собственного кода DESMAN).",
+        "Task {ref} started: {title} (a change to DESMAN's own code). I will tell you here when it is done.": "Задача {ref} начата: {title} (изменение собственного кода DESMAN). Я скажу здесь, когда она будет готова.",
+        "{check} failed": "{check} не прошла",
+        "{check} passed": "{check} прошла",
+    }
+)

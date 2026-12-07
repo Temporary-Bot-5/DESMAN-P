@@ -2413,3 +2413,21 @@ MESSAGES.update(
         "Tests it adds: {files}": "追加するテスト: {files}",
     }
 )
+MESSAGES.update(
+    {
+        "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "DESMAN 自身のコードの変更です。作業はこの DESMAN のコピーを受け取り、そこで確認した変更を提出します。提案を適用するまで、あなたの DESMAN には何も適用されません。",
+        "Checks the work ran last on its copy: {checks}.": "作業がコピーで最後に実行したチェック: {checks}。",
+        "Free models do the work, first {provider}/{model}.": "無料モデルが作業します。最初は {provider}/{model}。",
+        "From commit {commit}.": "コミット {commit} から。",
+        "Or one master model does it whole: {provider}/{model}": "または 1 つのマスターモデルがすべて行います: {provider}/{model}",
+        "Proposal {id} holds this change of DESMAN's code ({files}). Nothing is applied until you apply it: /proposals show {id} shows the diff, /proposals evaluate {id} runs the whole test suite and the benchmark on it, /proposals apply {id} applies it.": "提案 {id} には DESMAN のコードへのこの変更が含まれます（{files}）。適用するまで何も適用されません: /proposals show {id} で diff を表示、/proposals evaluate {id} ですべてのテストとベンチマークを実行、/proposals apply {id} で適用します。",
+        "Start this change of DESMAN?": "DESMAN のこの変更を開始しますか？",
+        "Start with free models": "無料モデルで開始",
+        "Start with the master module": "マスターモジュールで開始",
+        "Task {ref} left no change of DESMAN's code to apply, so there is no proposal.": "タスク {ref} は適用できる DESMAN のコード変更を残さなかったため、提案はありません。",
+        "Task {ref} started: {title} (a change to DESMAN's own code).": "タスク {ref} を開始しました: {title}（DESMAN 自身のコードの変更）。",
+        "Task {ref} started: {title} (a change to DESMAN's own code). I will tell you here when it is done.": "タスク {ref} を開始しました: {title}（DESMAN 自身のコードの変更）。終わったらここでお知らせします。",
+        "{check} failed": "{check} 失敗",
+        "{check} passed": "{check} 成功",
+    }
+)

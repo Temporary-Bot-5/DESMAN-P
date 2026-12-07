@@ -2558,3 +2558,21 @@ MESSAGES.update(
         "Tests it adds: {files}": "Testes que ela adiciona: {files}",
     }
 )
+MESSAGES.update(
+    {
+        "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "Uma alteração no próprio código do DESMAN: o trabalho recebe uma cópia deste DESMAN e entrega uma alteração verificada nela. Nada é aplicado ao seu DESMAN até você aplicar a proposta.",
+        "Checks the work ran last on its copy: {checks}.": "Verificações que o trabalho executou por último na sua cópia: {checks}.",
+        "Free models do the work, first {provider}/{model}.": "Modelos gratuitos fazem o trabalho, primeiro {provider}/{model}.",
+        "From commit {commit}.": "A partir do commit {commit}.",
+        "Or one master model does it whole: {provider}/{model}": "Ou um único modelo mestre faz tudo: {provider}/{model}",
+        "Proposal {id} holds this change of DESMAN's code ({files}). Nothing is applied until you apply it: /proposals show {id} shows the diff, /proposals evaluate {id} runs the whole test suite and the benchmark on it, /proposals apply {id} applies it.": "A proposta {id} contém esta alteração no código do DESMAN ({files}). Nada é aplicado até você aplicá-la: /proposals show {id} mostra o diff, /proposals evaluate {id} executa todos os testes e o benchmark com ela, /proposals apply {id} aplica-a.",
+        "Start this change of DESMAN?": "Iniciar esta alteração do DESMAN?",
+        "Start with free models": "Iniciar com modelos gratuitos",
+        "Start with the master module": "Iniciar com o módulo mestre",
+        "Task {ref} left no change of DESMAN's code to apply, so there is no proposal.": "A tarefa {ref} não deixou nenhuma alteração no código do DESMAN para aplicar, por isso não há proposta.",
+        "Task {ref} started: {title} (a change to DESMAN's own code).": "Tarefa {ref} iniciada: {title} (uma alteração no próprio código do DESMAN).",
+        "Task {ref} started: {title} (a change to DESMAN's own code). I will tell you here when it is done.": "Tarefa {ref} iniciada: {title} (uma alteração no próprio código do DESMAN). Avisarei aqui quando terminar.",
+        "{check} failed": "{check} falhou",
+        "{check} passed": "{check} passou",
+    }
+)

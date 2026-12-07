@@ -2548,3 +2548,21 @@ MESSAGES.update(
         "Tests it adds: {files}": "यह जो टेस्ट जोड़ता है: {files}",
     }
 )
+MESSAGES.update(
+    {
+        "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "DESMAN के अपने कोड में बदलाव: काम को इस DESMAN की एक प्रति मिलती है और वह उसी पर जाँचा गया बदलाव सौंपता है। जब तक आप उसका प्रस्ताव लागू नहीं करते, आपके DESMAN पर कुछ भी लागू नहीं होता।",
+        "Checks the work ran last on its copy: {checks}.": "काम ने अपनी प्रति पर आख़िरी बार जो जाँचें चलाईं: {checks}।",
+        "Free models do the work, first {provider}/{model}.": "मुफ़्त मॉडल काम करते हैं, पहला {provider}/{model}।",
+        "From commit {commit}.": "कमिट {commit} से।",
+        "Or one master model does it whole: {provider}/{model}": "या एक मास्टर मॉडल पूरा काम करता है: {provider}/{model}",
+        "Proposal {id} holds this change of DESMAN's code ({files}). Nothing is applied until you apply it: /proposals show {id} shows the diff, /proposals evaluate {id} runs the whole test suite and the benchmark on it, /proposals apply {id} applies it.": "प्रस्ताव {id} में DESMAN के कोड का यह बदलाव है ({files})। जब तक आप इसे लागू नहीं करते, कुछ भी लागू नहीं होता: /proposals show {id} diff दिखाता है, /proposals evaluate {id} इस पर सभी टेस्ट और बेंचमार्क चलाता है, /proposals apply {id} इसे लागू करता है।",
+        "Start this change of DESMAN?": "DESMAN का यह बदलाव शुरू करें?",
+        "Start with free models": "मुफ़्त मॉडलों के साथ शुरू करें",
+        "Start with the master module": "मास्टर मॉड्यूल के साथ शुरू करें",
+        "Task {ref} left no change of DESMAN's code to apply, so there is no proposal.": "टास्क {ref} ने लागू करने लायक DESMAN के कोड का कोई बदलाव नहीं छोड़ा, इसलिए कोई प्रस्ताव नहीं है।",
+        "Task {ref} started: {title} (a change to DESMAN's own code).": "टास्क {ref} शुरू हुआ: {title} (DESMAN के अपने कोड में बदलाव)।",
+        "Task {ref} started: {title} (a change to DESMAN's own code). I will tell you here when it is done.": "टास्क {ref} शुरू हुआ: {title} (DESMAN के अपने कोड में बदलाव)। पूरा होने पर मैं यहीं बताऊँगा।",
+        "{check} failed": "{check} विफल",
+        "{check} passed": "{check} सफल",
+    }
+)
