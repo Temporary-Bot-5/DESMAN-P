@@ -2563,12 +2563,10 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "Eine Änderung am eigenen Code von DESMAN: Die Arbeit erhält eine Kopie dieses DESMAN und liefert eine dort geprüfte Änderung ab. An Ihrem DESMAN wird nichts angewendet, bis Sie ihren Vorschlag anwenden.",
-        "Free models do the work, first {provider}/{model}.": "Kostenlose Modelle erledigen die Arbeit, zuerst {provider}/{model}.",
         "From commit {commit}.": "Ab Commit {commit}.",
         "Or one master model does it whole: {provider}/{model}": "Oder ein Master-Modell erledigt alles: {provider}/{model}",
         "Proposal {id} holds this change of DESMAN's code ({files}). Nothing is applied until you apply it: /proposals show {id} shows the diff, /proposals evaluate {id} runs the whole test suite and the benchmark on it, /proposals apply {id} applies it.": "Vorschlag {id} enthält diese Änderung am Code von DESMAN ({files}). Nichts wird angewendet, bis Sie ihn anwenden: /proposals show {id} zeigt den Diff, /proposals evaluate {id} führt alle Tests und den Benchmark damit aus, /proposals apply {id} wendet ihn an.",
         "Start this change of DESMAN?": "Diese Änderung an DESMAN starten?",
-        "Start with free models": "Mit kostenlosen Modellen starten",
         "Start with the master module": "Mit dem Master-Modul starten",
         "Task {ref} left no change of DESMAN's code to apply, so there is no proposal.": "Aufgabe {ref} hat keine anwendbare Änderung am Code von DESMAN hinterlassen, daher gibt es keinen Vorschlag.",
         "Task {ref} started: {title} (a change to DESMAN's own code).": "Aufgabe {ref} gestartet: {title} (eine Änderung am eigenen Code von DESMAN).",
@@ -2578,5 +2576,8 @@ MESSAGES.update(
         "Checks the accepted work ran last on its copy, on the files it chose: {checks}.": "Zuletzt von der angenommenen Arbeit auf ihrer Kopie ausgeführte Prüfungen, auf den von ihr gewählten Dateien: {checks}.",
         "--self cannot be used with --runs-code": "--self kann nicht zusammen mit --runs-code verwendet werden",
         "A change to DESMAN's own code gets no files of earlier tasks; attach a file with /file PATH.": "Eine Änderung am eigenen Code von DESMAN erhält keine Dateien früherer Aufgaben; hängen Sie eine Datei mit /file PATH an.",
+        "The usual models do the work, first {provider}/{model}.": "Die üblichen Modelle erledigen die Arbeit, zuerst {provider}/{model}.",
+        "Start with the usual models": "Mit den üblichen Modellen starten",
+        "{check} passed after failing (perhaps on other files)": "{check} bestanden nach einem Fehlschlag (vielleicht auf anderen Dateien)",
     }
 )

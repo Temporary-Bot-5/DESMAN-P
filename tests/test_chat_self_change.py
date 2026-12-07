@@ -98,7 +98,7 @@ def test_the_interlocutor_s_self_change_starts_after_the_person_s_choice(
     lines = question.splitlines()
     assert lines[0] == commands.self_change_line()
     assert lines[1] == f"From commit {base[:12]}."
-    assert lines[2] == "Free models do the work, first groq/free-model."
+    assert lines[2] == "The usual models do the work, first groq/free-model."
     assert lines[3] == "Or one master model does it whole: groq/strong-model"
     assert "\n".join(commands.task_preview("Greeting", GOAL)) in question
     assert lines[-1] == "Start this change of DESMAN?"
@@ -109,8 +109,10 @@ def test_the_interlocutor_s_self_change_starts_after_the_person_s_choice(
     [subtask] = chat.store.list_subtasks(row["id"])
     assert subtask.master == (answer == "master")
     assert GOAL in subtask.description
-    copy = workspace_root_for(sessions.conn) / row["id"] / selfcode.FOLDER
+    root = workspace_root_for(sessions.conn)
+    copy = root / row["id"] / selfcode.FOLDER
     assert (copy / "src/desman/greet.py").is_file() and not (copy / ".git").exists()
+    assert [p.name for p in root.iterdir()] == [row["id"]]  # the staging folder is gone
     [journal] = sessions.conn.execute("SELECT action, details_json FROM operator_log").fetchall()
     assert journal["action"] == "operator_command"
     args = json.loads(journal["details_json"])["args"]
@@ -155,7 +157,7 @@ def test_a_master_session_is_offered_only_the_master(
     chat._message("Fix the greeting in DESMAN")
     [(question, values)] = shown
     assert values == ["master", "cancel"]
-    assert "Free models" not in question  # not offered, so not described
+    assert "usual models" not in question  # not offered, so not described
     assert "One master model does the whole task: groq/strong-model" in question.splitlines()
     [row] = sessions.conn.execute("SELECT id FROM tasks").fetchall()
     [subtask] = chat.store.list_subtasks(row["id"])
@@ -262,6 +264,23 @@ def test_the_model_s_runs_code_on_a_self_change_changes_nothing(
     assert not subtask.runs_code
 
 
+def test_the_model_s_run_self_with_an_empty_goal_does_not_fit(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, clock: FakeClock, repo: Path
+) -> None:
+    configured()
+    monkeypatch.setattr(selfcode, "checkout", lambda: repo)
+    turn = {"type": "command", "name": "run", "args": {"goal": "   ", "self_change": True}}
+    asking(FakeLLM().on(CHAT, json.dumps(turn), '{"type": "reply", "text": "ok"}'), monkeypatch)
+    shown = window(monkeypatch, "free")
+    chat = Chat(sessions, background_tasks=True, sleep=clock.sleep)
+    chat._message("Fix the greeting in DESMAN")
+    assert not shown
+    assert not sessions.conn.execute("SELECT id FROM tasks").fetchall()
+    assert chat.session_id is not None
+    said = [m.text for m in sessions.messages(chat.session_id)]
+    assert any("with arguments that do not fit" in text for text in said)
+
+
 def test_the_run_command_s_window_names_a_self_change() -> None:
     args = commands.RunArgs(goal=GOAL, self_change=True)
     ctx = SimpleNamespace(run_urls=())
@@ -323,13 +342,14 @@ def test_the_retelling_of_a_done_change_names_its_proposal_and_checks(
     change = payload["desman_change"]
     proposal = change["proposal"]
     assert change["files"] == ["src/desman/greet.py"]
-    assert change["checks_on_the_copy"] == {"pytest": "passed", "ruff": "passed"}
+    # which files a run covered is not known: a pass after a failure is told as such
+    assert change["checks_on_the_copy"] == {"pytest": "passed after failing", "ruff": "passed"}
     said = [m.text for m in sessions.messages(chat.session_id)]
     assert "The greeting now says Hi." in said
     [after] = [text for text in said if text.startswith("Checks the accepted work")]
     assert after.splitlines() == [
-        "Checks the accepted work ran last on its copy, on the files it chose: pytest passed, "
-        "ruff passed.",
+        "Checks the accepted work ran last on its copy, on the files it chose: pytest passed "
+        "after failing (perhaps on other files), ruff passed.",
         f"Proposal {proposal} holds this change of DESMAN's code (src/desman/greet.py). Nothing "
         f"is applied until you apply it: /proposals show {proposal} shows the diff, /proposals "
         f"evaluate {proposal} runs the whole test suite and the benchmark on it, /proposals "

@@ -119,7 +119,7 @@ interlocutor's manual (`manual.py`) gets a topic on this.
 
 As built (2026-12-07): the interlocutor marks the task turn `"self_change": true`; the run
 command never offers it (a typed `/run --self` starts at once, as the person typed it). The
-window is a choice, Cancel by default: start with the free models (the first one named) or with
+window is a choice, Cancel by default: start with the usual models (the first one named) or with
 the master module (offered when one is ready; the only start in a master session). The task is
 the one `run --self` makes. After the retelling, code (not the model) tells the last outcome of
 each check the work ran on its copy, and the proposal the task became with `/proposals show`,

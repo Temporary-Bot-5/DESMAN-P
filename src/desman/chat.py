@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import shlex
 import shutil
 import sqlite3
@@ -1116,14 +1117,24 @@ class Chat:
         if not typed and isinstance(args, commands.RunArgs) and args.self_change:
             # A change to DESMAN's code starts only through its own window, built by code.
             assert models is not None
-            failed = self._task(
-                NewTask(
+            try:
+                turned = NewTask(
                     type="task",
                     title=args.title or actions.one_line(args.goal, 60),
                     goal=args.goal,
                     master=args.master,
                     self_change=True,
-                ),
+                )
+            except ValidationError as e:
+                ui.error(f"{entry.name}: {e}")
+                self._result(
+                    t("Asked for {name} with arguments that do not fit.", name=entry.name),
+                    {"error": str(e)},
+                    config,
+                )
+                return False, "failed"
+            failed = self._task(
+                turned,
                 config,
                 models,
                 interlocutor,
@@ -2086,33 +2097,55 @@ class Chat:
             # As `run --self`: no document digests, whose notes would be hand-ins that change
             # nothing in the copy; long files are read with read_file by lines.
             goal = turn.goal + task_files.goal_note(inputs)
+            if turn.files_from:  # the workers see only the goal: it says so, not the model
+                goal += "\n\nFiles of earlier tasks are not given to this work."
             spec = runs.tuned_spec(selfcode.spec(goal, base, master=wants_master), config.tuning)
             root = workspace_root_for(self.store.conn)
             placed: list[str] = []
+            made: list[Path] = []
+            staging: Workspace | None = None
 
             def copy(conn: sqlite3.Connection, new_task: str) -> None:
-                # Inside the transaction that creates the task: a copy that cannot be written
-                # leaves no task, nor its folder. The copy first: a file of the person's
-                # cannot take its place (one named repo fails as an attachment).
-                workspace = Workspace(root, new_task)
+                # Inside the transaction that creates the task, so only a rename: the copy was
+                # written before (hundreds of files must not hold the database's write lock).
+                # The copy first: a file of the person's cannot take its place.
+                assert staging is not None
                 try:
-                    selfcode.export(repo, workspace, base)
-                    if inputs:
-                        placed.extend(task_files.place(root, new_task, inputs))
-                except BaseException:
-                    shutil.rmtree(workspace.root, ignore_errors=True)
-                    raise
+                    workspace = Workspace(root, new_task)
+                    made.append(workspace.root)
+                    os.replace(staging.root / selfcode.FOLDER, workspace.root / selfcode.FOLDER)
+                except (OSError, PathEscapeError) as e:
+                    raise selfcode.SelfCodeError(f"the copy could not be moved: {e}") from e
+                if inputs:
+                    placed.extend(task_files.place(root, new_task, inputs))
                 if self.sessions.reply_to is not None:
                     self.sessions.settle_turn(self.sessions.reply_to, task_id=new_task)
 
+            def create() -> str:
+                nonlocal staging
+                try:
+                    try:
+                        staging = Workspace(root, f"staging-{secrets.token_hex(8)}")
+                        selfcode.export(repo, staging, base)
+                    except (OSError, PathEscapeError) as e:
+                        raise selfcode.SelfCodeError(f"the copy could not be written: {e}") from e
+                    return self.store.create_task(
+                        spec,
+                        details={"title": turn.title},
+                        session_id=self.session_id,
+                        also=copy,
+                        self_base=base,
+                    )
+                except BaseException:
+                    for folder in made:  # no task holds it: rolled back
+                        shutil.rmtree(folder, ignore_errors=True)
+                    raise
+                finally:
+                    if staging is not None:
+                        shutil.rmtree(staging.root, ignore_errors=True)
+
             try:
-                task_id = self.store.create_task(
-                    spec,
-                    details={"title": turn.title},
-                    session_id=self.session_id,
-                    also=copy,
-                    self_base=base,
-                )
+                task_id = create()
             except selfcode.SelfCodeError as e:
                 failure = failed_start(
                     t("DESMAN's own code cannot be changed from here: {error}", error=e),
@@ -2204,7 +2237,7 @@ class Chat:
         if models.choice is not None and not wants_master:
             lines.append(
                 t(
-                    "Free models do the work, first {provider}/{model}.",
+                    "The usual models do the work, first {provider}/{model}.",
                     provider=models.choice.provider.id,
                     model=models.choice.model,
                 )
@@ -2228,7 +2261,7 @@ class Chat:
         lines.extend(commands.task_preview(turn.title, turn.goal))
         items: list[ui.Choice | ui.Heading] = []
         if not wants_master:
-            items.append(ui.Choice(t("Start with free models"), "free"))
+            items.append(ui.Choice(t("Start with the usual models"), "free"))
         if master_ready:
             items.append(ui.Choice(t("Start with the master module"), "master"))
         items.append(ui.Choice(t("Cancel"), "cancel"))
@@ -2681,7 +2714,12 @@ class Chat:
             return None  # still going: its proposal, if any, comes when it is done
         found: dict[str, Any] = {}
         if status is TaskStatus.DONE:
-            improve.settle(self.store)
+            try:  # as any command reading proposals would; the retelling goes on without it
+                for adopted in code_proposals.adopt(self.store):
+                    with suppress(OSError):  # the database keeps the diff anyway
+                        improve.write_file(self.store.conn, adopted)
+            except (sqlite3.Error, ValueError) as e:
+                diag.event("self_change_adopt_failed", error=type(e).__name__)
             row = self.store.conn.execute(
                 "SELECT id FROM proposals WHERE task_id = ?", (task_id,)
             ).fetchone()
@@ -2691,6 +2729,7 @@ class Chat:
                     found["proposal"] = proposal.id
                     found["files"] = code_proposals.files_of(proposal)
         checks: dict[str, bool] = {}
+        failed: set[str] = set()
         rows: list[sqlite3.Row] = []
         for subtask in self.store.list_subtasks(task_id):
             # Only the execution that handed in the accepted result: a rejected attempt's
@@ -2710,8 +2749,13 @@ class Chat:
             output = result.output
             if result.ok and isinstance(output, dict) and isinstance(output.get("check"), str):
                 checks[output["check"]] = output.get("passed") is True
+                if not checks[output["check"]]:
+                    failed.add(output["check"])
+        # Which files each run covered is not journaled: a pass after a failure may be of
+        # other files, so it is told as such.
         found["checks_on_the_copy"] = {
-            check: "passed" if passed else "failed" for check, passed in checks.items()
+            check: ("passed after failing" if check in failed else "passed") if passed else "failed"
+            for check, passed in checks.items()
         }
         return found
 
@@ -2725,10 +2769,7 @@ class Chat:
                     "Checks the accepted work ran last on its copy, on the files it chose: "
                     "{checks}.",
                     checks=", ".join(
-                        t("{check} passed", check=check)
-                        if outcome == "passed"
-                        else t("{check} failed", check=check)
-                        for check, outcome in checks.items()
+                        _check_outcome(check, outcome) for check, outcome in checks.items()
                     ),
                 )
             )
@@ -2748,7 +2789,7 @@ class Chat:
                 "{id} runs the whole test suite and the benchmark on it, /proposals apply {id} "
                 "applies it.",
                 id=proposal,
-                files=", ".join(change.get("files") or []),
+                files=", ".join(change.get("files") or []) or "—",
             )
         )
         return "\n".join(lines)
@@ -4061,6 +4102,14 @@ def _paused_until(report: TaskReport) -> str | None:
         if s.status is SubtaskStatus.PAUSED and s.paused_until is not None
     ]
     return min(pauses) if pauses else None
+
+
+def _check_outcome(check: str, outcome: str) -> str:
+    if outcome == "passed":
+        return t("{check} passed", check=check)
+    if outcome == "passed after failing":
+        return t("{check} passed after failing (perhaps on other files)", check=check)
+    return t("{check} failed", check=check)
 
 
 def _when(moment: str) -> str:

@@ -2607,12 +2607,10 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "Зміна власного коду DESMAN: робота отримує копію цього DESMAN і здає зміну, перевірену на ній. До вашого DESMAN нічого не застосовується, доки ви не застосуєте її пропозицію.",
-        "Free models do the work, first {provider}/{model}.": "Працюють безкоштовні моделі, перша — {provider}/{model}.",
         "From commit {commit}.": "Від коміту {commit}.",
         "Or one master model does it whole: {provider}/{model}": "Або все робить одна майстер-модель: {provider}/{model}",
         "Proposal {id} holds this change of DESMAN's code ({files}). Nothing is applied until you apply it: /proposals show {id} shows the diff, /proposals evaluate {id} runs the whole test suite and the benchmark on it, /proposals apply {id} applies it.": "Пропозиція {id} містить цю зміну коду DESMAN ({files}). Нічого не застосовується, доки ви її не застосуєте: /proposals show {id} покаже diff, /proposals evaluate {id} прожене на ній усі тести й бенчмарк, /proposals apply {id} застосує її.",
         "Start this change of DESMAN?": "Почати цю зміну DESMAN?",
-        "Start with free models": "Почати з безкоштовними моделями",
         "Start with the master module": "Почати з майстер-модулем",
         "Task {ref} left no change of DESMAN's code to apply, so there is no proposal.": "Задача {ref} не залишила зміни коду DESMAN, яку можна застосувати, тому пропозиції немає.",
         "Task {ref} started: {title} (a change to DESMAN's own code).": "Задачу {ref} розпочато: {title} (зміна власного коду DESMAN).",
@@ -2622,5 +2620,8 @@ MESSAGES.update(
         "Checks the accepted work ran last on its copy, on the files it chose: {checks}.": "Перевірки, які прийнята робота запускала на своїй копії останніми, на вибраних нею файлах: {checks}.",
         "--self cannot be used with --runs-code": "--self не можна використовувати разом із --runs-code",
         "A change to DESMAN's own code gets no files of earlier tasks; attach a file with /file PATH.": "Зміна власного коду DESMAN не отримує файлів попередніх задач; додайте файл через /file PATH.",
+        "The usual models do the work, first {provider}/{model}.": "Працюють звичайні моделі, перша — {provider}/{model}.",
+        "Start with the usual models": "Почати зі звичайними моделями",
+        "{check} passed after failing (perhaps on other files)": "{check} пройшла після невдачі (можливо, на інших файлах)",
     }
 )
