@@ -153,8 +153,9 @@ def test_a_master_session_is_offered_only_the_master(
     chat = Chat(sessions, background_tasks=True, sleep=clock.sleep)
     chat._slash("/master on")
     chat._message("Fix the greeting in DESMAN")
-    [(_, values)] = shown
+    [(question, values)] = shown
     assert values == ["master", "cancel"]
+    assert "Free models" not in question  # not offered, so not described
     [row] = sessions.conn.execute("SELECT id FROM tasks").fetchall()
     [subtask] = chat.store.list_subtasks(row["id"])
     assert subtask.master
@@ -195,13 +196,28 @@ def test_a_typed_run_self_starts_without_a_window(
     assert row["self_base"] == selfcode.head(repo)
 
 
+def test_the_model_s_run_command_goes_through_the_change_s_window(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, clock: FakeClock, repo: Path
+) -> None:
+    configured()
+    monkeypatch.setattr(selfcode, "checkout", lambda: repo)
+    turn = {"type": "command", "name": "run", "args": {"goal": GOAL, "self_change": True}}
+    asking(FakeLLM().on(CHAT, json.dumps(turn)), monkeypatch)
+    shown = window(monkeypatch, "cancel")
+    chat = Chat(sessions, background_tasks=True, sleep=clock.sleep)
+    chat._message("Fix the greeting in DESMAN")
+    [(question, _)] = shown
+    assert question.splitlines()[0] == commands.self_change_line()
+    assert not sessions.conn.execute("SELECT id FROM tasks").fetchall()
+
+
 def test_the_run_command_s_window_names_a_self_change() -> None:
     args = commands.RunArgs(goal=GOAL, self_change=True)
     ctx = SimpleNamespace(run_urls=())
     proposal = commands._run(ctx, args)  # type: ignore[arg-type]
     assert isinstance(proposal, commands.Proposal)
     assert proposal.lines[0] == commands.self_change_line()
-    with pytest.raises(Exception, match="--runs-code"):
+    with pytest.raises(Exception, match="--self cannot be used with --runs-code"):
         commands._run(ctx, commands.RunArgs(goal=GOAL, self_change=True, runs_code=True))  # type: ignore[arg-type]
 
 
@@ -214,17 +230,18 @@ def test_the_command_list_never_offers_run_self() -> None:
 # ── After the work ───────────────────────────────────────────────────────────
 
 
-def _checked(store: Store, task: str, outcomes: list[tuple[str, bool]]) -> None:
+def _checked(store: Store, task: str, outcomes: list[tuple[str, bool]], execution: int = 0) -> None:
     """Journal check_desman calls of the task's subtask, in order, as the toolbox does."""
     [sub] = store.list_subtasks(task)
-    for ordinal, (check, passed) in enumerate(outcomes, start=100):
+    for ordinal, (check, passed) in enumerate(outcomes, start=100 + 10 * execution):
         result = {"ok": True, "output": {"check": check, "passed": passed, "exit_code": 0}}
         store.conn.execute(
             """INSERT INTO effects (subtask_id, execution, ordinal, tool, key, lease_token,
                                     state, result_json, started_at, finished_at)
-               VALUES (?, 0, ?, 'check_desman', ?, 'lease', 'done', ?, ?, ?)""",
+               VALUES (?, ?, ?, 'check_desman', ?, 'lease', 'done', ?, ?, ?)""",
             (
                 sub.id,
+                execution,
                 ordinal,
                 f"key{ordinal}",
                 json.dumps(result),
@@ -241,6 +258,7 @@ def test_the_retelling_of_a_done_change_names_its_proposal_and_checks(
     task, _ = _run(store, clock, tmp_path, repo, {"repo/src/desman/greet.py": GREET})
     assert store.task_status(task) is TaskStatus.DONE
     _checked(store, task, [("pytest", False), ("ruff", True), ("pytest", True)])
+    _checked(store, task, [("mypy", False)], execution=1)  # not the accepted execution
     chat = Chat(sessions)
     chat.session_id = sessions.add(None, Role.USER, "Fix the greeting").session_id
     reteller = FakeLLM().on(RETELL, '{"text": "The greeting now says Hi."}')
@@ -254,9 +272,10 @@ def test_the_retelling_of_a_done_change_names_its_proposal_and_checks(
     assert change["checks_on_the_copy"] == {"pytest": "passed", "ruff": "passed"}
     said = [m.text for m in sessions.messages(chat.session_id)]
     assert "The greeting now says Hi." in said
-    [after] = [text for text in said if text.startswith("Checks the work ran")]
+    [after] = [text for text in said if text.startswith("Checks the accepted work")]
     assert after.splitlines() == [
-        "Checks the work ran last on its copy: pytest passed, ruff passed.",
+        "Checks the accepted work ran last on its copy, on the files it chose: pytest passed, "
+        "ruff passed.",
         f"Proposal {proposal} holds this change of DESMAN's code (src/desman/greet.py). Nothing "
         f"is applied until you apply it: /proposals show {proposal} shows the diff, /proposals "
         f"evaluate {proposal} runs the whole test suite and the benchmark on it, /proposals "
@@ -270,14 +289,22 @@ def test_a_change_that_did_not_finish_has_no_proposal(
     store = Store(sessions.conn, clock=clock)
     task, _ = _run(store, clock, tmp_path, repo, None)  # changed nothing: not done
     assert store.task_status(task) is not TaskStatus.DONE
-    _checked(store, task, [("mypy", False)])
+    _checked(store, task, [("mypy", True)])  # no accepted result: its checks are not told
     chat = Chat(sessions)
-    change = chat._self_change(task, store.task_status(task))
-    assert change == {"checks_on_the_copy": {"mypy": "failed"}}
-    assert chat._self_change_text(task[:8], change).splitlines() == [
-        "Checks the work ran last on its copy: mypy failed.",
-        f"Task {task[:8]} left no change of DESMAN's code to apply, so there is no proposal.",
-    ]
+    change = chat._self_change(task, TaskStatus.FAILED)
+    assert change == {"checks_on_the_copy": {}}
+    assert chat._self_change_text(task[:8], change) == (
+        f"Task {task[:8]} left no change of DESMAN's code to apply, so there is no proposal."
+    )
+
+
+@pytest.mark.parametrize("status", [TaskStatus.ACTIVE, TaskStatus.NEEDS_HUMAN])
+def test_a_change_still_going_is_told_nothing_of_a_proposal(
+    sessions: Sessions, clock: FakeClock, tmp_path: Path, repo: Path, status: TaskStatus
+) -> None:
+    store = Store(sessions.conn, clock=clock)
+    task, _ = _run(store, clock, tmp_path, repo, None)
+    assert Chat(sessions)._self_change(task, status) is None
 
 
 def test_other_tasks_say_nothing_of_code(sessions: Sessions, clock: FakeClock) -> None:

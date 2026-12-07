@@ -2611,7 +2611,6 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "Zmiana własnego kodu DESMAN: praca dostaje kopię tego DESMAN i oddaje zmianę sprawdzoną na niej. Do Twojego DESMAN nic nie zostanie zastosowane, dopóki nie zastosujesz jej propozycji.",
-        "Checks the work ran last on its copy: {checks}.": "Sprawdzenia uruchomione ostatnio przez pracę na jej kopii: {checks}.",
         "Free models do the work, first {provider}/{model}.": "Pracują darmowe modele, najpierw {provider}/{model}.",
         "From commit {commit}.": "Od commita {commit}.",
         "Or one master model does it whole: {provider}/{model}": "Albo wszystko robi jeden model główny: {provider}/{model}",
@@ -2624,5 +2623,8 @@ MESSAGES.update(
         "Task {ref} started: {title} (a change to DESMAN's own code). I will tell you here when it is done.": "Rozpoczęto zadanie {ref}: {title} (zmiana własnego kodu DESMAN). Powiem tutaj, gdy będzie gotowe.",
         "{check} failed": "{check} nie przeszło",
         "{check} passed": "{check} przeszło",
+        "Checks the accepted work ran last on its copy, on the files it chose: {checks}.": "Sprawdzenia uruchomione ostatnio przez przyjętą pracę na jej kopii, na wybranych przez nią plikach: {checks}.",
+        "--self cannot be used with --runs-code": "--self nie może być użyte z --runs-code",
+        "A change to DESMAN's own code gets no files of earlier tasks; attach a file with /file PATH.": "Zmiana własnego kodu DESMAN nie dostaje plików wcześniejszych zadań; dołącz plik przez /file PATH.",
     }
 )

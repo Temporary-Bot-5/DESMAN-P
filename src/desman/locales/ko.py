@@ -2428,7 +2428,6 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "DESMAN 자체 코드의 변경: 작업은 이 DESMAN의 사본을 받아 그곳에서 검사한 변경을 제출합니다. 제안을 적용하기 전에는 사용자의 DESMAN에 아무것도 적용되지 않습니다.",
-        "Checks the work ran last on its copy: {checks}.": "작업이 사본에서 마지막으로 실행한 검사: {checks}.",
         "Free models do the work, first {provider}/{model}.": "무료 모델이 작업합니다. 처음은 {provider}/{model}.",
         "From commit {commit}.": "커밋 {commit}에서.",
         "Or one master model does it whole: {provider}/{model}": "또는 마스터 모델 하나가 전부 합니다: {provider}/{model}",
@@ -2441,5 +2440,8 @@ MESSAGES.update(
         "Task {ref} started: {title} (a change to DESMAN's own code). I will tell you here when it is done.": "작업 {ref} 시작됨: {title} (DESMAN 자체 코드의 변경). 끝나면 여기서 알려 드리겠습니다.",
         "{check} failed": "{check} 실패",
         "{check} passed": "{check} 통과",
+        "Checks the accepted work ran last on its copy, on the files it chose: {checks}.": "승인된 작업이 사본에서 스스로 고른 파일에 대해 마지막으로 실행한 검사: {checks}.",
+        "--self cannot be used with --runs-code": "--self는 --runs-code와 함께 사용할 수 없습니다",
+        "A change to DESMAN's own code gets no files of earlier tasks; attach a file with /file PATH.": "DESMAN 자체 코드의 변경은 이전 작업의 파일을 받지 않습니다. /file PATH로 파일을 첨부하세요.",
     }
 )

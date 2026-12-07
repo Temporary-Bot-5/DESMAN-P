@@ -1110,6 +1110,24 @@ class Chat:
         ):
             ui.error(t("DESMAN needs configuring before this command can use models."))
             return False, "failed"
+        if not typed and isinstance(args, commands.RunArgs) and args.self_change:
+            # A change to DESMAN's code starts only through its own window, built by code.
+            assert models is not None
+            failed = self._task(
+                NewTask(
+                    type="task",
+                    title=args.title or actions.one_line(args.goal, 60),
+                    goal=args.goal,
+                    master=args.master,
+                    self_change=True,
+                ),
+                config,
+                models,
+                interlocutor,
+                by_person=False,
+                asked=False,
+            )
+            return False, "failed" if failed else "ok"
 
         task_started = False
         postponed_handover = False
@@ -1999,6 +2017,14 @@ class Chat:
                 t("DESMAN's own code cannot be changed from here: {error}", error=e),
                 type(e).__name__,
             )
+        if turn.files_from:
+            # The copy of DESMAN is all its work gets from earlier tasks.
+            ui.warn(
+                t(
+                    "A change to DESMAN's own code gets no files of earlier tasks; attach a file "
+                    "with /file PATH."
+                )
+            )
         found = models.master_status()
         master_ready = found.models is not None or models.choice is None  # a fake serves it
         wants_master = turn.master or self.master_mode
@@ -2152,7 +2178,7 @@ class Chat:
         person's request as the interlocutor put it, labelled as data), on which commit, which
         models work on it. Returns "free", "master" or None (cancelled)."""
         lines = [commands.self_change_line(), t("From commit {commit}.", commit=base[:12])]
-        if models.choice is not None:
+        if models.choice is not None and not wants_master:
             lines.append(
                 t(
                     "Free models do the work, first {provider}/{model}.",
@@ -2610,8 +2636,12 @@ class Chat:
         """What a task on DESMAN's own code left, read by code: its proposal (adopted now, as
         any command reading proposals would), the files it changes and the last outcome of
         each check it ran on the copy. None for any other task."""
-        if self.store.self_base(task_id) is None:
-            return None
+        if self.store.self_base(task_id) is None or status not in (
+            TaskStatus.DONE,
+            TaskStatus.FAILED,
+            TaskStatus.CANCELLED,
+        ):
+            return None  # still going: its proposal, if any, comes when it is done
         found: dict[str, Any] = {}
         if status is TaskStatus.DONE:
             improve.settle(self.store)
@@ -2624,12 +2654,17 @@ class Chat:
                     found["proposal"] = proposal.id
                     found["files"] = code_proposals.files_of(proposal)
         checks: dict[str, bool] = {}
-        rows = self.store.conn.execute(
-            """SELECT e.result_json FROM effects e JOIN subtasks s ON s.id = e.subtask_id
-               WHERE s.task_id = ? AND e.tool = ? AND e.state = 'done'
-               ORDER BY e.finished_at, e.execution, e.ordinal""",
-            (task_id, SELF_CHECK_TOOL),
-        ).fetchall()
+        rows: list[sqlite3.Row] = []
+        for subtask in self.store.list_subtasks(task_id):
+            # Only the execution that handed in the accepted result: a rejected attempt's
+            # checks ran on code that may have changed since.
+            execution = self.store.accepted_execution(subtask)
+            if execution is not None:
+                rows += self.store.conn.execute(
+                    """SELECT result_json FROM effects WHERE subtask_id = ? AND execution = ?
+                       AND tool = ? AND state = 'done' ORDER BY finished_at, ordinal""",
+                    (subtask.id, execution, SELF_CHECK_TOOL),
+                ).fetchall()
         for row in rows:
             try:
                 result = ToolResult.model_validate_json(row["result_json"])
@@ -2650,7 +2685,8 @@ class Chat:
         if checks:
             lines.append(
                 t(
-                    "Checks the work ran last on its copy: {checks}.",
+                    "Checks the accepted work ran last on its copy, on the files it chose: "
+                    "{checks}.",
                     checks=", ".join(
                         t("{check} passed", check=check)
                         if outcome == "passed"

@@ -2460,7 +2460,6 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "DESMAN'ın kendi kodunda bir değişiklik: iş bu DESMAN'ın bir kopyasını alır ve orada denetlenmiş bir değişiklik teslim eder. Önerisini siz uygulayana kadar DESMAN'ınıza hiçbir şey uygulanmaz.",
-        "Checks the work ran last on its copy: {checks}.": "İşin kopyası üzerinde en son çalıştırdığı denetimler: {checks}.",
         "Free models do the work, first {provider}/{model}.": "İşi ücretsiz modeller yapar, önce {provider}/{model}.",
         "From commit {commit}.": "{commit} commit'inden.",
         "Or one master model does it whole: {provider}/{model}": "Ya da tek bir usta model hepsini yapar: {provider}/{model}",
@@ -2473,5 +2472,8 @@ MESSAGES.update(
         "Task {ref} started: {title} (a change to DESMAN's own code). I will tell you here when it is done.": "Görev {ref} başladı: {title} (DESMAN'ın kendi kodunda bir değişiklik). Bittiğinde burada söyleyeceğim.",
         "{check} failed": "{check} başarısız",
         "{check} passed": "{check} geçti",
+        "Checks the accepted work ran last on its copy, on the files it chose: {checks}.": "Kabul edilen işin kopyası üzerinde, seçtiği dosyalarda en son çalıştırdığı denetimler: {checks}.",
+        "--self cannot be used with --runs-code": "--self, --runs-code ile birlikte kullanılamaz",
+        "A change to DESMAN's own code gets no files of earlier tasks; attach a file with /file PATH.": "DESMAN'ın kendi kodundaki bir değişiklik önceki görevlerin dosyalarını almaz; /file PATH ile bir dosya ekleyin.",
     }
 )

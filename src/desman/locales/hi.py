@@ -2551,7 +2551,6 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "DESMAN के अपने कोड में बदलाव: काम को इस DESMAN की एक प्रति मिलती है और वह उसी पर जाँचा गया बदलाव सौंपता है। जब तक आप उसका प्रस्ताव लागू नहीं करते, आपके DESMAN पर कुछ भी लागू नहीं होता।",
-        "Checks the work ran last on its copy: {checks}.": "काम ने अपनी प्रति पर आख़िरी बार जो जाँचें चलाईं: {checks}।",
         "Free models do the work, first {provider}/{model}.": "मुफ़्त मॉडल काम करते हैं, पहला {provider}/{model}।",
         "From commit {commit}.": "कमिट {commit} से।",
         "Or one master model does it whole: {provider}/{model}": "या एक मास्टर मॉडल पूरा काम करता है: {provider}/{model}",
@@ -2564,5 +2563,8 @@ MESSAGES.update(
         "Task {ref} started: {title} (a change to DESMAN's own code). I will tell you here when it is done.": "टास्क {ref} शुरू हुआ: {title} (DESMAN के अपने कोड में बदलाव)। पूरा होने पर मैं यहीं बताऊँगा।",
         "{check} failed": "{check} विफल",
         "{check} passed": "{check} सफल",
+        "Checks the accepted work ran last on its copy, on the files it chose: {checks}.": "स्वीकृत काम ने अपनी प्रति पर, अपनी चुनी फ़ाइलों पर आख़िरी बार जो जाँचें चलाईं: {checks}।",
+        "--self cannot be used with --runs-code": "--self को --runs-code के साथ इस्तेमाल नहीं किया जा सकता",
+        "A change to DESMAN's own code gets no files of earlier tasks; attach a file with /file PATH.": "DESMAN के अपने कोड में बदलाव को पिछले टास्क की फ़ाइलें नहीं मिलतीं; /file PATH से फ़ाइल जोड़ें।",
     }
 )

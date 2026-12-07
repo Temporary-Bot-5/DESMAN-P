@@ -2570,7 +2570,6 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "A change to DESMAN's own code: the work gets a copy of this DESMAN and hands in a change checked there. Nothing is applied to your DESMAN until you apply its proposal.": "Une modification du code de DESMAN lui-même : le travail reçoit une copie de ce DESMAN et rend une modification vérifiée sur elle. Rien n’est appliqué à votre DESMAN tant que vous n’appliquez pas sa proposition.",
-        "Checks the work ran last on its copy: {checks}.": "Dernières vérifications lancées par le travail sur sa copie : {checks}.",
         "Free models do the work, first {provider}/{model}.": "Des modèles gratuits font le travail, d’abord {provider}/{model}.",
         "From commit {commit}.": "À partir du commit {commit}.",
         "Or one master model does it whole: {provider}/{model}": "Ou un seul modèle maître fait tout : {provider}/{model}",
@@ -2583,5 +2582,8 @@ MESSAGES.update(
         "Task {ref} started: {title} (a change to DESMAN's own code). I will tell you here when it is done.": "Tâche {ref} lancée : {title} (une modification du code de DESMAN lui-même). Je vous le dirai ici quand elle sera terminée.",
         "{check} failed": "{check} a échoué",
         "{check} passed": "{check} a réussi",
+        "Checks the accepted work ran last on its copy, on the files it chose: {checks}.": "Dernières vérifications lancées par le travail accepté sur sa copie, sur les fichiers qu’il a choisis : {checks}.",
+        "--self cannot be used with --runs-code": "--self ne peut pas être utilisé avec --runs-code",
+        "A change to DESMAN's own code gets no files of earlier tasks; attach a file with /file PATH.": "Une modification du code de DESMAN lui-même ne reçoit pas les fichiers des tâches précédentes ; joignez un fichier avec /file PATH.",
     }
 )

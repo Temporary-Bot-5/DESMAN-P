@@ -2021,7 +2021,7 @@ def _run(ctx: Context, args: RunArgs) -> Proposal:
         return Outcome(None)
 
     if args.self_change and args.runs_code:
-        raise click.UsageError(t("--self is for GOAL, without --spec, --plan or --runs-code"))
+        raise click.UsageError(t("--self cannot be used with --runs-code"))
     lines: list[str] = []
     if args.self_change:
         lines.append(self_change_line())
