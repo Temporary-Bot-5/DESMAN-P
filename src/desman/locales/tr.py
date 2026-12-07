@@ -2478,6 +2478,7 @@ MESSAGES.update(
         "{check} passed after failing (perhaps on other files)": "{check} başarısızlıktan sonra geçti (belki başka dosyalarda)",
         "Its checks run only with the shell_execution permission: turn it on with /permissions, or the work waits for you.": "Denetimleri yalnızca shell_execution izniyle çalışır: /permissions ile açın, yoksa iş sizi bekler.",
         "Task {ref} finished a change of DESMAN's code, but its proposal could not be recorded yet: /proposals list records and shows it.": "Görev {ref}, DESMAN kodunda bir değişikliği bitirdi ama önerisi henüz kaydedilemedi: /proposals list onu kaydeder ve gösterir.",
-        "Task {source} worked on a copy of DESMAN: the new task gets its other files (change.diff), not the copy.": "Görev {source} DESMAN'ın bir kopyası üzerinde çalıştı: yeni görev kopyayı değil, diğer dosyalarını (change.diff) alır.",
+        "Task {source} worked on a copy of DESMAN: the new task gets its other files, not the copy.": "Görev {source} DESMAN'ın bir kopyası üzerinde çalıştı: yeni görev kopyayı değil, diğer dosyalarını alır.",
+        "DESMAN's own code can be changed only on Linux with bubblewrap, where its checks run: {reason}": "DESMAN'ın kendi kodu yalnızca denetimlerinin çalıştığı bubblewrap'li Linux'ta değiştirilebilir: {reason}",
     }
 )

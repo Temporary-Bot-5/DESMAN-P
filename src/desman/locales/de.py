@@ -2581,6 +2581,7 @@ MESSAGES.update(
         "{check} passed after failing (perhaps on other files)": "{check} bestanden nach einem Fehlschlag (vielleicht auf anderen Dateien)",
         "Its checks run only with the shell_execution permission: turn it on with /permissions, or the work waits for you.": "Ihre Prüfungen laufen nur mit der Berechtigung shell_execution: Schalten Sie sie mit /permissions ein, sonst wartet die Arbeit auf Sie.",
         "Task {ref} finished a change of DESMAN's code, but its proposal could not be recorded yet: /proposals list records and shows it.": "Aufgabe {ref} hat eine Änderung am Code von DESMAN beendet, aber ihr Vorschlag konnte noch nicht gespeichert werden: /proposals list speichert und zeigt ihn.",
-        "Task {source} worked on a copy of DESMAN: the new task gets its other files (change.diff), not the copy.": "Aufgabe {source} hat an einer Kopie von DESMAN gearbeitet: Die neue Aufgabe erhält ihre anderen Dateien (change.diff), nicht die Kopie.",
+        "Task {source} worked on a copy of DESMAN: the new task gets its other files, not the copy.": "Aufgabe {source} hat an einer Kopie von DESMAN gearbeitet: Die neue Aufgabe erhält ihre anderen Dateien, nicht die Kopie.",
+        "DESMAN's own code can be changed only on Linux with bubblewrap, where its checks run: {reason}": "Der eigene Code von DESMAN kann nur unter Linux mit bubblewrap geändert werden, wo seine Prüfungen laufen: {reason}",
     }
 )

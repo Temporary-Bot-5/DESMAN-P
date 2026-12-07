@@ -39,13 +39,28 @@ def sessions(clock: FakeClock) -> Sessions:
     return Sessions(conn, clock=clock)
 
 
+@pytest.fixture(autouse=True)
+def checks_run_here(monkeypatch: pytest.MonkeyPatch) -> None:
+    """DESMAN's checks need Linux with bubblewrap; the chat's part is tested anywhere."""
+    import desman.chat
+
+    monkeypatch.setattr(desman.chat, "self_checks_unavailable", lambda _sandbox: None)
+
+
 def configured() -> None:
     ConfigManager(default_config_path()).save(make_config(language="en", configured=True))
 
 
-def asking(llm: FakeLLM, monkeypatch: pytest.MonkeyPatch, *, master: bool = True) -> None:
+def asking(
+    llm: FakeLLM,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    master: bool = True,
+    kinds: dict[Any, Any] | None = None,
+) -> None:
     choice = Choice(providers.find("groq"), "free-model")
     strong = Choice(providers.find("groq"), "strong-model")
+    llm.choices = [choice]  # type: ignore[attr-defined]  # as a router's lineup has
     monkeypatch.setattr(
         runs,
         "models",
@@ -56,6 +71,7 @@ def asking(llm: FakeLLM, monkeypatch: pytest.MonkeyPatch, *, master: bool = True
             master=(llm, None) if master else None,
             master_choice=strong if master else None,
             no_master=None if master else "no model qualifies",
+            kinds=kinds or {},
         ),
     )
 
@@ -111,8 +127,8 @@ def test_the_interlocutor_s_self_change_starts_after_the_person_s_choice(
     assert lines[-1] == "Start this change of DESMAN?"
     assert values == ["free", "master", "cancel"]
 
-    [row] = sessions.conn.execute("SELECT id, self_base FROM tasks").fetchall()
-    assert row["self_base"] == base
+    [row] = sessions.conn.execute("SELECT id, self_base, goal FROM tasks").fetchall()
+    assert row["self_base"] == base and row["goal"] == GOAL  # the proposal's summary
     [subtask] = chat.store.list_subtasks(row["id"])
     assert subtask.master == (answer == "master")
     assert GOAL in subtask.description
@@ -128,6 +144,41 @@ def test_the_interlocutor_s_self_change_starts_after_the_person_s_choice(
     events = [m.text for m in sessions.messages(chat.session_id) if m.kind is Kind.EVENT]
     assert any("a change to DESMAN's own code" in text for text in events)
     assert any(f"a copy of DESMAN at {base[:12]}" in text for text in events)
+
+
+def test_the_window_names_the_code_lineup_s_first_model(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, clock: FakeClock, repo: Path
+) -> None:
+    from desman.core.models import Kind as WorkKind
+
+    configured()
+    monkeypatch.setattr(selfcode, "checkout", lambda: repo)
+    coder = FakeLLM()
+    coder.choices = [Choice(providers.find("groq"), "coder-model")]  # type: ignore[attr-defined]
+    asking(the_turn(), monkeypatch, kinds={WorkKind.CODE: (coder, None)})
+    shown = window(monkeypatch, "cancel")
+    Chat(sessions, background_tasks=True, sleep=clock.sleep)._message("Fix it in DESMAN")
+    [(question, _)] = shown
+    assert "The usual models do the work, first groq/coder-model." in question.splitlines()
+
+
+def test_where_the_checks_cannot_run_nothing_starts(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, clock: FakeClock, repo: Path
+) -> None:
+    import desman.chat
+
+    configured()
+    monkeypatch.setattr(selfcode, "checkout", lambda: repo)
+    monkeypatch.setattr(desman.chat, "self_checks_unavailable", lambda _sandbox: "win32")
+    asking(the_turn(), monkeypatch)
+    shown = window(monkeypatch, "free")
+    chat = Chat(sessions, background_tasks=True, sleep=clock.sleep)
+    chat._message("Fix the greeting in DESMAN")
+    assert not shown
+    assert not sessions.conn.execute("SELECT id FROM tasks").fetchall()
+    assert chat.session_id is not None
+    said = [m.text for m in sessions.messages(chat.session_id)]
+    assert any("only on Linux with bubblewrap" in text and "win32" in text for text in said)
 
 
 def test_cancelling_the_window_starts_nothing(

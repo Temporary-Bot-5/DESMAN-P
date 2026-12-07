@@ -41,6 +41,7 @@ import shlex
 import shutil
 import sqlite3
 import stat
+import sys
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack, nullcontext, suppress
@@ -80,6 +81,7 @@ from desman.cli_args import FreeText
 from desman.config import Config, ConfigError, open_config
 from desman.core import calls, choices, db, diag, nodes, operator, proposals
 from desman.core.context import CHARS_PER_TOKEN, estimate_tokens
+from desman.core.models import Kind as WorkKind
 from desman.core.nodes import Author as NodeAuthor
 from desman.core.policy import Access, PolicyError, executor_access, switched_on
 from desman.core.profile import NOTE_CHARS, Author, Note, Profile, ProfileFull
@@ -130,6 +132,15 @@ LISTED_SESSIONS = 20
 
 _EARLIER = "earlier"  # not a session id: those are uuid hex
 DECLINED = "declined"
+
+
+def self_checks_unavailable(sandbox: Sandbox) -> str | None:
+    """Why DESMAN's checks (check_desman) cannot run here; None: they can."""
+    if not sys.platform.startswith("linux"):
+        return sys.platform
+    return sandbox.unavailable()
+
+
 """What `_self_task` returns when the person cancelled its window (not a failure)."""
 
 
@@ -1127,7 +1138,7 @@ class Chat:
                     self_change=True,
                 )
             except ValidationError as e:
-                ui.error(f"{entry.name}: {e}")
+                ui.error(t("Asked for {name} with arguments that do not fit.", name=entry.name))
                 self._result(
                     t("Asked for {name} with arguments that do not fit.", name=entry.name),
                     {"error": str(e)},
@@ -1846,7 +1857,7 @@ class Chat:
                     ui.warn(
                         t(
                             "Task {source} worked on a copy of DESMAN: the new task gets its other "
-                            "files (change.diff), not the copy.",
+                            "files, not the copy.",
                             source=ref,
                         )
                     )
@@ -2047,6 +2058,17 @@ class Chat:
                 t("DESMAN's own code cannot be changed from here: {error}", error=e),
                 type(e).__name__,
             )
+        sandbox = Sandbox()
+        if (problem := self_checks_unavailable(sandbox)) is not None:
+            # Such work is done only after check_desman passed, which runs nowhere else.
+            return failed_start(
+                t(
+                    "DESMAN's own code can be changed only on Linux with bubblewrap, where its "
+                    "checks run: {reason}",
+                    reason=problem,
+                ),
+                "checks_unavailable",
+            )
         # runs_code is not needed: such work is done only after DESMAN's own checks passed on
         # the copy (check_desman), whatever the model marked.
         if turn.files_from:
@@ -2097,7 +2119,6 @@ class Chat:
         taken = pending.snapshot() if pending is not None else []
         inputs = [*taken, *(attached or [])]
         try:
-            sandbox = Sandbox()
             try:
                 access = self._access(config, sandbox)
             except click.ClickException as e:
@@ -2108,7 +2129,9 @@ class Chat:
             goal = turn.goal + task_files.goal_note(inputs)
             if turn.files_from:  # the workers see only the goal: it says so, not the model
                 goal += "\n\nFiles of earlier tasks are not given to this work."
-            spec = runs.tuned_spec(selfcode.spec(goal, base, master=wants_master), config.tuning)
+            spec = selfcode.spec(goal, base, master=wants_master)
+            # The notes are the workers'; the goal, and so the proposal's summary, is the request.
+            spec = runs.tuned_spec(spec.model_copy(update={"goal": turn.goal}), config.tuning)
             root = workspace_root_for(self.store.conn)
             placed: list[str] = []
             made: list[Path] = []
@@ -2164,7 +2187,7 @@ class Chat:
                 if taken:
                     ui.note(t("Your files are still pending."))
                 return failure
-            except (OSError, PathEscapeError, task_files.GivenFileError) as e:
+            except (OSError, PathEscapeError, sqlite3.Error, task_files.GivenFileError) as e:
                 if not inputs:
                     raise
                 failure = failed_start(
@@ -2231,6 +2254,16 @@ class Chat:
             self._work(task_id, ref, config, models, access, interlocutor, sandbox)
         return None
 
+    def _first_code_model(self, models: runs.Models) -> router.Choice | None:
+        """The model a code subtask's executor asks first (the code lineup, ROADMAP 4.5)."""
+        main, _ = models.executor(WorkKind.CODE)
+        try:
+            with calls.for_(calls.Purpose(calls.Role.EXECUTOR, session_id=self.session_id)):
+                choices = getattr(main, "choices", None)
+        except ProviderError:  # no module left for the role: none to name
+            return None
+        return choices[0] if choices else None
+
     def _self_window(
         self,
         turn: NewTask,
@@ -2256,12 +2289,13 @@ class Chat:
                     "/permissions, or the work waits for you."
                 )
             )
-        if models.choice is not None and not wants_master:
+        first = self._first_code_model(models)
+        if first is not None and not wants_master:
             lines.append(
                 t(
                     "The usual models do the work, first {provider}/{model}.",
-                    provider=models.choice.provider.id,
-                    model=models.choice.model,
+                    provider=first.provider.id,
+                    model=first.model,
                 )
             )
         if master_ready and found.choice is not None and wants_master:
