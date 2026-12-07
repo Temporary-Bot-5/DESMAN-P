@@ -470,7 +470,18 @@ def _assigned(node: ast.stmt) -> str | None:
 def _git(where: Path, *args: str, stdin: str | None = None) -> str:
     try:
         done = subprocess.run(
-            ["git", "-c", "core.autocrlf=false", "-C", str(where), *args],
+            # No hook of the person's checkout runs (a post-checkout hook would change the
+            # worktree a version is made in).
+            [
+                "git",
+                "-c",
+                "core.autocrlf=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-C",
+                str(where),
+                *args,
+            ],
             input=None if stdin is None else stdin.encode("utf-8"),
             capture_output=True,
             timeout=GIT_TIMEOUT,

@@ -2448,10 +2448,12 @@ MESSAGES.update(
         "Tests that pass only on the proposed version: {tests}": "Yalnızca önerilen sürümde geçen testler: {tests}",
         "Current version: {step}…": "Mevcut sürüm: {step}…",
         "Proposed version: {step}…": "Önerilen sürüm: {step}…",
-        "Tests it adds or changes: {files}": "Eklediği veya değiştirdiği testler: {files}",
         "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures, and changes to its code made by `desman run --self`. Only you apply one\n(apply), and you can take it back (revert).": "Improvement Analyst'in başarısızlıklardan önerdiği DESMAN istem ve iş akışı değişiklikleri ile `desman run --self` ile yapılan kod değişiklikleri. Birini yalnızca siz uygularsınız (apply) ve geri alabilirsiniz (revert).",
         "Task {ref} already became proposal {id}: start a new change with desman run --self.": "{ref} görevi zaten {id} numaralı öneri oldu: desman run --self ile yeni bir değişiklik başlatın.",
         "It changes db.py: if it adds a database migration, DESMAN cannot revert it once the migration has run (go back with git and a backup of the database).": "db.py'yi değiştiriyor: bir veritabanı geçişi ekliyorsa, geçiş çalıştıktan sonra DESMAN onu geri alamaz (git ve veritabanı yedeğiyle geri dönün).",
         "The benchmark runs on your models and spends their quota.": "Benchmark sizin modellerinizde çalışır ve kotalarını harcar.",
+        "benchmark": "benchmark",
+        "Of those, passed when run alone (flaky, or failing after other tests): {tests}": "Bunlardan tek başına çalıştırıldığında geçenler (kararsız ya da başka testlerden sonra başarısız olanlar): {tests}",
+        "Tests it adds: {files}": "Eklediği testler: {files}",
     }
 )

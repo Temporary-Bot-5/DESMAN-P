@@ -73,7 +73,7 @@ in a fresh worktree of HEAD; any rule broken → refused, nothing recorded:
 | 1 | `base` is a commit of this checkout | the diff cannot be compared with what it was made from |
 | 2 | each file of `files` is the same at `base` and at HEAD (bytes, or absent in both) | it answers other versions of those files: run the task again |
 | 3 | `git apply` of the diff (no hooks, no config) succeeds in the worktree | it no longer applies |
-| 4 | git sees exactly `files` changed, added or removed, nothing else; each is a regular file | the patch did more than it shows |
+| 4 | git sees exactly `files` changed, added or removed, nothing else, none of them ignored by `.gitignore`; each is a regular file | the patch did more than it shows, or git would not commit it |
 | 5 | the diff built again by code from HEAD's files and the worktree's (`selfcode._diff`) is the proposal's, to the byte (so modes, renames, binary parts cannot hide) | what would run is not what the person reads |
 | 6 | SC.1's refusals hold against **HEAD's** `protected.toml` and db.py (areas, protected files, `policy.toml`, old migrations, text only, size) | the list or a migration may have grown since the task |
 
@@ -84,14 +84,16 @@ read from its summary, compared in full), then the benchmark (`--real` as for an
 the proposed version, every existing file under `tests/` that the proposal changed or removed is
 put back as HEAD has it before anything runs; the files it adds under `tests/` are moved out
 while HEAD's tests run (a new `conftest.py` or module could change how they run), then its new
-test modules run in a pytest of their own. HEAD's tests failing only on the proposed version run
-once more there (at most 20): those that pass are recorded as flaky, not as its failures. The
+test modules (`test_*.py`, `*_test.py`) run in a pytest of their own. HEAD's tests failing only on
+the proposed version run once more there, alone (at most 20): those that pass are shown to the
+person as "passed alone", without changing the verdict (a test may fail only after others ran,
+from state the change leaks; a run alone does not tell that from a flaky test). The
 changed old tests are listed first when the person reads the proposal and its evaluation.
 
 | Verdict | When |
 |---------|------|
 | failed | a check or the benchmark of the **current** version could not finish (timeout, no result): this machine's trouble, not the proposal's |
-| worse | a check that passed on the current version fails on the proposed one; one of HEAD's tests fails that did not; fewer of HEAD's tests pass; one of its new tests fails; a pytest run or the benchmark of the proposed version did not finish; the benchmark compares worse |
+| worse | a check that passed on the current version fails on the proposed one; one of HEAD's tests fails that did not; fewer of HEAD's tests pass than before, plus those it fixed, less its new failures; one of its new tests fails; a pytest run or the benchmark of the proposed version did not finish; the benchmark compares worse |
 | better | not worse, and a test or check failing on the current version passes, or the benchmark compares better |
 | same | otherwise |
 

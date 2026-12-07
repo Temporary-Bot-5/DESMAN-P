@@ -193,6 +193,14 @@ FILES_TEST = (
 )
 
 
+def test_the_changed_old_tests_are_known_before_any_evaluation(store: Store, repo: Path) -> None:
+    p = a_proposal(
+        store, repo, {"tests/test_greet.py": FILES_TEST + "\n", "tests/test_hi.py": NEW_TEST}
+    )
+    assert code_proposals.changed_tests(p) == ["tests/test_greet.py"]
+    assert code_proposals.added(p) == {"tests/test_hi.py"}
+
+
 def test_another_file_changed_since_does_not_matter(store: Store, repo: Path) -> None:
     p = a_proposal(store, repo, {"src/desman/greet.py": GREET})
     commit(repo, {"docs/notes.md": "# Other\n"})
@@ -204,6 +212,7 @@ def test_another_file_changed_since_does_not_matter(store: Store, repo: Path) ->
     ("case", "refusal"),
     [
         ("unknown base", "is not here"),
+        ("ignored file", "ignored by the checkout's .gitignore"),
         ("file changed since", "changed since commit"),
         ("does not apply", "changed since commit"),
         ("more files than named", "other files than it names"),
@@ -227,6 +236,10 @@ def test_a_proposal_breaking_a_rule_is_refused(
     elif case == "more files than named":
         other, _ = diff_of(repo, base, {"docs/notes.md": "# Changed\n"})
         diff += other
+    elif case == "ignored file":
+        commit(repo, {".gitignore": "*.log\n"})
+        base = selfcode.head(repo)
+        diff, files = diff_of(repo, base, {"docs/run.log": "x\n"})
     elif case == "executable new file":
         diff, files = diff_of(repo, base, {"src/desman/new.py": "X = 1\n"})
         diff = diff.replace("new file mode 100644", "new file mode 100755")
@@ -272,7 +285,7 @@ def side(
         "passed": not failed,
         "failed": failed or [],
         "finished": finished,
-        "counts": {"passed": 3, "failed": len(failed or [])},
+        "counts": {"passed": 4 - len(failed or []), "failed": len(failed or [])},
     }
     return {"checks": checks, "bench": RESULT if bench_result is None else bench_result}
 
@@ -418,17 +431,54 @@ def test_evaluate_judges_by_heads_tests_and_runs_new_ones_apart(
 
 
 @pytest.mark.usefixtures("same_bench")
-def test_a_test_that_passes_when_run_again_is_flaky_not_worse(
+def test_a_test_that_passes_when_run_again_is_only_noted(
     store: Store, repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     p = a_proposal(store, repo, {"docs/notes.md": "# Changed\n"})
 
     def fail(tree: Path, paths: list[str] | None, nth: int) -> list[str]:
-        return ["tests/test_x.py::t"] if tree.name == "proposed" and nth == 1 else []
+        if tree.name != "proposed" or nth > 1:
+            return []
+        return ["tests/test_x.py::t", "tests/test_y.py"]  # a module that did not import
 
     done, _ = _evaluate(store, repo, monkeypatch, p, fail)
-    assert done.verdict == "same" and done.candidate is not None
-    assert done.candidate["checks"]["pytest"]["flaky"] == ["tests/test_x.py::t"]
+    # Alone they pass: maybe flaky, maybe only after other tests. The person decides.
+    assert done.verdict == "worse" and done.candidate is not None
+    assert done.candidate["checks"]["pytest"]["passed_alone"] == [
+        "tests/test_x.py::t",
+        "tests/test_y.py",
+    ]
+    proposals_cli.print_evaluation(done)
+
+
+@pytest.mark.usefixtures("same_bench")
+def test_a_module_failing_again_inside_is_not_said_to_pass_alone(
+    store: Store, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = a_proposal(store, repo, {"docs/notes.md": "# Changed\n"})
+
+    def fail(tree: Path, paths: list[str] | None, nth: int) -> list[str]:
+        if tree.name != "proposed":
+            return []
+        return ["tests/test_y.py"] if nth == 1 else ["tests/test_y.py::test_a"]
+
+    done, _ = _evaluate(store, repo, monkeypatch, p, fail)
+    assert done.candidate is not None
+    assert "passed_alone" not in done.candidate["checks"]["pytest"]
+
+
+@pytest.mark.usefixtures("same_bench")
+def test_a_new_module_named_the_other_way_runs_too(
+    store: Store, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = a_proposal(store, repo, {"tests/greet_test.py": NEW_TEST, "tests/helper.py": "X = 1\n"})
+
+    def fail(tree: Path, paths: list[str] | None, nth: int) -> list[str]:
+        return ["tests/greet_test.py::test_hi"] if paths == ["tests/greet_test.py"] else []
+
+    done, seen = _evaluate(store, repo, monkeypatch, p, fail)
+    assert ("proposed", "pytest", ("tests/greet_test.py",)) in seen
+    assert done.verdict == "worse"
 
 
 @pytest.mark.usefixtures("same_bench")
@@ -451,6 +501,15 @@ def test_fewer_of_heads_tests_passing_is_worse() -> None:
     candidate["checks"]["pytest"]["counts"] = {"passed": 1}
     verdict, _ = code_proposals.judge(side(), candidate)
     assert verdict == "worse" and "fewer of HEAD's tests ran" in candidate["why"][0]
+
+
+@pytest.mark.usefixtures("same_bench")
+def test_tests_fixed_do_not_hide_tests_gone() -> None:
+    base = side(["tests/test_a.py::t1"])  # 3 passed, 1 failed
+    candidate = side()
+    candidate["checks"]["pytest"]["counts"] = {"passed": 3}  # t1 fixed, another one gone
+    verdict, _ = code_proposals.judge(base, candidate)
+    assert verdict == "worse" and "4 expected" in candidate["why"][0]
 
 
 def test_a_task_that_became_a_proposal_is_not_continued(

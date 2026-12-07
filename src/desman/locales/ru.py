@@ -2832,10 +2832,12 @@ MESSAGES.update(
         "Tests that pass only on the proposed version: {tests}": "Тесты, которые проходят только на предложенной версии: {tests}",
         "Current version: {step}…": "Текущая версия: {step}…",
         "Proposed version: {step}…": "Предложенная версия: {step}…",
-        "Tests it adds or changes: {files}": "Тесты, которые оно добавляет или меняет: {files}",
         "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures, and changes to its code made by `desman run --self`. Only you apply one\n(apply), and you can take it back (revert).": "Изменения промптов и порядка работы DESMAN, которые Improvement Analyst предложил по отказам, и изменения его кода, сделанные через `desman run --self`. Применяете их только вы (apply), и можете откатить (revert).",
         "Task {ref} already became proposal {id}: start a new change with desman run --self.": "Задача {ref} уже стала предложением {id}: начните новое изменение через desman run --self.",
         "It changes db.py: if it adds a database migration, DESMAN cannot revert it once the migration has run (go back with git and a backup of the database).": "Оно меняет db.py: если оно добавляет миграцию базы, DESMAN не сможет его откатить после того, как миграция выполнится (возврат — через git и резервную копию базы).",
         "The benchmark runs on your models and spends their quota.": "Бенчмарк идёт на ваших моделях и расходует их квоту.",
+        "benchmark": "бенчмарк",
+        "Of those, passed when run alone (flaky, or failing after other tests): {tests}": "Из них прошли при запуске поодиночке (нестабильные или падающие после других тестов): {tests}",
+        "Tests it adds: {files}": "Тесты, которые оно добавляет: {files}",
     }
 )

@@ -2416,10 +2416,12 @@ MESSAGES.update(
         "Tests that pass only on the proposed version: {tests}": "제안된 버전에서만 통과하는 테스트: {tests}",
         "Current version: {step}…": "현재 버전: {step}…",
         "Proposed version: {step}…": "제안된 버전: {step}…",
-        "Tests it adds or changes: {files}": "추가하거나 변경하는 테스트: {files}",
         "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures, and changes to its code made by `desman run --self`. Only you apply one\n(apply), and you can take it back (revert).": "Improvement Analyst가 실패를 바탕으로 제안한 DESMAN 프롬프트와 작업 흐름 변경, 그리고 `desman run --self`로 만든 코드 변경. 적용은 당신만 할 수 있고(apply), 되돌릴 수 있습니다(revert).",
         "Task {ref} already became proposal {id}: start a new change with desman run --self.": "작업 {ref}은(는) 이미 제안 {id}이(가) 되었습니다: desman run --self로 새 변경을 시작하세요.",
         "It changes db.py: if it adds a database migration, DESMAN cannot revert it once the migration has run (go back with git and a backup of the database).": "db.py를 변경합니다: 데이터베이스 마이그레이션을 추가하면 마이그레이션이 실행된 뒤에는 DESMAN이 되돌릴 수 없습니다(git과 데이터베이스 백업으로 되돌리세요).",
         "The benchmark runs on your models and spends their quota.": "벤치마크는 당신의 모델에서 실행되며 할당량을 소비합니다.",
+        "benchmark": "벤치마크",
+        "Of those, passed when run alone (flaky, or failing after other tests): {tests}": "그중 단독으로 실행하면 통과한 테스트(불안정하거나 다른 테스트 뒤에서만 실패): {tests}",
+        "Tests it adds: {files}": "추가하는 테스트: {files}",
     }
 )

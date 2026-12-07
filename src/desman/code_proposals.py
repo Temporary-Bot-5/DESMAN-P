@@ -179,8 +179,11 @@ def _build(repo: Path, tree: Path, proposal: Proposal, head: str) -> Built:
     status = selfcode._git(
         tree, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored", "--no-renames"
     ).decode("utf-8", "replace")
-    touched = {entry[3:] for entry in status.split("\0") if entry}
-    if touched != set(files):  # 4
+    entries = [entry for entry in status.split("\0") if entry]
+    ignored = sorted(entry[3:] for entry in entries if entry.startswith("!!"))
+    if ignored:  # 4: git would not commit them
+        raise Refused(f"{', '.join(ignored)}: ignored by the checkout's .gitignore")
+    if {entry[3:] for entry in entries} != set(files):  # 4
         raise Refused("the diff changes other files than it names")
     after: dict[str, bytes] = {}
     for name in files:
@@ -205,6 +208,24 @@ def _build(repo: Path, tree: Path, proposal: Proposal, head: str) -> Built:
     changed_tests = [f for f in files if f.startswith("tests/") and f in at_head]
     new_tests = [f for f in files if f.startswith("tests/") and f not in at_head]
     return Built(files, changed_tests, new_tests, {f: at_head.get(f) for f in files})
+
+
+def added(proposal: Proposal) -> set[str]:
+    """The files the proposal's diff creates (as code built it: `a/` and `b/` paths)."""
+    found: set[str] = set()
+    current: str | None = None
+    for line in (proposal.diff or "").splitlines():
+        if line.startswith("diff --git "):  # "a/X b/X", or "b/X b/X" for a new file
+            current = line.rsplit(" b/", 1)[-1]
+        elif line.startswith("new file mode") and current is not None:
+            found.add(current)
+    return found
+
+
+def changed_tests(proposal: Proposal) -> list[str]:
+    """The existing test files the proposal changes or removes."""
+    new = added(proposal)
+    return [f for f in files_of(proposal) if f.startswith("tests/") and f not in new]
 
 
 def put_tests_back(tree: Path, built: Built) -> None:
@@ -321,9 +342,7 @@ def _side(
                 found["checks"][check] = run_check(check, tree, python, box)
         else:
             found["checks"][check] = run_check(check, tree, python, box)
-    modules = [
-        f for f in new_tests if PurePosixPath(f).name.startswith("test_") and f.endswith(".py")
-    ]
+    modules = [f for f in new_tests if _test_module(f)]
     if modules:
         found["checks"]["pytest_new"] = run_check("pytest", tree, python, box, paths=modules)
     if on_step is not None:
@@ -337,6 +356,12 @@ def _side(
         found["bench"] = None
         found["bench_error"] = str(e)[:500]
     return found
+
+
+def _test_module(path: str) -> bool:
+    """A file pytest collects by default (`python_files`: test_*.py, *_test.py)."""
+    name = PurePosixPath(path).name
+    return name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py"))
 
 
 @contextlib.contextmanager
@@ -365,8 +390,10 @@ def _rerun(
     python: str,
     box: Sandbox,
 ) -> None:
-    """HEAD's tests that failed only on the proposed version run once more there (HEAD's tests
-    alone, as before): those that pass now are `flaky`, not the proposal's failures."""
+    """HEAD's tests that failed only on the proposed version run once more there, alone: those
+    that pass then are noted (`passed_alone`) for the person, who may know them as flaky. The
+    verdict does not change: a test can also fail only after others ran (state the change
+    leaks), which a run alone does not show."""
     ran = candidate["checks"]["pytest"]
     if not ran.get("finished"):
         return
@@ -378,12 +405,10 @@ def _rerun(
         rerun = run_check("pytest", tree, python, box, paths=again)
     if not rerun.get("finished"):
         return
-    flaky = sorted(set(again) - set(rerun["failed"]))
-    if flaky:
-        ran["flaky"] = flaky
-        ran["failed"] = sorted(set(ran["failed"]) - set(flaky))
-        counts = ran.setdefault("counts", {})
-        counts["passed"] = counts.get("passed", 0) + len(flaky)
+    still = rerun["failed"]
+    alone = [i for i in again if not any(f == i or f.startswith(i + "::") for f in still)]
+    if alone:
+        ran["passed_alone"] = alone
 
 
 def _cut(found: dict[str, Any]) -> None:
@@ -484,8 +509,12 @@ def run_check(
         )
         found["failed"] = failed  # in full: compared first, then cut (`_cut`)
         found["counts"] = _counts(done.stdout)
-        # Finished: it ran the tests and said which failed (exit 1), or all passed (0).
-        found["finished"] = not done.timed_out and done.exit_code in (0, 1)
+        # Finished: it ran the tests and said which failed (exit 1), or all passed (0); a run of
+        # given tests that collects none (exit 5: a module without tests) finished too.
+        finished = (0, 1, 5) if paths else (0, 1)
+        found["finished"] = not done.timed_out and done.exit_code in finished
+        if paths and done.exit_code == 5:
+            found["passed"] = True
     return found
 
 
@@ -516,11 +545,10 @@ def judge(base: dict[str, Any], candidate: dict[str, Any]) -> tuple[str, str | N
     worse: list[str] = []
     passed_before = old["pytest"].get("counts", {}).get("passed", 0)
     passed_now = new["pytest"].get("counts", {}).get("passed", 0)
-    if (
-        new["pytest"].get("finished")
-        and passed_now + len(candidate["new_failures"]) < passed_before
-    ):
-        worse.append(f"fewer of HEAD's tests ran: {passed_now} passed, {passed_before} before")
+    # Its fixed tests pass now, its new failures do not; any other drop means tests went missing.
+    expected = passed_before + len(candidate["fixed"]) - len(candidate["new_failures"])
+    if new["pytest"].get("finished") and passed_now < expected:
+        worse.append(f"fewer of HEAD's tests ran: {passed_now} passed, {expected} expected")
     extra = new.get("pytest_new")
     if extra is not None:
         if not extra.get("finished"):

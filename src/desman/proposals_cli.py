@@ -110,6 +110,8 @@ def evaluate_command(
     try:
         improve.settle(store)
         found = find(store, proposal)
+        if found.kind is proposals.Kind.CODE and not as_json:  # the chat says it in its window
+            ui.note(code_evaluation_line(found.id))
         done = evaluate_now(
             store, found, real=real, provider=provider_name, model=model, quiet=as_json
         )
@@ -342,13 +344,13 @@ def _evaluate_code(
     quiet: bool,
 ) -> Evaluation:
     """A code proposal: DESMAN's checks and the whole test suite on both versions, then the
-    benchmark (`code_proposals.evaluate`)."""
-    if not quiet:
-        ui.note(code_evaluation_line(proposal.id))
+    benchmark (`code_proposals.evaluate`). What runs is said before (the command, the chat's
+    window); here each step."""
 
     def on_step(side: evaluation.Side, step: str) -> None:
         if quiet:
             return
+        step = t("benchmark") if step == "benchmark" else step  # the others are tools' names
         if side == "base":
             ui.note(t("Current version: {step}…", step=step))
         else:
@@ -544,7 +546,7 @@ def _print_code(store: Store, p: Proposal) -> None:
     files = code_proposals.files_of(p)
     tests = [f for f in files if f.startswith("tests/")]
     found = proposals.evaluations(store.conn, p.id)
-    changed = found[0].candidate.get("changed_tests", []) if found and found[0].candidate else []
+    changed = code_proposals.changed_tests(p)
     if changed:
         ui.warn(
             t(
@@ -553,7 +555,7 @@ def _print_code(store: Store, p: Proposal) -> None:
             )
         )
     elif tests:
-        ui.note(t("Tests it adds or changes: {files}", files=", ".join(tests)))
+        ui.note(t("Tests it adds: {files}", files=", ".join(tests)))
     ui.note(tn(len(files), "{n} file:", "{n} files:"))
     for name in files:
         ui.out(Text(f"  {name}"))
@@ -710,6 +712,14 @@ def _print_checks(base: dict[str, Any], candidate: dict[str, Any] | None) -> Non
             t(
                 "Tests that fail only on the proposed version: {tests}",
                 tests=", ".join(candidate["new_failures"][:20]),
+            )
+        )
+    alone = candidate["checks"].get("pytest", {}).get("passed_alone")
+    if alone:
+        ui.note(
+            t(
+                "Of those, passed when run alone (flaky, or failing after other tests): {tests}",
+                tests=", ".join(alone[:20]),
             )
         )
     if candidate.get("fixed"):

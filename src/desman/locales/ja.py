@@ -2404,10 +2404,12 @@ MESSAGES.update(
         "Tests that pass only on the proposed version: {tests}": "提案されたバージョンでのみ合格するテスト: {tests}",
         "Current version: {step}…": "現在のバージョン: {step}…",
         "Proposed version: {step}…": "提案されたバージョン: {step}…",
-        "Tests it adds or changes: {files}": "追加または変更するテスト: {files}",
         "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures, and changes to its code made by `desman run --self`. Only you apply one\n(apply), and you can take it back (revert).": "Improvement Analyst が失敗から提案した DESMAN のプロンプトと作業手順の変更、および `desman run --self` によるコードの変更。適用するのはあなただけで (apply)、元に戻せます (revert)。",
         "Task {ref} already became proposal {id}: start a new change with desman run --self.": "タスク {ref} はすでに提案 {id} になっています: desman run --self で新しい変更を始めてください。",
         "It changes db.py: if it adds a database migration, DESMAN cannot revert it once the migration has run (go back with git and a backup of the database).": "db.py を変更します: データベースのマイグレーションを追加する場合、マイグレーションが実行された後は DESMAN では元に戻せません (git とデータベースのバックアップで戻してください)。",
         "The benchmark runs on your models and spends their quota.": "ベンチマークはあなたのモデルで実行され、その割り当てを消費します。",
+        "benchmark": "ベンチマーク",
+        "Of those, passed when run alone (flaky, or failing after other tests): {tests}": "そのうち単独で実行すると合格したもの (不安定、または他のテストの後でのみ失敗): {tests}",
+        "Tests it adds: {files}": "追加するテスト: {files}",
     }
 )

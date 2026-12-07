@@ -2539,10 +2539,12 @@ MESSAGES.update(
         "Tests that pass only on the proposed version: {tests}": "जो टेस्ट केवल प्रस्तावित संस्करण पर पास होते हैं: {tests}",
         "Current version: {step}…": "मौजूदा संस्करण: {step}…",
         "Proposed version: {step}…": "प्रस्तावित संस्करण: {step}…",
-        "Tests it adds or changes: {files}": "यह जो टेस्ट जोड़ता या बदलता है: {files}",
         "Changes to DESMAN's prompts and workflow that the Improvement Analyst proposed from\nthe failures, and changes to its code made by `desman run --self`. Only you apply one\n(apply), and you can take it back (revert).": "DESMAN के प्रॉम्प्ट और कार्यप्रवाह में बदलाव जो Improvement Analyst ने विफलताओं से प्रस्तावित किए, और `desman run --self` से किए गए उसके कोड के बदलाव। कोई प्रस्ताव केवल आप लागू करते हैं (apply), और आप उसे वापस ले सकते हैं (revert)।",
         "Task {ref} already became proposal {id}: start a new change with desman run --self.": "कार्य {ref} पहले ही प्रस्ताव {id} बन चुका है: desman run --self से नया बदलाव शुरू करें।",
         "It changes db.py: if it adds a database migration, DESMAN cannot revert it once the migration has run (go back with git and a backup of the database).": "यह db.py बदलता है: अगर यह डेटाबेस माइग्रेशन जोड़ता है, तो माइग्रेशन चलने के बाद DESMAN इसे वापस नहीं ले सकता (git और डेटाबेस के बैकअप से वापस जाएँ)।",
         "The benchmark runs on your models and spends their quota.": "बेंचमार्क आपके मॉडलों पर चलता है और उनका कोटा खर्च करता है।",
+        "benchmark": "बेंचमार्क",
+        "Of those, passed when run alone (flaky, or failing after other tests): {tests}": "इनमें से अकेले चलाने पर पास हुए (अस्थिर, या दूसरे टेस्ट के बाद फ़ेल होने वाले): {tests}",
+        "Tests it adds: {files}": "यह जो टेस्ट जोड़ता है: {files}",
     }
 )
