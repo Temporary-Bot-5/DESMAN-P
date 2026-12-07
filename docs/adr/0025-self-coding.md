@@ -129,7 +129,8 @@ The chat refuses a change where `check_desman` cannot run (not Linux, no bubblew
 on an agent's behalf (no agent has the task yet), writes the copy into a `staging-*` folder of
 the workspaces root before the transaction that creates the task, which only renames it into the
 new workspace (hundreds of writes would hold the database's write lock). A start killed while
-exporting leaves a staging folder, swept after an hour; one killed between the rename and the
+exporting leaves a staging folder, swept (when an hour old) by the next change the chat
+starts; one killed between the rename and the
 commit leaves a workspace folder without a task (not swept: a folder is never removed by
 guessing it has no task). The task's goal stays the request: it is the proposal's summary.
 

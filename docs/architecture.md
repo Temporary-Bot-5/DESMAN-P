@@ -103,7 +103,7 @@ src/desman/
 │                  #   runs a task of the session while the chat waits, then it is retold; a
 │                  #   command turn goes through the catalog: the window and the person's "yes"
 │                  #   are code's, the result goes back as an event, changes to operator_log
-│                  #   A self_change task turn (SC.3) gets its own window (commit, free models
+│                  #   A self_change task turn (SC.3) gets its own window (commit, usual models
 │                  #   or master module) and, after the retelling, code names its checks and
 │                  #   the code proposal it became
 ├── interlocutor.py # The interlocutor: Turn (reply | clarify | task | command), no tools;

@@ -2036,13 +2036,15 @@ class Chat:
     ) -> str | None:
         """A task on a copy of DESMAN's own code (ADR 0025, SC.3): the goal is its only
         subtask, on the copy exported by code. Asked by the interlocutor, it starts only after
-        the person's choice in a window built by code: free models or the master module.
+        the person's choice in a window built by code: the usual models or the master module.
         Returns as `_task` does, or DECLINED when the person cancelled the window."""
 
-        def failed_start(reason: str, code: str) -> str:
+        def failed_start(reason: str, code: str, *, complete: bool = False) -> str:
             ui.error(reason)
             if asked:
                 said = t("{command} did not run: {error}", command="/run", error=reason)
+            elif complete:  # the reason says it was not started already
+                said = reason
             else:
                 said = t("The task was not started: {error}", error=reason)
             self._result(said, None, config)
@@ -2205,6 +2207,7 @@ class Chat:
                         error=e,
                     ),
                     type(e).__name__,
+                    complete=True,
                 )
                 if taken:
                     ui.note(t("Your files are still pending."))
@@ -2709,7 +2712,9 @@ class Chat:
                 )
         else:
             # Code the task never produced must not reach the person as its work.
-            if unbacked_code(retold, [result, [f["content"] for f in files]]):
+            if unbacked_code(
+                retold, [result, [f["content"] for f in files], self._changed_code(task_id, change)]
+            ):
                 self._event(
                     t(
                         "The retelling showed code that task {ref} did not produce, so it is "
@@ -2826,6 +2831,18 @@ class Chat:
             for check, passed in checks.items()
         }
         return found
+
+    def _changed_code(self, task_id: str, change: dict[str, Any] | None) -> list[str]:
+        """The changed files of a change to DESMAN as its copy holds them: what a retelling may
+        quote (the copy is not among the task's files)."""
+        if change is None:
+            return []
+        workspace = Workspace(workspace_root_for(self.store.conn), task_id)
+        texts: list[str] = []
+        for path in change.get("files") or []:
+            with suppress(OSError, PathEscapeError, UnicodeDecodeError):
+                texts.append(workspace.read(f"{selfcode.FOLDER}/{path}").decode())
+        return texts
 
     def _self_change_text(self, ref: str, change: dict[str, Any]) -> str:
         """What code says after the retelling of a task on DESMAN's own code."""

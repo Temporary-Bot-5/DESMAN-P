@@ -573,3 +573,22 @@ def test_an_interrupt_after_the_commit_keeps_the_task_s_copy(
     [row] = sessions.conn.execute("SELECT id FROM tasks").fetchall()
     copy = workspace_root_for(sessions.conn) / row["id"] / selfcode.FOLDER
     assert (copy / "src/desman/greet.py").is_file()
+
+
+def test_a_retelling_may_quote_the_changed_code(
+    sessions: Sessions, clock: FakeClock, tmp_path: Path, repo: Path
+) -> None:
+    from desman.core.workspace import Workspace
+
+    store = Store(sessions.conn, clock=clock)
+    task, _ = _run(store, clock, tmp_path, repo, {"repo/src/desman/greet.py": GREET})
+    # the chat's own workspace of the task holds the copy as the work left it
+    Workspace(workspace_root_for(sessions.conn), task).write("repo/src/desman/greet.py", GREET)
+    chat = Chat(sessions)
+    chat.session_id = sessions.add(None, Role.USER, "Fix the greeting").session_id
+    retold = "Now it says Hi:\n```python\n" + GREET + "```"
+    reteller = FakeLLM().on(RETELL, json.dumps({"text": retold}))
+    chat._outcome(task, task[:8], Interlocutor(reteller, "en"))
+    said = [m.text for m in sessions.messages(chat.session_id)]
+    assert retold in said
+    assert not any("did not produce" in text for text in said)
