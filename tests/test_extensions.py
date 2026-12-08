@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -889,7 +890,7 @@ def test_show_survives_a_history_row_of_another_version(store: Store) -> None:
     assert data["state"] == "unreadable" and data["history"][0]["files"] == {}
 
 
-def test_recovery_comes_before_the_sweep_and_on_approval(store: Store) -> None:
+def test_recovery_comes_before_the_sweep(store: Store) -> None:
     task, _ = _propose(store)
     _install(store, task)
     root = extensions.root_for(store.conn)
@@ -897,8 +898,8 @@ def test_recovery_comes_before_the_sweep_and_on_approval(store: Store) -> None:
     (root / "shout").rename(aside)  # a removal killed before its commit
     (aside / ".DS_Store").write_bytes(b"\0")  # and a file manager looked in
     os.utime(aside, (0, 0))  # long ago: a sweep would take it
-    with pytest.raises(extensions.Refused, match="has not changed"):
-        extensions.plan_approve(store, "shout")  # put back first, then nothing to approve
+    with pytest.raises(extensions.Refused):  # any later install or removal recovers first
+        extensions.remove(store, "other")
     assert (root / "shout" / "main.py").read_text() == MAIN
 
 
@@ -910,3 +911,42 @@ def test_a_proposal_for_an_unreadable_name_is_not_offered(store: Store) -> None:
         (json.dumps({"name": "shout", "unknown": 1}),),
     )
     assert tools_cli.list_data(store)["proposed"] == {}
+
+
+def test_an_approval_never_deletes_edits_made_after_the_window(store: Store) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    root = extensions.root_for(store.conn)
+    (root / "shout" / "main.py").write_text("print('B')\n")
+    plan = extensions.plan_approve(store, "shout")
+    (root / "shout" / "main.py").write_text("print('C')\n")  # while the window is open
+    with pytest.raises(extensions.Refused, match="changed while you were deciding"):
+        extensions.carry_out(store, plan, extensions.TestOutcome(True, ""))
+    assert (root / "shout" / "main.py").read_text() == "print('C')\n"
+
+
+def test_a_sandbox_gone_since_the_offer_is_a_tool_error(store: Store) -> None:
+    from desman.core.sandbox import SandboxUnavailable
+    from desman.core.tools import ToolError
+
+    task, _ = _propose(store)
+    _install(store, task)
+
+    class Gone(FakeSandbox):
+        def run(self, *args: Any, **kwargs: Any) -> Any:
+            raise SandboxUnavailable("docker stopped")
+
+    [tool] = extensions.tools(store.conn, Gone())  # type: ignore[arg-type]
+    workspace = Workspace(workspace_root_for(store.conn), task)
+    with pytest.raises(ToolError, match="docker stopped"):
+        tool.run(tool.args(text="hi"), workspace)
+
+
+def test_a_file_in_the_way_is_removed_whole(store: Store) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    root = extensions.root_for(store.conn)
+    shutil.rmtree(root / "shout")
+    (root / "shout").write_text("not a folder")
+    extensions.remove(store, "shout")
+    assert list(root.iterdir()) == []

@@ -70,7 +70,13 @@ def list_data(store: Store) -> dict[str, Any]:
         ]
         + [
             # Approved under rules this version cannot read: off; the person may remove it.
-            {"name": name, "tool": EXT_PREFIX + name, "description": "", "state": "unreadable"}
+            {
+                "name": name,
+                "tool": EXT_PREFIX + name,
+                "description": "",
+                "state": "unreadable",
+                "at": None,
+            }
             for name in unreadable
         ],
         "proposed": {

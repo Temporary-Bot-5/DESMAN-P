@@ -28,7 +28,6 @@ import re
 import secrets
 import shutil
 import sqlite3
-import stat
 import time
 import tokenize
 import tomllib
@@ -55,7 +54,7 @@ from pydantic import (
 from desman.core import db, operator
 from desman.core.models import Origin
 from desman.core.policy import EXT_PREFIX, Permission
-from desman.core.sandbox import Sandbox
+from desman.core.sandbox import Sandbox, SandboxUnavailable
 from desman.core.states import TaskStatus
 from desman.core.store import Store
 from desman.core.tools import AUDIT_TEXT, Tool, ToolError
@@ -590,11 +589,6 @@ def plan_approve(store: Store, name: str) -> Plan:
             raise Refused(state_text("unreadable"))
         raise Refused(t("No tool named {name} is installed.", name=name))
     files = on_disk(root_for(store.conn), name)
-    if files is None or digests(files) != item.files:
-        # A killed install or removal may have left the approved files aside: put back first.
-        with suppress(OSError, sqlite3.Error):
-            recover(store)
-        files = on_disk(root_for(store.conn), name)
     if files is None:
         raise Refused(t("The folder of {name} is missing: remove it and add it again.", name=name))
     if digests(files) == item.files:
@@ -722,7 +716,12 @@ def carry_out(
                 raise Refused(
                     t("A tool named {name} is installed already: remove it first.", name=plan.name)
                 )
-            if plan.action == "approve" and (current is None or current.files != plan.previous):
+            if plan.action == "approve" and (
+                current is None
+                or current.files != plan.previous
+                # edited again after the window showed it: never deleted unseen
+                or on_disk(root, plan.name) != plan.bundle.files
+            ):
                 raise Refused(
                     t("{name} changed while you were deciding; nothing was done.", name=plan.name)
                 )
@@ -769,12 +768,6 @@ def _folder_of(root: Path, name: str) -> Path:
     return root / name
 
 
-def recover(store: Store) -> None:
-    """`_recover` in a transaction of its own (before an approval reads the folder)."""
-    with db.transaction(store.conn):
-        _recover(store.conn, root_for(store.conn))
-
-
 def _recover(conn: sqlite3.Connection, root: Path) -> None:
     """Put back approved files a killed install or removal left aside: a `staging-*` folder
     holding exactly the files an extension's latest row approved, while its own folder does
@@ -796,18 +789,24 @@ def _recover(conn: sqlite3.Connection, root: Path) -> None:
             for name, item in list(broken.items()):
                 if found == item.files and NAME.fullmatch(name):
                     target = root / name
+                    moving: Path | None = None
                     if target.exists() or target.is_symlink():
                         moving = _aside(root)
                         target.rename(moving)
                         _refresh(moving)  # swept in an hour, like any leftover
-                    folder.rename(target)
+                    try:
+                        folder.rename(target)
+                    except OSError:
+                        if moving is not None:  # as it was: nothing lost
+                            moving.rename(target)
+                        raise
                     del broken[name]
                     break
 
 
 def _delete(path: Path) -> None:
-    if path.is_symlink():
-        path.unlink(missing_ok=True)  # never what it points to
+    if path.is_symlink() or not path.is_dir():
+        path.unlink(missing_ok=True)  # a link: never what it points to
     else:
         shutil.rmtree(path, ignore_errors=True)
 
@@ -885,8 +884,8 @@ def _sweep(root: Path, prefix: str) -> None:
     for path in root.glob(f"{prefix}*"):
         with suppress(OSError):
             info = path.lstat()
-            if stat.S_ISDIR(info.st_mode) and info.st_mtime < cutoff:
-                shutil.rmtree(path, ignore_errors=True)
+            if info.st_mtime < cutoff:
+                _delete(path)  # a folder, or a file or link a removal moved aside
 
 
 # ── As the executor's tools ──────────────────────────────────────────────────
@@ -975,14 +974,17 @@ def _tool(root: Path, item: Installed, sandbox: Sandbox, approval: Approval) -> 
         # An optional argument left out is absent, not null: `args.get("times", 1)` works.
         given = args.model_dump(mode="json", exclude_none=True)
         payload = json.dumps({"code": code, "args": given, "file": f"<{EXT_PREFIX}{item.name}>"})
-        outcome = sandbox.run(
-            # -I: neither the workspace (the working folder) nor PYTHON* variables are on the
-            # import path, so a json.py the task wrote cannot replace the bootstrap's imports.
-            ["python3", "-I", "-c", BOOTSTRAP],
-            workspace.root,
-            stdin=payload,
-            timeout=item.manifest.timeout,
-        )
+        try:
+            outcome = sandbox.run(
+                # -I: neither the workspace (the working folder) nor PYTHON* variables are on the
+                # import path, so a json.py the task wrote cannot replace the bootstrap's imports.
+                ["python3", "-I", "-c", BOOTSTRAP],
+                workspace.root,
+                stdin=payload,
+                timeout=item.manifest.timeout,
+            )
+        except SandboxUnavailable as e:  # gone since the offer: the model hears it, the run goes on
+            raise ToolError(f"{EXT_PREFIX}{item.name}: {e}") from None
         stdout = outcome.stdout
         result: dict[str, Any] = {"exit_code": outcome.exit_code}
         result["output"] = stdout[-MAX_OUTPUT_CHARS:]  # the tail, like run_command
