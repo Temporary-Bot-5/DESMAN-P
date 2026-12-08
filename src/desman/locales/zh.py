@@ -2455,7 +2455,6 @@ MESSAGES.update(
         "use tools DESMAN made for itself (installed by you)": "使用 DESMAN 为自己制作的工具(由你安装)",
         "{name} changed while you were deciding; nothing was done.": "在你决定期间 {name} 已更改;未执行任何操作。",
         "{name} has not changed since you approved it.": "自你批准以来 {name} 没有更改。",
-        "{name} is not a valid tool now: {error}": "{name} 现在不是有效的工具:{error}",
     }
 )
 MESSAGES.update(
@@ -2481,5 +2480,10 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions 已开启,但没有可运行工具的沙箱({reason}):已安装的工具保持关闭。",
+    }
+)
+MESSAGES.update(
+    {
+        '{name} is not a valid tool now: only tool.toml (with name = "{name}"), main.py and tests/*.py, UTF-8, a valid manifest and a program that compiles.': '{name} 现在不是有效的工具:只能有 tool.toml(name = "{name}")、main.py 和 tests/*.py,UTF-8 编码,清单有效且程序可以编译。',
     }
 )

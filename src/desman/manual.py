@@ -188,7 +188,8 @@ _TOPICS = (
     Topic(
         "tools",
         "DESMAN's own tools (extensions)",
-        "With the extensions permission on, a task may write a small tool (tool.toml, main.py, "
+        "With the extensions permission on (`/permissions`, Settings; "
+        "setup does not ask), a task may write a small tool (tool.toml, main.py, "
         "tests/) and propose it with propose_tool; nothing is installed then. `/tools` lists "
         "installed and proposed tools. `/tools add TASK` shows the manifest, the files and the "
         "program, runs its tests in the sandbox and installs it into extensions/ next to the "

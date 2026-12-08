@@ -2621,7 +2621,6 @@ MESSAGES.update(
         "use tools DESMAN made for itself (installed by you)": "DESMAN द्वारा अपने लिए बनाए गए टूल उपयोग करें (आपके द्वारा इंस्टॉल किए गए)",
         "{name} changed while you were deciding; nothing was done.": "आपके निर्णय लेते समय {name} बदल गया; कुछ नहीं किया गया।",
         "{name} has not changed since you approved it.": "आपकी स्वीकृति के बाद से {name} नहीं बदला है।",
-        "{name} is not a valid tool now: {error}": "{name} अभी मान्य टूल नहीं है: {error}",
     }
 )
 MESSAGES.update(
@@ -2647,5 +2646,10 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions चालू है, लेकिन टूल चलाने के लिए कोई सैंडबॉक्स नहीं है ({reason}): इंस्टॉल किए गए टूल बंद रहते हैं।",
+    }
+)
+MESSAGES.update(
+    {
+        '{name} is not a valid tool now: only tool.toml (with name = "{name}"), main.py and tests/*.py, UTF-8, a valid manifest and a program that compiles.': '{name} अभी मान्य टूल नहीं है: केवल tool.toml (name = "{name}" के साथ), main.py और tests/*.py, UTF-8 में, मान्य मैनिफ़ेस्ट और कंपाइल होने वाला प्रोग्राम।',
     }
 )

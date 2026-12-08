@@ -2530,7 +2530,6 @@ MESSAGES.update(
         "use tools DESMAN made for itself (installed by you)": "DESMAN'ın kendisi için yaptığı araçları kullan (sizin kurduklarınız)",
         "{name} changed while you were deciding; nothing was done.": "{name} siz karar verirken değişti; hiçbir şey yapılmadı.",
         "{name} has not changed since you approved it.": "{name} onayladığınızdan beri değişmedi.",
-        "{name} is not a valid tool now: {error}": "{name} şu anda geçerli bir araç değil: {error}",
     }
 )
 MESSAGES.update(
@@ -2556,5 +2555,10 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions açık, ancak araçları çalıştıracak korumalı alan yok ({reason}): kurulu araçlar kapalı kalır.",
+    }
+)
+MESSAGES.update(
+    {
+        '{name} is not a valid tool now: only tool.toml (with name = "{name}"), main.py and tests/*.py, UTF-8, a valid manifest and a program that compiles.': '{name} şu anda geçerli bir araç değil: yalnızca tool.toml (name = "{name}" ile), main.py ve tests/*.py, UTF-8, geçerli bir manifest ve derlenen bir program.',
     }
 )

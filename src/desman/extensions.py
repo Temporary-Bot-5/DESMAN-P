@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import secrets
 import shutil
@@ -136,7 +137,7 @@ class Manifest(BaseModel):
     args: dict[str, ArgSpec] = Field(default_factory=dict, max_length=MAX_ARGS)
     network: list[str] = Field(default_factory=list, max_length=0)
     """Hosts it needs: none until SC.4b (a proxy run by code, hosts the person approved)."""
-    timeout: Annotated[int, Field(ge=1, le=60)] = 30
+    timeout: Annotated[StrictInt, Field(ge=1, le=60)] = 30
 
     def model_post_init(self, _context: Any) -> None:
         for name in self.args:
@@ -560,20 +561,17 @@ def plan_approve(store: Store, name: str) -> Plan:
         raise Refused(t("The folder of {name} is missing: remove it and add it again.", name=name))
     if digests(files) == item.files:
         raise Refused(t("{name} has not changed since you approved it.", name=name))
+    invalid = t(
+        '{name} is not a valid tool now: only tool.toml (with name = "{name}"), main.py and '
+        "tests/*.py, UTF-8, a valid manifest and a program that compiles.",
+        name=name,
+    )
     try:
         current = bundle(files)
-    except ValueError as e:
-        raise Refused(
-            t("{name} is not a valid tool now: {error}", name=name, error=str(e))
-        ) from None
+    except ValueError:
+        raise Refused(invalid) from None
     if current.manifest.name != name:
-        raise Refused(
-            t(
-                "{name} is not a valid tool now: {error}",
-                name=name,
-                error=f'{MANIFEST}: name = "{current.manifest.name}"',
-            )
-        )
+        raise Refused(invalid)
     return Plan(name, "approve", current, item.task_id, previous=item.files)
 
 
@@ -694,6 +692,9 @@ def carry_out(
             if target.exists() or target.is_symlink():
                 old = root / f"{_STAGING}{secrets.token_hex(8)}"
                 target.rename(old)
+                # A rename keeps the old time: refreshed, so no other install's sweep takes
+                # this copy for a leftover while it may still be put back.
+                os.utime(old)
             try:
                 copy.root.rename(target)
             except OSError:

@@ -2486,7 +2486,6 @@ MESSAGES.update(
         "use tools DESMAN made for itself (installed by you)": "DESMAN が自分用に作ったツールを使う (あなたがインストールしたもの)",
         "{name} changed while you were deciding; nothing was done.": "判断している間に {name} が変更されました。何も行われていません。",
         "{name} has not changed since you approved it.": "{name} は承認後に変更されていません。",
-        "{name} is not a valid tool now: {error}": "{name} は現在有効なツールではありません: {error}",
     }
 )
 MESSAGES.update(
@@ -2512,5 +2511,10 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions はオンですが、ツールを実行するサンドボックスがありません ({reason})。インストール済みのツールはオフのままです。",
+    }
+)
+MESSAGES.update(
+    {
+        '{name} is not a valid tool now: only tool.toml (with name = "{name}"), main.py and tests/*.py, UTF-8, a valid manifest and a program that compiles.': '{name} は現在有効なツールではありません: tool.toml (name = "{name}")、main.py、tests/*.py のみ、UTF-8、有効なマニフェスト、コンパイルできるプログラムが必要です。',
     }
 )

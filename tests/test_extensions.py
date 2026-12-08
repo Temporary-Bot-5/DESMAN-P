@@ -662,3 +662,68 @@ def test_a_row_this_version_cannot_read_can_still_be_removed(store: Store) -> No
     tools_cli.plan_for(store, "remove", "later")
     extensions.remove(store, "later")
     assert not (extensions.root_for(store.conn) / "later").exists()
+
+
+def test_a_database_before_extensions_upgrades(tmp_path: Path) -> None:
+    import sqlite3
+
+    conn = db.connect(tmp_path / "old.db")
+    db.migrate(conn, db.MIGRATIONS[:58])
+    assert db.migrate(conn) == db.SCHEMA_VERSION - 58
+    db.verify_schema(conn)
+    assert extensions.installed(conn) == {}
+    conn.execute("INSERT INTO extensions (name, action) VALUES ('x', 'remove')")
+    for change in ("UPDATE extensions SET name = 'y'", "DELETE FROM extensions"):
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            conn.execute(change)
+    with pytest.raises(sqlite3.IntegrityError):  # an installation carries its manifest
+        conn.execute("INSERT INTO extensions (name, action) VALUES ('x', 'add')")
+    conn.close()
+
+
+def test_a_timeout_must_be_a_number_of_seconds() -> None:
+    with pytest.raises(ValueError, match="timeout"):
+        extensions.bundle(
+            {
+                "tool.toml": (MANIFEST + "timeout = true\n").encode(),
+                "main.py": MAIN.encode(),
+                "tests/test_shout.py": TEST.encode(),
+            }
+        )
+
+
+def test_the_copy_put_aside_looks_fresh_to_another_sweep(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    task, _ = _propose(store)
+    _install(store, task)
+    root = extensions.root_for(store.conn)
+    os.utime(root / "shout", (0, 0))  # approved long ago
+    (root / "shout" / "main.py").write_text("print('v2')\n")
+    os.utime(root / "shout", (0, 0))
+    plan = extensions.plan_approve(store, "shout")
+    swept: list[bool] = []
+
+    def record(*args: Any, **kwargs: Any) -> None:
+        extensions._sweep(root, "staging-")  # another install, at the worst moment
+        swept.append(True)
+        raise OSError("disk I/O error")
+
+    monkeypatch.setattr(operator, "write", record)
+    with pytest.raises(OSError):
+        extensions.carry_out(store, plan, extensions.TestOutcome(True, ""))
+    assert swept and (root / "shout" / "main.py").read_text() == "print('v2')\n"
+
+
+def test_json_without_yes_prints_the_preview(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, _ = _propose(store)
+    result = CliRunner().invoke(
+        cli, ["tools", "add", task[:8], "--json", "--db", str(tmp_path / "desman.db")]
+    )
+    assert result.exit_code == 0
+    data = json.loads(result.stdout)
+    assert data["done"] is False and any("ext_shout" in line for line in data["preview"])

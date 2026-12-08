@@ -292,6 +292,12 @@ def _change(
             message = t("Add --yes to do it.")
             if as_json:
                 click.echo(message, err=True)
+                click.echo(
+                    json.dumps(
+                        {"name": tool, "action": action, "done": False, "preview": lines},
+                        ensure_ascii=False,
+                    )
+                )
             else:
                 ui.note(message)
             return

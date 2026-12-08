@@ -2498,7 +2498,6 @@ MESSAGES.update(
         "use tools DESMAN made for itself (installed by you)": "DESMAN이 스스로 만든 도구 사용 (직접 설치한 것)",
         "{name} changed while you were deciding; nothing was done.": "결정하는 동안 {name}이(가) 바뀌었습니다. 아무것도 하지 않았습니다.",
         "{name} has not changed since you approved it.": "{name}은(는) 승인한 뒤로 바뀌지 않았습니다.",
-        "{name} is not a valid tool now: {error}": "{name}은(는) 지금 유효한 도구가 아닙니다: {error}",
     }
 )
 MESSAGES.update(
@@ -2524,5 +2523,10 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions가 켜져 있지만 도구를 실행할 샌드박스가 없습니다({reason}). 설치된 도구는 꺼진 상태로 유지됩니다.",
+    }
+)
+MESSAGES.update(
+    {
+        '{name} is not a valid tool now: only tool.toml (with name = "{name}"), main.py and tests/*.py, UTF-8, a valid manifest and a program that compiles.': '{name}은(는) 지금 유효한 도구가 아닙니다: tool.toml(name = "{name}"), main.py, tests/*.py만, UTF-8, 유효한 매니페스트와 컴파일되는 프로그램이어야 합니다.',
     }
 )

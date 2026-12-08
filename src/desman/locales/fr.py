@@ -2640,7 +2640,6 @@ MESSAGES.update(
         "use tools DESMAN made for itself (installed by you)": "utiliser les outils que DESMAN s'est faits (installés par vous)",
         "{name} changed while you were deciding; nothing was done.": "{name} a changé pendant que vous décidiez ; rien n'a été fait.",
         "{name} has not changed since you approved it.": "{name} n'a pas changé depuis que vous l'avez approuvé.",
-        "{name} is not a valid tool now: {error}": "{name} n'est pas un outil valide maintenant : {error}",
     }
 )
 MESSAGES.update(
@@ -2666,5 +2665,10 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions est activé, mais aucun bac à sable ne permet d'exécuter les outils ({reason}) : les outils installés restent désactivés.",
+    }
+)
+MESSAGES.update(
+    {
+        '{name} is not a valid tool now: only tool.toml (with name = "{name}"), main.py and tests/*.py, UTF-8, a valid manifest and a program that compiles.': '{name} n\'est pas un outil valide maintenant : seulement tool.toml (avec name = "{name}"), main.py et tests/*.py, en UTF-8, avec un manifeste valide et un programme qui compile.',
     }
 )
