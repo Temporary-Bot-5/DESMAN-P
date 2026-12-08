@@ -97,7 +97,7 @@ def adopt_config(old: Path, new: Path) -> None:
     click.echo(f"Moved the configuration from {old} to {new}.", err=True)
 
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 Interface = Literal["terminal", "gui"]
 
 # Renamed to the provider's own variable name (schema 0 -> 1).
@@ -125,6 +125,7 @@ class Permissions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     admin_rights: StrictBool = False
+    extensions: StrictBool = False
     fs_outside_access: StrictBool = False
     network_access: StrictBool = False
     shell_execution: StrictBool = False
@@ -318,7 +319,7 @@ class Config(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[16] = 16
+    schema_version: Literal[17] = 17
     configured: StrictBool = False
     language: Literal[
         "en", "ru", "zh", "es", "pt", "de", "fr", "ja", "ko", "pl", "tr", "uk", "hi"
@@ -385,6 +386,8 @@ def upgrade(data: dict[str, Any]) -> dict[str, Any]:
     13: default startup interface.
     14: opt-in lending of free cloud keys.
     15: tool rounds per code attempt.
+    16: the diagnostic journal.
+    17: the extensions permission (defaults off).
     """
     version = data.get("schema_version", 0)
     if not isinstance(version, int) or isinstance(version, bool) or version < 0:
@@ -459,6 +462,9 @@ def upgrade(data: dict[str, Any]) -> dict[str, Any]:
     if version == 15:
         data.setdefault("diagnostics", True)
         version = 16
+
+    if version == 16:
+        version = 17  # the extensions permission defaults off
 
     data["schema_version"] = version
     return data

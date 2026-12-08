@@ -55,6 +55,7 @@ def permission_labels() -> dict[str, str]:
         "fs_outside_access": t("touch files outside the DESMAN workspace"),
         "network_access": t("use the network beyond model providers"),
         "shell_execution": t("run shell commands"),
+        "extensions": t("use tools DESMAN made for itself (installed by you)"),
     }
 
 
@@ -629,7 +630,9 @@ def _permissions(current: Permissions) -> Permissions:
             "This is prototype software and agents can act unexpectedly. Grant only what you accept the risks of. Everything is off unless you turn it on."
         )
     )
-    names = list(Permissions.model_fields)
+    # `extensions` (SC.4) is turned on later, by name (/permissions, Settings): the setup asks
+    # only what a first run needs.
+    names = [name for name in Permissions.model_fields if name != "extensions"]
     labels = permission_labels()
     granted = ui.checkbox(
         t("Allow agents to"),
@@ -651,7 +654,7 @@ def _permissions(current: Permissions) -> Permissions:
                 offer_setup(box)
             except click.ClickException as exc:
                 ui.warn(str(exc))
-    return Permissions(**{name: name in granted for name in names})
+    return Permissions(**{name: name in granted for name in names}, extensions=current.extensions)
 
 
 def personalize_consent() -> str:

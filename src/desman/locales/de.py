@@ -2585,3 +2585,88 @@ MESSAGES.update(
         "DESMAN's own code can be changed only on Linux with bubblewrap, where its checks run: {reason}": "Der eigene Code von DESMAN kann nur unter Linux mit bubblewrap geändert werden, wo seine Prüfungen laufen: {reason}",
     }
 )
+MESSAGES.update(
+    {
+        "(changed)": "(geändert)",
+        "(new)": "(neu)",
+        "(removed)": "(entfernt)",
+        "A tool named {name} is installed already: remove it first.": "Ein Werkzeug namens {name} ist bereits installiert: entfernen Sie es zuerst.",
+        "Add --yes to do it.": "Fügen Sie --yes hinzu, um es auszuführen.",
+        "Approve after showing what changed.": "Nach dem Anzeigen der Änderungen genehmigen.",
+        "Approve an installed tool's files as they are now (after they changed).": "Die Dateien eines installierten Werkzeugs so genehmigen, wie sie jetzt sind (nachdem sie sich geändert haben).",
+        "Approved the tool {name} as it is now.": "Werkzeug {name} in seinem jetzigen Stand genehmigt.",
+        "Files:": "Dateien:",
+        "Folder: {path}": "Ordner: {path}",
+        "Install after showing what it is.": "Nach dem Anzeigen, was es ist, installieren.",
+        "Install the tool TASK proposed, after its tests pass in the sandbox.": "Das von TASK vorgeschlagene Werkzeug installieren, nachdem seine Tests in der Sandbox bestanden haben.",
+        "Installed the tool {name}. Tasks use it while the extensions permission is on.": "Werkzeug {name} installiert. Aufgaben nutzen es, solange die Berechtigung extensions an ist.",
+        "Installed tools": "Installierte Werkzeuge",
+        "Its tests run in the sandbox now; it is installed only if they pass.": "Seine Tests laufen jetzt in der Sandbox; es wird nur installiert, wenn sie bestehen.",
+        "List installed tools and the tools tasks proposed.": "Installierte Werkzeuge und von Aufgaben vorgeschlagene Werkzeuge auflisten.",
+        "Network: none": "Netzwerk: keins",
+        "No sandbox to run the tool's tests in: {reason}": "Keine Sandbox, um die Tests des Werkzeugs auszuführen: {reason}",
+        "No tool named {name} is installed.": "Kein Werkzeug namens {name} ist installiert.",
+        "No tools are installed or proposed.": "Keine Werkzeuge installiert oder vorgeschlagen.",
+        "Not installed now.": "Derzeit nicht installiert.",
+        "Program ({file}):": "Programm ({file}):",
+        "Proposed by tasks": "Von Aufgaben vorgeschlagen",
+        "Remove after showing what goes.": "Nach dem Anzeigen, was wegfällt, entfernen.",
+        "Remove an installed tool; its history is kept.": "Ein installiertes Werkzeug entfernen; sein Verlauf bleibt erhalten.",
+        "Remove the tool {name}: its files are deleted, its history kept.": "Werkzeug {name} entfernen: seine Dateien werden gelöscht, sein Verlauf bleibt.",
+        "Removed the tool {name}.": "Werkzeug {name} entfernt.",
+        "Show an installed tool: what it does, its files and its history.": "Ein installiertes Werkzeug zeigen: was es tut, seine Dateien und seinen Verlauf.",
+        "State: {state}": "Zustand: {state}",
+        "The folder of {name} is missing: remove it and add it again.": "Der Ordner von {name} fehlt: entfernen Sie es und fügen Sie es erneut hinzu.",
+        "The tool runs code a model wrote, in the sandbox, with the calling task's folder; the extensions permission turns it on for tasks.": "Das Werkzeug führt von einem Modell geschriebenen Code in der Sandbox aus, mit dem Ordner der aufrufenden Aufgabe; die Berechtigung extensions schaltet es für Aufgaben ein.",
+        "The tool's files changed or are gone since the task proposed it.": "Die Dateien des Werkzeugs haben sich geändert oder fehlen, seit die Aufgabe es vorgeschlagen hat.",
+        "The tool's tests failed; nothing was installed.": "Die Tests des Werkzeugs sind fehlgeschlagen; nichts wurde installiert.",
+        "This task proposed no tool to install.": "Diese Aufgabe hat kein Werkzeug zum Installieren vorgeschlagen.",
+        "This task proposed several tools: name one ({names}).": "Diese Aufgabe hat mehrere Werkzeuge vorgeschlagen: nennen Sie eines ({names}).",
+        "Tool: {name} (the model calls it {tool})": "Werkzeug: {name} (das Modell ruft es als {tool} auf)",
+        "Tools DESMAN made for itself: list, install, approve, remove.": "Werkzeuge, die DESMAN für sich selbst gemacht hat: auflisten, installieren, genehmigen, entfernen.",
+        "What it does: {description}": "Was es tut: {description}",
+        "Which tool, when the task proposed several.": "Welches Werkzeug, wenn die Aufgabe mehrere vorgeschlagen hat.",
+        "Why the task proposed it: {reason}": "Warum die Aufgabe es vorgeschlagen hat: {reason}",
+        "approved": "genehmigt",
+        "changed since approval: off until you approve it again": "seit der Genehmigung geändert: aus, bis Sie es erneut genehmigen",
+        "its folder is missing: off": "sein Ordner fehlt: aus",
+        "use tools DESMAN made for itself (installed by you)": "Werkzeuge nutzen, die DESMAN für sich selbst gemacht hat (von Ihnen installiert)",
+        "{name} changed while you were deciding; nothing was done.": "{name} hat sich geändert, während Sie entschieden haben; nichts wurde getan.",
+        "{name} has not changed since you approved it.": "{name} hat sich seit Ihrer Genehmigung nicht geändert.",
+    }
+)
+MESSAGES.update(
+    {
+        "approved again": "erneut genehmigt",
+        "installed": "installiert",
+        "removed": "entfernt",
+        "{arg} ({type}, optional)": "{arg} ({type}, optional)",
+    }
+)
+MESSAGES.update(
+    {
+        "The tool could not be installed: {error}": "Das Werkzeug konnte nicht installiert werden: {error}",
+    }
+)
+MESSAGES.update(
+    {
+        "Arguments:": "Argumente:",
+        "Time limit per call: {seconds} s": "Zeitlimit pro Aufruf: {seconds} s",
+        "{name} (task {task}): {command}": "{name} (Aufgabe {task}): {command}",
+    }
+)
+MESSAGES.update(
+    {
+        "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions ist an, aber es gibt keine Sandbox, um Werkzeuge auszuführen ({reason}): installierte Werkzeuge bleiben aus.",
+    }
+)
+MESSAGES.update(
+    {
+        '{name} is not a valid tool now: only tool.toml (with name = "{name}"), main.py and tests/*.py, UTF-8, a valid manifest and a program that compiles.': '{name} ist jetzt kein gültiges Werkzeug: nur tool.toml (mit name = "{name}"), main.py und tests/*.py, in UTF-8, mit gültigem Manifest und einem Programm, das kompiliert.',
+    }
+)
+MESSAGES.update(
+    {
+        "installed by another version of DESMAN, unreadable here: off; you may remove it": "von einer anderen DESMAN-Version installiert, hier nicht lesbar: aus; Sie können es entfernen",
+    }
+)

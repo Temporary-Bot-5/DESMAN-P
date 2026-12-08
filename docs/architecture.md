@@ -74,6 +74,14 @@ src/desman/
 │                  #   mypy, pytest under bwrap) for those tasks only; on hand-in code builds the
 │                  #   diff and refuses protected files, policy.toml, old migrations, other
 │                  #   areas, binaries. Applies nothing. Protected
+├── extensions.py  # Tools DESMAN made for itself (SC.4, ADR 0025 §4): a task's propose_tool
+│                  #   (extensions switch) records a folder (tool.toml, main.py, tests/) by
+│                  #   SHA-256; the person installs it into extensions/ next to the DB after its
+│                  #   tests pass in the sandbox (`extensions` table, append-only); ext_NAME runs
+│                  #   the approved main.py in the sandbox (code + args on stdin), off when a file
+│                  #   changes. Protected
+├── tools_cli.py   # `tools [list]|show NAME|add TASK [--name]|approve NAME|remove NAME` (--yes
+│                  #   acts); bodies shared with the chat's window. Protected
 ├── code_proposals.py # A done `run --self` task → proposal of kind code (SC.2, ADR 0025 §2a);
 │                  #   builds the proposed version in a worktree of HEAD (git apply, then the
 │                  #   rules 1–6 checked); evaluates it: ruff, format, mypy, whole pytest (HEAD's

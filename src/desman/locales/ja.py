@@ -2438,3 +2438,88 @@ MESSAGES.update(
         "DESMAN's own code can be changed only on Linux with bubblewrap, where its checks run: {reason}": "DESMAN 自身のコードは、チェックが動く bubblewrap 付きの Linux でのみ変更できます: {reason}",
     }
 )
+MESSAGES.update(
+    {
+        "(changed)": "(変更)",
+        "(new)": "(新規)",
+        "(removed)": "(削除)",
+        "A tool named {name} is installed already: remove it first.": "{name} という名前のツールはすでにインストールされています。先に削除してください。",
+        "Add --yes to do it.": "実行するには --yes を追加してください。",
+        "Approve after showing what changed.": "変更点を表示してから承認します。",
+        "Approve an installed tool's files as they are now (after they changed).": "インストール済みツールのファイルを現在の状態で承認します(変更された後に)。",
+        "Approved the tool {name} as it is now.": "ツール {name} を現在の状態で承認しました。",
+        "Files:": "ファイル:",
+        "Folder: {path}": "フォルダー: {path}",
+        "Install after showing what it is.": "内容を表示してからインストールします。",
+        "Install the tool TASK proposed, after its tests pass in the sandbox.": "TASK が提案したツールを、サンドボックスでテストが通った後にインストールします。",
+        "Installed the tool {name}. Tasks use it while the extensions permission is on.": "ツール {name} をインストールしました。extensions 権限がオンの間、タスクがこれを使います。",
+        "Installed tools": "インストール済みのツール",
+        "Its tests run in the sandbox now; it is installed only if they pass.": "テストを今サンドボックスで実行します。通った場合にのみインストールされます。",
+        "List installed tools and the tools tasks proposed.": "インストール済みのツールとタスクが提案したツールを一覧表示します。",
+        "Network: none": "ネットワーク: なし",
+        "No sandbox to run the tool's tests in: {reason}": "ツールのテストを実行するサンドボックスがありません: {reason}",
+        "No tool named {name} is installed.": "{name} という名前のツールはインストールされていません。",
+        "No tools are installed or proposed.": "インストール済みまたは提案されたツールはありません。",
+        "Not installed now.": "現在インストールされていません。",
+        "Program ({file}):": "プログラム ({file}):",
+        "Proposed by tasks": "タスクが提案したもの",
+        "Remove after showing what goes.": "削除されるものを表示してから削除します。",
+        "Remove an installed tool; its history is kept.": "インストール済みのツールを削除します。履歴は残ります。",
+        "Remove the tool {name}: its files are deleted, its history kept.": "ツール {name} を削除します: ファイルは消去され、履歴は残ります。",
+        "Removed the tool {name}.": "ツール {name} を削除しました。",
+        "Show an installed tool: what it does, its files and its history.": "インストール済みのツールを表示します: 何をするか、ファイルと履歴。",
+        "State: {state}": "状態: {state}",
+        "The folder of {name} is missing: remove it and add it again.": "{name} のフォルダーがありません。削除してからもう一度追加してください。",
+        "The tool runs code a model wrote, in the sandbox, with the calling task's folder; the extensions permission turns it on for tasks.": "このツールはモデルが書いたコードを、呼び出したタスクのフォルダーと共にサンドボックスで実行します。extensions 権限でタスクに対して有効になります。",
+        "The tool's files changed or are gone since the task proposed it.": "タスクが提案した後に、ツールのファイルが変更されたか、なくなりました。",
+        "The tool's tests failed; nothing was installed.": "ツールのテストが失敗しました。何もインストールされていません。",
+        "This task proposed no tool to install.": "このタスクはインストールするツールを提案していません。",
+        "This task proposed several tools: name one ({names}).": "このタスクは複数のツールを提案しました。1 つ指定してください ({names})。",
+        "Tool: {name} (the model calls it {tool})": "ツール: {name} (モデルは {tool} として呼び出します)",
+        "Tools DESMAN made for itself: list, install, approve, remove.": "DESMAN が自分用に作ったツール: 一覧、インストール、承認、削除。",
+        "What it does: {description}": "機能: {description}",
+        "Which tool, when the task proposed several.": "タスクが複数提案した場合、どのツールか。",
+        "Why the task proposed it: {reason}": "タスクが提案した理由: {reason}",
+        "approved": "承認済み",
+        "changed since approval: off until you approve it again": "承認後に変更されました: 再び承認するまでオフ",
+        "its folder is missing: off": "フォルダーがありません: オフ",
+        "use tools DESMAN made for itself (installed by you)": "DESMAN が自分用に作ったツールを使う (あなたがインストールしたもの)",
+        "{name} changed while you were deciding; nothing was done.": "判断している間に {name} が変更されました。何も行われていません。",
+        "{name} has not changed since you approved it.": "{name} は承認後に変更されていません。",
+    }
+)
+MESSAGES.update(
+    {
+        "approved again": "再承認",
+        "installed": "インストール",
+        "removed": "削除",
+        "{arg} ({type}, optional)": "{arg} ({type}、省略可)",
+    }
+)
+MESSAGES.update(
+    {
+        "The tool could not be installed: {error}": "ツールをインストールできませんでした: {error}",
+    }
+)
+MESSAGES.update(
+    {
+        "Arguments:": "引数:",
+        "Time limit per call: {seconds} s": "1 回の呼び出しの制限時間: {seconds} 秒",
+        "{name} (task {task}): {command}": "{name} (タスク {task}): {command}",
+    }
+)
+MESSAGES.update(
+    {
+        "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions はオンですが、ツールを実行するサンドボックスがありません ({reason})。インストール済みのツールはオフのままです。",
+    }
+)
+MESSAGES.update(
+    {
+        '{name} is not a valid tool now: only tool.toml (with name = "{name}"), main.py and tests/*.py, UTF-8, a valid manifest and a program that compiles.': '{name} は現在有効なツールではありません: tool.toml (name = "{name}")、main.py、tests/*.py のみ、UTF-8、有効なマニフェスト、コンパイルできるプログラムが必要です。',
+    }
+)
+MESSAGES.update(
+    {
+        "installed by another version of DESMAN, unreadable here: off; you may remove it": "別のバージョンの DESMAN がインストールしたもので、ここでは読めません: オフ。削除できます",
+    }
+)

@@ -37,7 +37,7 @@ from typing import Any
 import click
 import httpx
 
-from desman import documents, knowledge, net, providers, selfcode, ui
+from desman import documents, extensions, knowledge, net, providers, selfcode, ui
 from desman.agents import (
     CODE_TOOL_ROUNDS,
     MASTER_TOOL_ROUNDS,
@@ -709,6 +709,18 @@ def executor_access(
                 ui.warn(t("Set up the Docker sandbox with `desman sandbox setup`."), stderr=stderr)
             elif sandbox.backend == "docker" and not sandbox.docker:
                 ui.warn(t("Install Docker with `desman docker install`."), stderr=stderr)
+    if permissions.extensions:
+        sandbox = Sandbox() if sandbox is None else sandbox
+        problem = sandbox.unavailable()
+        if problem is not None:  # installed tools would vanish from the offer without a word
+            ui.warn(
+                t(
+                    "extensions is on, but there is no sandbox to run tools in ({reason}): "
+                    "installed tools stay off.",
+                    reason=problem,
+                ),
+                stderr=stderr,
+            )
     if (
         permissions.network_access
         and not providers.search_engines(config)
@@ -1721,19 +1733,22 @@ def coordinator(
     tree = knowledge.reader(lambda: task_tree(store.conn, _personalize()))
     sandbox = sandbox if sandbox is not None else Sandbox()
     _sweep_review_copies(workspace_root_for(store.conn))
+    registry = builtin_registry(
+        sandbox,
+        web=document_reader if document_reader is not None else web(config, store, http, load=load),
+        # Without the person's token: see `core.tools.suggest_model_tool`.
+        models=lambda ref: hub.inspect(ref, http),
+        knowledge=tree,
+    )
+    # The extensions installed now (SC.4); the policy gives them to the person's executor only.
+    for tool in extensions.tools(store.conn, sandbox):
+        with suppress(ValueError):  # one the registry refuses never stops the run
+            registry.register(tool)
     return _coordinator(
         store,
         models,
         access=access,
-        tools=builtin_registry(
-            sandbox,
-            web=document_reader
-            if document_reader is not None
-            else web(config, store, http, load=load),
-            # Without the person's token: see `core.tools.suggest_model_tool`.
-            models=lambda ref: hub.inspect(ref, http),
-            knowledge=tree,
-        ),
+        tools=registry,
         review_tests=ReviewTestRunner(
             functools.partial(_run_review_tests, sandbox), sandbox.unavailable
         ),

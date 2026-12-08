@@ -2573,3 +2573,88 @@ MESSAGES.update(
         "DESMAN's own code can be changed only on Linux with bubblewrap, where its checks run: {reason}": "DESMAN का अपना कोड केवल bubblewrap वाले Linux पर बदला जा सकता है, जहाँ उसकी जाँचें चलती हैं: {reason}",
     }
 )
+MESSAGES.update(
+    {
+        "(changed)": "(बदला गया)",
+        "(new)": "(नया)",
+        "(removed)": "(हटाया गया)",
+        "A tool named {name} is installed already: remove it first.": "{name} नाम का टूल पहले से इंस्टॉल है: पहले उसे हटाएँ।",
+        "Add --yes to do it.": "ऐसा करने के लिए --yes जोड़ें।",
+        "Approve after showing what changed.": "क्या बदला यह दिखाने के बाद स्वीकृत करें।",
+        "Approve an installed tool's files as they are now (after they changed).": "इंस्टॉल किए गए टूल की फ़ाइलों को उनके मौजूदा रूप में स्वीकृत करें (उनके बदलने के बाद)।",
+        "Approved the tool {name} as it is now.": "टूल {name} को उसके मौजूदा रूप में स्वीकृत किया गया।",
+        "Files:": "फ़ाइलें:",
+        "Folder: {path}": "फ़ोल्डर: {path}",
+        "Install after showing what it is.": "यह क्या है यह दिखाने के बाद इंस्टॉल करें।",
+        "Install the tool TASK proposed, after its tests pass in the sandbox.": "TASK द्वारा प्रस्तावित टूल को, सैंडबॉक्स में उसके टेस्ट पास होने के बाद, इंस्टॉल करें।",
+        "Installed the tool {name}. Tasks use it while the extensions permission is on.": "टूल {name} इंस्टॉल हो गया। जब तक extensions अनुमति चालू है, कार्य इसका उपयोग करते हैं।",
+        "Installed tools": "इंस्टॉल किए गए टूल",
+        "Its tests run in the sandbox now; it is installed only if they pass.": "इसके टेस्ट अब सैंडबॉक्स में चलेंगे; यह तभी इंस्टॉल होगा जब वे पास हों।",
+        "List installed tools and the tools tasks proposed.": "इंस्टॉल किए गए टूल और कार्यों द्वारा प्रस्तावित टूल दिखाएँ।",
+        "Network: none": "नेटवर्क: कोई नहीं",
+        "No sandbox to run the tool's tests in: {reason}": "टूल के टेस्ट चलाने के लिए कोई सैंडबॉक्स नहीं: {reason}",
+        "No tool named {name} is installed.": "{name} नाम का कोई टूल इंस्टॉल नहीं है।",
+        "No tools are installed or proposed.": "कोई टूल इंस्टॉल या प्रस्तावित नहीं है।",
+        "Not installed now.": "अभी इंस्टॉल नहीं है।",
+        "Program ({file}):": "प्रोग्राम ({file}):",
+        "Proposed by tasks": "कार्यों द्वारा प्रस्तावित",
+        "Remove after showing what goes.": "क्या जाएगा यह दिखाने के बाद हटाएँ।",
+        "Remove an installed tool; its history is kept.": "इंस्टॉल किया गया टूल हटाएँ; उसका इतिहास रखा जाता है।",
+        "Remove the tool {name}: its files are deleted, its history kept.": "टूल {name} हटाएँ: उसकी फ़ाइलें मिटा दी जाएँगी, इतिहास रखा जाएगा।",
+        "Removed the tool {name}.": "टूल {name} हटा दिया गया।",
+        "Show an installed tool: what it does, its files and its history.": "इंस्टॉल किया गया टूल दिखाएँ: यह क्या करता है, इसकी फ़ाइलें और इतिहास।",
+        "State: {state}": "स्थिति: {state}",
+        "The folder of {name} is missing: remove it and add it again.": "{name} का फ़ोल्डर गायब है: इसे हटाकर फिर से जोड़ें।",
+        "The tool runs code a model wrote, in the sandbox, with the calling task's folder; the extensions permission turns it on for tasks.": "टूल मॉडल द्वारा लिखा कोड सैंडबॉक्स में, बुलाने वाले कार्य के फ़ोल्डर के साथ चलाता है; extensions अनुमति इसे कार्यों के लिए चालू करती है।",
+        "The tool's files changed or are gone since the task proposed it.": "कार्य द्वारा प्रस्तावित किए जाने के बाद टूल की फ़ाइलें बदल गईं या गायब हो गईं।",
+        "The tool's tests failed; nothing was installed.": "टूल के टेस्ट विफल रहे; कुछ भी इंस्टॉल नहीं हुआ।",
+        "This task proposed no tool to install.": "इस कार्य ने इंस्टॉल करने के लिए कोई टूल प्रस्तावित नहीं किया।",
+        "This task proposed several tools: name one ({names}).": "इस कार्य ने कई टूल प्रस्तावित किए: एक का नाम बताएँ ({names})।",
+        "Tool: {name} (the model calls it {tool})": "टूल: {name} (मॉडल इसे {tool} कहकर बुलाता है)",
+        "Tools DESMAN made for itself: list, install, approve, remove.": "DESMAN द्वारा अपने लिए बनाए गए टूल: देखें, इंस्टॉल, स्वीकृत करें, हटाएँ।",
+        "What it does: {description}": "यह क्या करता है: {description}",
+        "Which tool, when the task proposed several.": "कौन-सा टूल, जब कार्य ने कई प्रस्तावित किए हों।",
+        "Why the task proposed it: {reason}": "कार्य ने इसे क्यों प्रस्तावित किया: {reason}",
+        "approved": "स्वीकृत",
+        "changed since approval: off until you approve it again": "स्वीकृति के बाद बदला गया: जब तक आप फिर से स्वीकृत न करें, बंद",
+        "its folder is missing: off": "इसका फ़ोल्डर गायब है: बंद",
+        "use tools DESMAN made for itself (installed by you)": "DESMAN द्वारा अपने लिए बनाए गए टूल उपयोग करें (आपके द्वारा इंस्टॉल किए गए)",
+        "{name} changed while you were deciding; nothing was done.": "आपके निर्णय लेते समय {name} बदल गया; कुछ नहीं किया गया।",
+        "{name} has not changed since you approved it.": "आपकी स्वीकृति के बाद से {name} नहीं बदला है।",
+    }
+)
+MESSAGES.update(
+    {
+        "approved again": "फिर से स्वीकृत",
+        "installed": "इंस्टॉल किया गया",
+        "removed": "हटाया गया",
+        "{arg} ({type}, optional)": "{arg} ({type}, वैकल्पिक)",
+    }
+)
+MESSAGES.update(
+    {
+        "The tool could not be installed: {error}": "टूल इंस्टॉल नहीं हो सका: {error}",
+    }
+)
+MESSAGES.update(
+    {
+        "Arguments:": "आर्गुमेंट:",
+        "Time limit per call: {seconds} s": "प्रति कॉल समय सीमा: {seconds} सेकंड",
+        "{name} (task {task}): {command}": "{name} (कार्य {task}): {command}",
+    }
+)
+MESSAGES.update(
+    {
+        "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions चालू है, लेकिन टूल चलाने के लिए कोई सैंडबॉक्स नहीं है ({reason}): इंस्टॉल किए गए टूल बंद रहते हैं।",
+    }
+)
+MESSAGES.update(
+    {
+        '{name} is not a valid tool now: only tool.toml (with name = "{name}"), main.py and tests/*.py, UTF-8, a valid manifest and a program that compiles.': '{name} अभी मान्य टूल नहीं है: केवल tool.toml (name = "{name}" के साथ), main.py और tests/*.py, UTF-8 में, मान्य मैनिफ़ेस्ट और कंपाइल होने वाला प्रोग्राम।',
+    }
+)
+MESSAGES.update(
+    {
+        "installed by another version of DESMAN, unreadable here: off; you may remove it": "DESMAN के किसी दूसरे संस्करण ने इंस्टॉल किया, यहाँ पढ़ा नहीं जा सकता: बंद; आप इसे हटा सकते हैं",
+    }
+)

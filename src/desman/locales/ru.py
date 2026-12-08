@@ -2866,3 +2866,88 @@ MESSAGES.update(
         "DESMAN's own code can be changed only on Linux with bubblewrap, where its checks run: {reason}": "Собственный код DESMAN можно менять только в Linux с bubblewrap, где запускаются его проверки: {reason}",
     }
 )
+MESSAGES.update(
+    {
+        "(changed)": "(изменён)",
+        "(new)": "(новый)",
+        "(removed)": "(удалён)",
+        "A tool named {name} is installed already: remove it first.": "Инструмент с именем {name} уже установлен: сначала удалите его.",
+        "Add --yes to do it.": "Добавьте --yes, чтобы выполнить.",
+        "Approve after showing what changed.": "Одобрить после показа изменений.",
+        "Approve an installed tool's files as they are now (after they changed).": "Одобрить файлы установленного инструмента такими, какие они сейчас (после их изменения).",
+        "Approved the tool {name} as it is now.": "Инструмент {name} одобрен в нынешнем виде.",
+        "Files:": "Файлы:",
+        "Folder: {path}": "Папка: {path}",
+        "Install after showing what it is.": "Установить после показа, что это.",
+        "Install the tool TASK proposed, after its tests pass in the sandbox.": "Установить инструмент, предложенный задачей TASK, после того как его тесты пройдут в песочнице.",
+        "Installed the tool {name}. Tasks use it while the extensions permission is on.": "Инструмент {name} установлен. Задачи используют его, пока включено разрешение extensions.",
+        "Installed tools": "Установленные инструменты",
+        "Its tests run in the sandbox now; it is installed only if they pass.": "Его тесты сейчас запустятся в песочнице; он будет установлен, только если они пройдут.",
+        "List installed tools and the tools tasks proposed.": "Показать установленные инструменты и инструменты, предложенные задачами.",
+        "Network: none": "Сеть: нет",
+        "No sandbox to run the tool's tests in: {reason}": "Нет песочницы, чтобы запустить тесты инструмента: {reason}",
+        "No tool named {name} is installed.": "Инструмент с именем {name} не установлен.",
+        "No tools are installed or proposed.": "Нет ни установленных, ни предложенных инструментов.",
+        "Not installed now.": "Сейчас не установлен.",
+        "Program ({file}):": "Программа ({file}):",
+        "Proposed by tasks": "Предложены задачами",
+        "Remove after showing what goes.": "Удалить после показа, что будет удалено.",
+        "Remove an installed tool; its history is kept.": "Удалить установленный инструмент; его история сохраняется.",
+        "Remove the tool {name}: its files are deleted, its history kept.": "Удалить инструмент {name}: его файлы будут удалены, история сохранится.",
+        "Removed the tool {name}.": "Инструмент {name} удалён.",
+        "Show an installed tool: what it does, its files and its history.": "Показать установленный инструмент: что он делает, его файлы и историю.",
+        "State: {state}": "Состояние: {state}",
+        "The folder of {name} is missing: remove it and add it again.": "Папка {name} пропала: удалите инструмент и добавьте его снова.",
+        "The tool runs code a model wrote, in the sandbox, with the calling task's folder; the extensions permission turns it on for tasks.": "Инструмент запускает код, написанный моделью, в песочнице, с папкой вызвавшей его задачи; разрешение extensions включает его для задач.",
+        "The tool's files changed or are gone since the task proposed it.": "Файлы инструмента изменились или пропали с тех пор, как задача его предложила.",
+        "The tool's tests failed; nothing was installed.": "Тесты инструмента не прошли; ничего не установлено.",
+        "This task proposed no tool to install.": "Эта задача не предлагала инструментов для установки.",
+        "This task proposed several tools: name one ({names}).": "Эта задача предложила несколько инструментов: назовите один ({names}).",
+        "Tool: {name} (the model calls it {tool})": "Инструмент: {name} (модель вызывает его как {tool})",
+        "Tools DESMAN made for itself: list, install, approve, remove.": "Инструменты, которые DESMAN сделал для себя: показать, установить, одобрить, удалить.",
+        "What it does: {description}": "Что он делает: {description}",
+        "Which tool, when the task proposed several.": "Какой инструмент, если задача предложила несколько.",
+        "Why the task proposed it: {reason}": "Почему задача его предложила: {reason}",
+        "approved": "одобрен",
+        "changed since approval: off until you approve it again": "изменён после одобрения: выключен, пока вы снова его не одобрите",
+        "its folder is missing: off": "его папка пропала: выключен",
+        "use tools DESMAN made for itself (installed by you)": "использовать инструменты, которые DESMAN сделал для себя (устанавливаете вы)",
+        "{name} changed while you were deciding; nothing was done.": "{name} изменился, пока вы решали; ничего не сделано.",
+        "{name} has not changed since you approved it.": "{name} не менялся с тех пор, как вы его одобрили.",
+    }
+)
+MESSAGES.update(
+    {
+        "approved again": "одобрен заново",
+        "installed": "установлен",
+        "removed": "удалён",
+        "{arg} ({type}, optional)": "{arg} ({type}, необязательный)",
+    }
+)
+MESSAGES.update(
+    {
+        "The tool could not be installed: {error}": "Не удалось установить инструмент: {error}",
+    }
+)
+MESSAGES.update(
+    {
+        "Arguments:": "Аргументы:",
+        "Time limit per call: {seconds} s": "Ограничение времени на вызов: {seconds} с",
+        "{name} (task {task}): {command}": "{name} (задача {task}): {command}",
+    }
+)
+MESSAGES.update(
+    {
+        "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions включено, но нет песочницы для запуска инструментов ({reason}): установленные инструменты остаются выключенными.",
+    }
+)
+MESSAGES.update(
+    {
+        '{name} is not a valid tool now: only tool.toml (with name = "{name}"), main.py and tests/*.py, UTF-8, a valid manifest and a program that compiles.': '{name} сейчас не является допустимым инструментом: нужны только tool.toml (с name = "{name}"), main.py и tests/*.py, в UTF-8, с допустимым манифестом и компилирующейся программой.',
+    }
+)
+MESSAGES.update(
+    {
+        "installed by another version of DESMAN, unreadable here: off; you may remove it": "установлен другой версией DESMAN, здесь не читается: выключен; его можно удалить",
+    }
+)

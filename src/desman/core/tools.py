@@ -52,7 +52,7 @@ from pydantic import (
 
 from desman import handover
 from desman.core.context import Knowledge
-from desman.core.policy import Access, Permission, executor_access
+from desman.core.policy import EXT_PREFIX, Access, Permission, executor_access
 from desman.core.sandbox import Limits, Sandbox
 from desman.core.web import (
     LONG_CHARS,
@@ -235,6 +235,9 @@ class Registry:
             self.register(tool)
 
     def register(self, tool: Tool[Any]) -> None:
+        if tool.name.startswith(EXT_PREFIX) and tool.permission is not Permission.EXTENSIONS:
+            # The policy gives ext_* by a flag, not by name: only extensions may be named so.
+            raise ValueError(f"tool {tool.name!r}: only installed extensions are named ext_*")
         if not _NAME.fullmatch(tool.name):
             raise ValueError(f"bad tool name {tool.name!r}: lowercase letters, digits and '_'")
         if tool.name in self._tools:
@@ -1214,6 +1217,8 @@ def builtin_registry(
     nothing is cached and no search engine is configured. `models`: how `suggest_model` asks
     Hugging Face (None: a client of its own). `knowledge`: where `read_node` looks (None: no
     tree, it finds nothing; `runs` gives the tasks' tree, `desman.knowledge.reader`)."""
+    from desman.extensions import PROPOSE_TOOL  # it builds on this module
+
     return Registry(
         [
             READ_FILE,
@@ -1226,5 +1231,6 @@ def builtin_registry(
             MAKE_FOLDER,
             PLACE_FILE,
             read_node_tool(knowledge if knowledge is not None else lambda path: None),
+            PROPOSE_TOOL,
         ]
     )

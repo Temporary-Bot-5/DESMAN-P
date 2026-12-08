@@ -75,6 +75,7 @@ def test_the_shipped_policy_gives_tools_to_the_executor_only() -> None:
         "place_file",
         "read_node",
         "check_desman",
+        "propose_tool",
     }
     assert policy.tools_for(Role.EXECUTOR) == executor
     assert policy.tools_for(Role.PLANNER) == policy.tools_for(Role.REVIEWER) == frozenset()

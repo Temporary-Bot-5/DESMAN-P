@@ -2583,3 +2583,88 @@ MESSAGES.update(
         "DESMAN's own code can be changed only on Linux with bubblewrap, where its checks run: {reason}": "O próprio código do DESMAN só pode ser alterado no Linux com bubblewrap, onde suas verificações rodam: {reason}",
     }
 )
+MESSAGES.update(
+    {
+        "(changed)": "(alterado)",
+        "(new)": "(novo)",
+        "(removed)": "(removido)",
+        "A tool named {name} is installed already: remove it first.": "Já existe uma ferramenta instalada chamada {name}: remova-a primeiro.",
+        "Add --yes to do it.": "Adicione --yes para fazer isso.",
+        "Approve after showing what changed.": "Aprovar depois de mostrar o que mudou.",
+        "Approve an installed tool's files as they are now (after they changed).": "Aprovar os arquivos de uma ferramenta instalada como estão agora (depois de terem mudado).",
+        "Approved the tool {name} as it is now.": "Ferramenta {name} aprovada como está agora.",
+        "Files:": "Arquivos:",
+        "Folder: {path}": "Pasta: {path}",
+        "Install after showing what it is.": "Instalar depois de mostrar o que é.",
+        "Install the tool TASK proposed, after its tests pass in the sandbox.": "Instalar a ferramenta que TASK propôs, depois que seus testes passarem no sandbox.",
+        "Installed the tool {name}. Tasks use it while the extensions permission is on.": "Ferramenta {name} instalada. As tarefas a usam enquanto a permissão extensions estiver ativada.",
+        "Installed tools": "Ferramentas instaladas",
+        "Its tests run in the sandbox now; it is installed only if they pass.": "Seus testes rodam agora no sandbox; ela só é instalada se passarem.",
+        "List installed tools and the tools tasks proposed.": "Listar as ferramentas instaladas e as que tarefas propuseram.",
+        "Network: none": "Rede: nenhuma",
+        "No sandbox to run the tool's tests in: {reason}": "Não há sandbox para rodar os testes da ferramenta: {reason}",
+        "No tool named {name} is installed.": "Nenhuma ferramenta chamada {name} está instalada.",
+        "No tools are installed or proposed.": "Nenhuma ferramenta instalada ou proposta.",
+        "Not installed now.": "Não instalada agora.",
+        "Program ({file}):": "Programa ({file}):",
+        "Proposed by tasks": "Propostas por tarefas",
+        "Remove after showing what goes.": "Remover depois de mostrar o que sai.",
+        "Remove an installed tool; its history is kept.": "Remover uma ferramenta instalada; seu histórico é mantido.",
+        "Remove the tool {name}: its files are deleted, its history kept.": "Remover a ferramenta {name}: seus arquivos são apagados, seu histórico mantido.",
+        "Removed the tool {name}.": "Ferramenta {name} removida.",
+        "Show an installed tool: what it does, its files and its history.": "Mostrar uma ferramenta instalada: o que faz, seus arquivos e seu histórico.",
+        "State: {state}": "Estado: {state}",
+        "The folder of {name} is missing: remove it and add it again.": "A pasta de {name} sumiu: remova-a e adicione-a de novo.",
+        "The tool runs code a model wrote, in the sandbox, with the calling task's folder; the extensions permission turns it on for tasks.": "A ferramenta roda código escrito por um modelo, no sandbox, com a pasta da tarefa que a chama; a permissão extensions a ativa para as tarefas.",
+        "The tool's files changed or are gone since the task proposed it.": "Os arquivos da ferramenta mudaram ou sumiram desde que a tarefa a propôs.",
+        "The tool's tests failed; nothing was installed.": "Os testes da ferramenta falharam; nada foi instalado.",
+        "This task proposed no tool to install.": "Esta tarefa não propôs nenhuma ferramenta para instalar.",
+        "This task proposed several tools: name one ({names}).": "Esta tarefa propôs várias ferramentas: indique uma ({names}).",
+        "Tool: {name} (the model calls it {tool})": "Ferramenta: {name} (o modelo a chama de {tool})",
+        "Tools DESMAN made for itself: list, install, approve, remove.": "Ferramentas que o DESMAN fez para si: listar, instalar, aprovar, remover.",
+        "What it does: {description}": "O que faz: {description}",
+        "Which tool, when the task proposed several.": "Qual ferramenta, quando a tarefa propôs várias.",
+        "Why the task proposed it: {reason}": "Por que a tarefa a propôs: {reason}",
+        "approved": "aprovada",
+        "changed since approval: off until you approve it again": "alterada desde a aprovação: desativada até você aprová-la de novo",
+        "its folder is missing: off": "sua pasta sumiu: desativada",
+        "use tools DESMAN made for itself (installed by you)": "usar ferramentas que o DESMAN fez para si (instaladas por você)",
+        "{name} changed while you were deciding; nothing was done.": "{name} mudou enquanto você decidia; nada foi feito.",
+        "{name} has not changed since you approved it.": "{name} não mudou desde que você a aprovou.",
+    }
+)
+MESSAGES.update(
+    {
+        "approved again": "aprovada de novo",
+        "installed": "instalada",
+        "removed": "removida",
+        "{arg} ({type}, optional)": "{arg} ({type}, opcional)",
+    }
+)
+MESSAGES.update(
+    {
+        "The tool could not be installed: {error}": "Não foi possível instalar a ferramenta: {error}",
+    }
+)
+MESSAGES.update(
+    {
+        "Arguments:": "Argumentos:",
+        "Time limit per call: {seconds} s": "Tempo máximo por chamada: {seconds} s",
+        "{name} (task {task}): {command}": "{name} (tarefa {task}): {command}",
+    }
+)
+MESSAGES.update(
+    {
+        "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions está ativado, mas não há sandbox para rodar ferramentas ({reason}): as ferramentas instaladas continuam desativadas.",
+    }
+)
+MESSAGES.update(
+    {
+        '{name} is not a valid tool now: only tool.toml (with name = "{name}"), main.py and tests/*.py, UTF-8, a valid manifest and a program that compiles.': '{name} não é uma ferramenta válida agora: só tool.toml (com name = "{name}"), main.py e tests/*.py, em UTF-8, com um manifesto válido e um programa que compile.',
+    }
+)
+MESSAGES.update(
+    {
+        "installed by another version of DESMAN, unreadable here: off; you may remove it": "instalada por outra versão do DESMAN, ilegível aqui: desativada; você pode removê-la",
+    }
+)

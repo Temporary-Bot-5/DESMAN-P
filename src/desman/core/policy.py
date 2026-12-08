@@ -43,6 +43,13 @@ class Permission(StrEnum):
     SHELL = "shell_execution"
     FS_OUTSIDE = "fs_outside_access"
     ADMIN = "admin_rights"
+    EXTENSIONS = "extensions"
+    """Tools DESMAN made for itself and the person installed (ADR 0025 §4), and proposing one."""
+
+
+EXT_PREFIX: Final = "ext_"
+"""The names of installed extensions' tools (`desman.extensions`): given to a role by its
+`extensions` flag in the policy, never by name."""
 
 
 class Role(StrEnum):
@@ -68,6 +75,8 @@ class RolePolicy(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     tools: list[str] = []
+    extensions: bool = False
+    """The role may use the installed extensions (`ext_*`), within the person's switch."""
 
 
 class Policy(BaseModel):
@@ -78,6 +87,10 @@ class Policy(BaseModel):
     def tools_for(self, role: Role) -> frozenset[str]:
         rules = self.roles.get(role)
         return frozenset(rules.tools) if rules else frozenset()
+
+    def extensions_for(self, role: Role) -> bool:
+        rules = self.roles.get(role)
+        return rules is not None and rules.extensions
 
 
 def load_policy(path: Path = POLICY_PATH, known_tools: Iterable[str] | None = None) -> Policy:
@@ -135,6 +148,8 @@ class Access:
         self.role = role
         self._allowed = policy.tools_for(role)
         self._current_tools = self._allowed
+        self._extensions = policy.extensions_for(role)
+        self._current_extensions = self._extensions
         self._read_policy = read_policy
         self._switches = frozenset(switches)
         self._read_switches = read_switches
@@ -148,10 +163,18 @@ class Access:
         if self._read_policy is not None:
             # Keep the last successfully read policy if the file is temporarily unreadable.
             with suppress(PolicyError):
-                self._current_tools = self._read_policy().tools_for(self.role)
-        if tool.name not in self._allowed or tool.name not in self._current_tools:
+                current = self._read_policy()
+                self._current_tools = current.tools_for(self.role)
+                self._current_extensions = current.extensions_for(self.role)
+        if tool.name.startswith(EXT_PREFIX):
+            if not (self._extensions and self._current_extensions):
+                return f"the tool policy gives no extensions to the {self.role.value}"
+        elif tool.name not in self._allowed or tool.name not in self._current_tools:
             return f"the tool policy does not give {tool.name!r} to the {self.role.value}"
-        if tool.permission is Permission.FS_OUTSIDE and self.role is not Role.EXECUTOR:
+        if (
+            tool.permission in (Permission.FS_OUTSIDE, Permission.EXTENSIONS)
+            and self.role is not Role.EXECUTOR
+        ):
             return f"{tool.name!r} is available only to the person's own executor"
         if tool.permission is not Permission.WORKSPACE and tool.permission not in self.switches:
             return (

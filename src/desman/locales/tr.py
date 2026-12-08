@@ -2482,3 +2482,88 @@ MESSAGES.update(
         "DESMAN's own code can be changed only on Linux with bubblewrap, where its checks run: {reason}": "DESMAN'ın kendi kodu yalnızca denetimlerinin çalıştığı bubblewrap'li Linux'ta değiştirilebilir: {reason}",
     }
 )
+MESSAGES.update(
+    {
+        "(changed)": "(değişti)",
+        "(new)": "(yeni)",
+        "(removed)": "(kaldırıldı)",
+        "A tool named {name} is installed already: remove it first.": "{name} adlı bir araç zaten kurulu: önce onu kaldırın.",
+        "Add --yes to do it.": "Yapmak için --yes ekleyin.",
+        "Approve after showing what changed.": "Neyin değiştiğini gösterdikten sonra onayla.",
+        "Approve an installed tool's files as they are now (after they changed).": "Kurulu bir aracın dosyalarını şimdiki halleriyle onayla (değiştikten sonra).",
+        "Approved the tool {name} as it is now.": "{name} aracı şimdiki haliyle onaylandı.",
+        "Files:": "Dosyalar:",
+        "Folder: {path}": "Klasör: {path}",
+        "Install after showing what it is.": "Ne olduğunu gösterdikten sonra kur.",
+        "Install the tool TASK proposed, after its tests pass in the sandbox.": "TASK görevinin önerdiği aracı, testleri korumalı alanda geçtikten sonra kur.",
+        "Installed the tool {name}. Tasks use it while the extensions permission is on.": "{name} aracı kuruldu. extensions izni açık olduğu sürece görevler onu kullanır.",
+        "Installed tools": "Kurulu araçlar",
+        "Its tests run in the sandbox now; it is installed only if they pass.": "Testleri şimdi korumalı alanda çalışacak; yalnızca geçerlerse kurulur.",
+        "List installed tools and the tools tasks proposed.": "Kurulu araçları ve görevlerin önerdiği araçları listele.",
+        "Network: none": "Ağ: yok",
+        "No sandbox to run the tool's tests in: {reason}": "Aracın testlerini çalıştıracak korumalı alan yok: {reason}",
+        "No tool named {name} is installed.": "{name} adlı bir araç kurulu değil.",
+        "No tools are installed or proposed.": "Kurulu ya da önerilmiş araç yok.",
+        "Not installed now.": "Şu anda kurulu değil.",
+        "Program ({file}):": "Program ({file}):",
+        "Proposed by tasks": "Görevlerin önerdikleri",
+        "Remove after showing what goes.": "Neyin gideceğini gösterdikten sonra kaldır.",
+        "Remove an installed tool; its history is kept.": "Kurulu bir aracı kaldır; geçmişi korunur.",
+        "Remove the tool {name}: its files are deleted, its history kept.": "{name} aracını kaldır: dosyaları silinir, geçmişi korunur.",
+        "Removed the tool {name}.": "{name} aracı kaldırıldı.",
+        "Show an installed tool: what it does, its files and its history.": "Kurulu bir aracı göster: ne yaptığı, dosyaları ve geçmişi.",
+        "State: {state}": "Durum: {state}",
+        "The folder of {name} is missing: remove it and add it again.": "{name} klasörü kayıp: aracı kaldırıp yeniden ekleyin.",
+        "The tool runs code a model wrote, in the sandbox, with the calling task's folder; the extensions permission turns it on for tasks.": "Araç, bir modelin yazdığı kodu korumalı alanda, çağıran görevin klasörüyle çalıştırır; extensions izni onu görevler için açar.",
+        "The tool's files changed or are gone since the task proposed it.": "Görev aracı önerdiğinden beri aracın dosyaları değişti ya da kayboldu.",
+        "The tool's tests failed; nothing was installed.": "Aracın testleri başarısız oldu; hiçbir şey kurulmadı.",
+        "This task proposed no tool to install.": "Bu görev kurulacak bir araç önermedi.",
+        "This task proposed several tools: name one ({names}).": "Bu görev birkaç araç önerdi: birini belirtin ({names}).",
+        "Tool: {name} (the model calls it {tool})": "Araç: {name} (model onu {tool} olarak çağırır)",
+        "Tools DESMAN made for itself: list, install, approve, remove.": "DESMAN'ın kendisi için yaptığı araçlar: listele, kur, onayla, kaldır.",
+        "What it does: {description}": "Ne yapar: {description}",
+        "Which tool, when the task proposed several.": "Görev birkaç araç önerdiyse hangisi.",
+        "Why the task proposed it: {reason}": "Görevin onu önerme nedeni: {reason}",
+        "approved": "onaylı",
+        "changed since approval: off until you approve it again": "onaydan sonra değişti: siz yeniden onaylayana kadar kapalı",
+        "its folder is missing: off": "klasörü kayıp: kapalı",
+        "use tools DESMAN made for itself (installed by you)": "DESMAN'ın kendisi için yaptığı araçları kullan (sizin kurduklarınız)",
+        "{name} changed while you were deciding; nothing was done.": "{name} siz karar verirken değişti; hiçbir şey yapılmadı.",
+        "{name} has not changed since you approved it.": "{name} onayladığınızdan beri değişmedi.",
+    }
+)
+MESSAGES.update(
+    {
+        "approved again": "yeniden onaylandı",
+        "installed": "kuruldu",
+        "removed": "kaldırıldı",
+        "{arg} ({type}, optional)": "{arg} ({type}, isteğe bağlı)",
+    }
+)
+MESSAGES.update(
+    {
+        "The tool could not be installed: {error}": "Araç kurulamadı: {error}",
+    }
+)
+MESSAGES.update(
+    {
+        "Arguments:": "Bağımsız değişkenler:",
+        "Time limit per call: {seconds} s": "Çağrı başına süre sınırı: {seconds} sn",
+        "{name} (task {task}): {command}": "{name} (görev {task}): {command}",
+    }
+)
+MESSAGES.update(
+    {
+        "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions açık, ancak araçları çalıştıracak korumalı alan yok ({reason}): kurulu araçlar kapalı kalır.",
+    }
+)
+MESSAGES.update(
+    {
+        '{name} is not a valid tool now: only tool.toml (with name = "{name}"), main.py and tests/*.py, UTF-8, a valid manifest and a program that compiles.': '{name} şu anda geçerli bir araç değil: yalnızca tool.toml (name = "{name}" ile), main.py ve tests/*.py, UTF-8, geçerli bir manifest ve derlenen bir program.',
+    }
+)
+MESSAGES.update(
+    {
+        "installed by another version of DESMAN, unreadable here: off; you may remove it": "DESMAN'ın başka bir sürümü tarafından kuruldu, burada okunamıyor: kapalı; kaldırabilirsiniz",
+    }
+)

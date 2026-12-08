@@ -62,6 +62,7 @@ from desman import (
     protected_cli,
     providers,
     task_files,
+    tools_cli,
     tuning_cli,
     ui,
     wizard,
@@ -247,6 +248,18 @@ class MessengerComplainArgs(MessengerSendArgs):
 
 class TaskArgs(Args):
     task: Ref = Field(description="task id or a unique prefix of it")
+
+
+ToolName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
+
+
+class ToolNameArgs(Args):
+    name: ToolName = Field(description="an installed tool's name")
+
+
+class ToolAddArgs(Args):
+    task: Ref = Field(description="task id or a unique prefix of it")
+    name: ToolName | None = Field(None, description="which tool, if the task proposed several")
 
 
 class TaskPauseArgs(Args):
@@ -569,7 +582,9 @@ class ConfigArgs(Args):
     ) = Field(None, description="one section of the setup wizard; none: the whole wizard")
 
 
-Permission = Literal["admin_rights", "fs_outside_access", "network_access", "shell_execution"]
+Permission = Literal[
+    "admin_rights", "fs_outside_access", "network_access", "shell_execution", "extensions"
+]
 
 
 class ProtectedShowArgs(Args):
@@ -1976,6 +1991,46 @@ def _handover_change(ctx: Context, args: TaskArgs, *, apply: bool) -> Proposal:
         else t("Decline these handovers?")
     )
     return Proposal(lines, settle, warnings, question, literal_text=True)
+
+
+def _tools_list(ctx: Context, args: NoArgs) -> Outcome:
+    data = tools_cli.list_data(ctx.store)
+    with ui.chat_output(False):
+        tools_cli.print_list(data, chat=True)
+    return Outcome(data)
+
+
+def _tools_show(ctx: Context, args: ToolNameArgs) -> Outcome:
+    data = tools_cli.show_data(ctx.store, args.name)
+    with ui.chat_output(False):
+        tools_cli.print_show(data)
+    return Outcome(data)
+
+
+def _tools_change(ctx: Context, action: str, target: str, name: str | None = None) -> Proposal:
+    plan = tools_cli.plan_for(ctx.store, action, target, name)
+    tool = plan.name if plan is not None else target
+    lines, warnings = tools_cli.change_preview(plan, tool)
+
+    def apply() -> Outcome:
+        done = tools_cli.carry_out(ctx.store, plan, tool, session_id=ctx.session_id())
+        with ui.chat_output(False):
+            ui.ok(done)
+        return Outcome({"name": tool, "action": action, "done": True})
+
+    return Proposal(lines, apply, warnings, literal_text=True)
+
+
+def _tools_add(ctx: Context, args: ToolAddArgs) -> Proposal:
+    return _tools_change(ctx, "add", args.task, args.name)
+
+
+def _tools_approve(ctx: Context, args: ToolNameArgs) -> Proposal:
+    return _tools_change(ctx, "approve", args.name)
+
+
+def _tools_remove(ctx: Context, args: ToolNameArgs) -> Proposal:
+    return _tools_change(ctx, "remove", args.name)
 
 
 def _handover_apply(ctx: Context, args: TaskArgs) -> Proposal:
@@ -3473,6 +3528,45 @@ CATALOG: tuple[Entry, ...] = (
         _handover_decline,
     ),
     Entry(
+        "tools list",
+        "Tools DESMAN made for itself: installed ones (ext_NAME) and ones tasks proposed.",
+        NoArgs,
+        Kind.READ,
+        _tools_list,
+        aliases=("tools",),
+    ),
+    Entry(
+        "tools show",
+        "An installed tool: what it does, its files, state and history.",
+        ToolNameArgs,
+        Kind.READ,
+        _tools_show,
+    ),
+    Entry(
+        "tools add",
+        "Install the tool a finished task proposed, after its tests pass in the sandbox; the "
+        "person confirms.",
+        ToolAddArgs,
+        Kind.CHANGE,
+        _tools_add,
+        typed_confirm=True,
+    ),
+    Entry(
+        "tools approve",
+        "Approve an installed tool's changed files; the person confirms.",
+        ToolNameArgs,
+        Kind.CHANGE,
+        _tools_approve,
+        typed_confirm=True,
+    ),
+    Entry(
+        "tools remove",
+        "Remove an installed tool (history kept); the person confirms.",
+        ToolNameArgs,
+        Kind.CHANGE,
+        _tools_remove,
+    ),
+    Entry(
         "global update",
         "Show the newest root-signed version tag by default, or a specific tag or registry "
         "release number. Apply the inspected tag or number, or revert after confirmation.",
@@ -3843,12 +3937,18 @@ def _signature(args: type[Args], excluded: tuple[str, ...] = (), *, compact: boo
     required = set(schema.get("required", []))
     defs = schema.get("$defs", {})
     parts = []
+    previous = ""
     for name, prop in schema.get("properties", {}).items():
         if name in excluded:
             continue
         optional = "" if name in required else "?"
         shown = name if compact else f'"{name}"'
-        parts.append(f"{shown}{optional}: {_type(prop, compact, defs)}")
+        kind = _type(prop, compact, defs)
+        # The compact listing is in every chat turn: a type said just before is "same"
+        # (`permissions {grant?: [...], revoke?: same}`).
+        said = "same" if compact and kind == previous and len(kind) > len("same") else kind
+        previous = kind
+        parts.append(f"{shown}{optional}: {said}")
     return "{" + ", ".join(parts) + "}"
 
 

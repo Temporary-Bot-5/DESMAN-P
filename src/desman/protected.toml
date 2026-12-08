@@ -9,11 +9,11 @@
 # Relative to the package (src/desman).
 [package]
 # The tool policy and the code that enforces it.
-"policy.toml" = "6f58fcf36f2491d4db057192eeaf402d5ca62a26f1f513ffe558334070b08290"
-"core/policy.py" = "9abb5dfdf9f8c6a59f9ed9f835ca883527996dcdc82a38acfa3cefbb4de2fe30"
-"core/tools.py" = "64523d486f660e0d5f2a8032371685ff8eeac90f1e05e84ed097f6f17ad7911f"
+"policy.toml" = "42b9976ae060b5d0654f4f5fa5a683ecaa40448c2c449891cdcaf6ae47f7b821"
+"core/policy.py" = "c14fa2d33388f06f2eebb2070e12b1dd87504e2f70e274011a543a82e4501a71"
+"core/tools.py" = "41c5e8f8cf7091ba1df7929b54ee044a394bb1a4d9334bc1dde6c2ad8d182b3f"
 "core/coordinator.py" = "f08004594e8bcda026fa58cb9f5b112a108153d452f48c843d5a3f78764a2854"
-"runs.py" = "f556ce40f7818534d94447c9f2e53a82154f49c4ef42364a00141fdb3a69192d"
+"runs.py" = "82f2b665d935fc64cb16f9296485f13fa59489bcffccb14af619bc9d9a3a71b6"
 "core/web.py" = "21dc980b5b2122d387a8b72ed28227eedd6db684a2ebb32790c469ff94a30f9c"
 "core/webguard.py" = "ac1ad60cdfb9f9bcd23949c9ec767c34438e4cb4c04840bd6b6afb7e4125474a"
 # The reviewer (and the executor it judges).
@@ -43,6 +43,10 @@
 "selfcode.py" = "4f9ca6199f8599771bed57167868c6218cec5ade963bfc756023fb55b7c4d22c"
 # How a proposal is applied and reverted: only what the person confirmed, built by code.
 "code_proposals.py" = "cf4af9447b9b056d7dd9766fd013576c04deeb185d6d12090772d02dfc9ab8cd"
+# Tools DESMAN made for itself (SC.4): what may be installed, the hashes that keep it on, how it
+# runs, and the window that installs it.
+"extensions.py" = "e7c2dd74f04818d65fa290c15def2239d7ab9e89dbeadfe8df80b395b6adeff3"
+"tools_cli.py" = "eb0c8107636308064b44d851871545ecddd15297b05d53c67bade757843353bf"
 "applying.py" = "d50ceef30c1af9d3be26db37a0ccbd67e8c4b871e4649043b824acc454c538e7"
 # desman-global (ADR 0004): the root of trust and the code that checks signatures by it,
 # records and requests alike, and the registry catalog checked by it.

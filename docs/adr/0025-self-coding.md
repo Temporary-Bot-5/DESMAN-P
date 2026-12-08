@@ -159,6 +159,18 @@ guessing it has no task). The task's goal stays the request: it is the proposal'
    what it is given.
 5. `desman tools [list]|show NAME|add TASK|remove NAME|approve NAME`; catalog entries, manual,
    12 languages. Removing an extension keeps its history.
+6. **As built (2026-12-08).** `propose_tool` needs the `extensions` switch too (proposing is
+   offered only when the person wants tools made), and only the accepted execution's calls
+   count, as with hand-over requests. An extension is `tool.toml`, one `main.py` (standard
+   library) and flat `tests/*.py`; arguments are strings, integers, numbers or booleans, checked
+   as a Pydantic model before each call. The sandbox gets no folder of DESMAN's: a fixed
+   bootstrap (`python3 -c`) reads the approved `main.py` and the arguments from stdin, so what
+   runs is exactly what was hashed, on every backend. `tools add` refuses files that changed
+   since the proposal, runs the tests on a copy in the sandbox and installs only if they pass;
+   `approve` runs them again. A manifest with hosts is refused until SC.4b. `policy.toml` gives
+   installed extensions to a role by `extensions = true` (the executor only; code refuses them
+   to any other role, like `fs_outside_access`), never by name; only extensions may be named
+   `ext_*`. A running worker sees tools installed after it started at its next start.
 
 ## 5. Measure (SC.5)
 

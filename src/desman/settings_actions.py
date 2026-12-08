@@ -67,7 +67,9 @@ class Roles(Fields):
 
 class Permission(Fields):
     section: Literal["permissions"]
-    name: Literal["admin_rights", "fs_outside_access", "network_access", "shell_execution"]
+    name: Literal[
+        "admin_rights", "fs_outside_access", "network_access", "shell_execution", "extensions"
+    ]
     on: bool
 
 
