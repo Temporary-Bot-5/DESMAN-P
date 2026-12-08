@@ -2504,3 +2504,11 @@ MESSAGES.update(
         "… {n} more line": ("… {n}줄 더",),
     }
 )
+MESSAGES.update(
+    {
+        "approved again": "다시 승인됨",
+        "installed": "설치됨",
+        "removed": "제거됨",
+        "{arg} ({type}, optional)": "{arg} ({type}, 선택)",
+    }
+)

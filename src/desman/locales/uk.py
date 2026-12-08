@@ -2687,3 +2687,11 @@ MESSAGES.update(
         ),
     }
 )
+MESSAGES.update(
+    {
+        "approved again": "схвалено знову",
+        "installed": "встановлено",
+        "removed": "видалено",
+        "{arg} ({type}, optional)": "{arg} ({type}, необов'язковий)",
+    }
+)

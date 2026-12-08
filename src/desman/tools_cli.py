@@ -139,7 +139,14 @@ def print_show(data: dict[str, Any]) -> None:
         ui.note(t("Not installed now."))
     for entry in data["history"]:
         task = f" ({entry['task_id']})" if entry["task_id"] else ""
-        ui.out(Text(f"{entry['at']} {entry['action']}{task}"))
+        ui.out(Text(f"{entry['at']} {_ACTIONS[entry['action']]()}{task}"))
+
+
+_ACTIONS: dict[str, Callable[[], str]] = {
+    "add": lambda: t("installed"),
+    "approve": lambda: t("approved again"),
+    "remove": lambda: t("removed"),
+}
 
 
 def change_preview(plan: extensions.Plan | None, name: str) -> tuple[list[str], list[str]]:

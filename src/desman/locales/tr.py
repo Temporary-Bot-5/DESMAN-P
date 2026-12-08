@@ -2536,3 +2536,11 @@ MESSAGES.update(
         "… {n} more line": ("… {n} satır daha",),
     }
 )
+MESSAGES.update(
+    {
+        "approved again": "yeniden onaylandı",
+        "installed": "kuruldu",
+        "removed": "kaldırıldı",
+        "{arg} ({type}, optional)": "{arg} ({type}, isteğe bağlı)",
+    }
+)

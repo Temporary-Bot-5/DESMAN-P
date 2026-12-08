@@ -387,6 +387,7 @@ def upgrade(data: dict[str, Any]) -> dict[str, Any]:
     14: opt-in lending of free cloud keys.
     15: tool rounds per code attempt.
     16: the diagnostic journal.
+    17: the extensions permission (defaults off).
     """
     version = data.get("schema_version", 0)
     if not isinstance(version, int) or isinstance(version, bool) or version < 0:

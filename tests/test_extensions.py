@@ -82,13 +82,13 @@ class FakeSandbox:
         if "pytest" in command:
             assert (workdir / "main.py").is_file() and (workdir / "tests").is_dir()
             return Outcome(0 if self.tests_pass else 1, "1 passed" if self.tests_pass else "", "")
-        assert command[:2] == ["python3", "-c"] and command[2] == extensions.BOOTSTRAP
+        assert command[:3] == ["python3", "-I", "-c"] and command[3] == extensions.BOOTSTRAP
         out = io.StringIO()
         saved = sys.stdin
         sys.stdin = io.StringIO(stdin)
         try:
             with contextlib.redirect_stdout(out):
-                exec(command[2], {"__name__": "__boot__"})
+                exec(command[3], {"__name__": "__boot__"})
         finally:
             sys.stdin = saved
         return Outcome(0, out.getvalue(), "")
@@ -415,3 +415,88 @@ def test_failing_tests_output_is_shown_without_control_characters(
         tools_cli.carry_out(store, plan, plan.name, sandbox=Failing())  # type: ignore[arg-type]
     assert "tests failed" in raised.value.message and "\x1b" not in raised.value.message
     assert "FAILED" in raised.value.message and extensions.installed(store.conn) == {}
+
+
+# ── Review regressions ───────────────────────────────────────────────────────
+
+
+def test_reserved_or_deep_manifests_and_programs_come_back_to_the_model(tmp_path: Path) -> None:
+    workspace = Workspace(tmp_path / "workspaces", "t1")
+    cases = {
+        "a": {"tool.toml": MANIFEST + '\n[args.model_dump]\ntype = "string"\n'},
+        "b": {"tool.toml": MANIFEST + '\n[args.model_config]\ntype = "string"\n'},
+        "c": {"tool.toml": MANIFEST + "deep = " + "[" * 5000 + "]" * 5000 + "\n"},
+        "d": {"main.py": "x = " + "-" * 90000 + "1\n"},
+    }
+    for folder, change in cases.items():
+        _write(workspace, folder, **change)
+        box = Toolbox(workspace, access=executor_access(ON))
+        result = box.call(ToolCall(tool="propose_tool", args={"folder": folder, "reason": "r"}))
+        assert not result.ok and result.error, folder
+
+
+def test_a_tool_proposed_from_the_workspace_itself_installs(store: Store) -> None:
+    task, _ = _propose(store, folder="")
+    [item] = extensions.proposed(store, task)
+    assert item.folder == "."
+    _install(store, task)
+    assert "shout" in extensions.installed(store.conn)
+
+
+def test_a_running_worker_follows_approval_and_removal(store: Store) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    sandbox = FakeSandbox()
+    box = _toolbox(store, sandbox)  # built once, like a worker's coordinator
+    root = extensions.root_for(store.conn)
+    (root / "shout" / "main.py").write_text("print('v2')\n")
+    assert "ext_shout" not in {tool.name for tool in box.available()}
+    plan = extensions.plan_approve(store, "shout")
+    extensions.carry_out(store, plan, extensions.TestOutcome(True, ""))
+    result = box.call(ToolCall(tool="ext_shout", args={"text": "x"}))
+    assert result.ok and result.output["output"] == "v2\n"
+    extensions.remove(store, "shout")
+    assert "ext_shout" not in {tool.name for tool in box.available()}
+
+
+def test_a_cache_in_the_installed_folder_changes_nothing(store: Store) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    root = extensions.root_for(store.conn)
+    (root / "shout" / ".pytest_cache").mkdir()
+    (root / "shout" / ".pytest_cache" / "README.md").write_text("cache")
+    [item] = extensions.installed(store.conn).values()
+    assert extensions.state(root, item) == "ok"
+
+
+def test_another_install_under_way_keeps_its_folders(store: Store) -> None:
+    root = extensions.root_for(store.conn)
+    fresh = root / "staging-0123456789abcdef"
+    fresh.mkdir(parents=True)
+    old = root / "staging-fedcba9876543210"
+    old.mkdir()
+    import os
+
+    os.utime(old, (0, 0))
+    extensions._sweep(root, "staging-")
+    assert fresh.is_dir() and not old.exists()
+
+
+def test_a_failed_record_puts_the_approved_files_back(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    root = extensions.root_for(store.conn)
+    (root / "shout" / "main.py").write_text("print('v2')\n")
+    plan = extensions.plan_approve(store, "shout")
+
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise OSError("disk I/O error")
+
+    monkeypatch.setattr(operator, "write", broken)
+    with pytest.raises(OSError):
+        extensions.carry_out(store, plan, extensions.TestOutcome(True, ""))
+    assert (root / "shout" / "main.py").read_text() == "print('v2')\n"  # as before the attempt
+    assert [p.name for p in root.iterdir()] == ["shout"]
+    assert [e.action for e in extensions.history(store.conn, "shout")] == ["add"]

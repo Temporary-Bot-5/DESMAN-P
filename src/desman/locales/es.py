@@ -2645,3 +2645,11 @@ MESSAGES.update(
         ),
     }
 )
+MESSAGES.update(
+    {
+        "approved again": "aprobada de nuevo",
+        "installed": "instalada",
+        "removed": "eliminada",
+        "{arg} ({type}, optional)": "{arg} ({type}, opcional)",
+    }
+)

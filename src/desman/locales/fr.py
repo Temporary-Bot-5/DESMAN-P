@@ -2649,3 +2649,11 @@ MESSAGES.update(
         ),
     }
 )
+MESSAGES.update(
+    {
+        "approved again": "approuvé à nouveau",
+        "installed": "installé",
+        "removed": "supprimé",
+        "{arg} ({type}, optional)": "{arg} ({type}, facultatif)",
+    }
+)

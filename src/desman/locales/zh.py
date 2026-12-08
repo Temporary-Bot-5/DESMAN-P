@@ -2461,3 +2461,11 @@ MESSAGES.update(
         "… {n} more line": ("… 还有 {n} 行",),
     }
 )
+MESSAGES.update(
+    {
+        "approved again": "重新批准",
+        "installed": "已安装",
+        "removed": "已删除",
+        "{arg} ({type}, optional)": "{arg}({type},可选)",
+    }
+)

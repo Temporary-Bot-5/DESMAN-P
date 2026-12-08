@@ -2691,3 +2691,11 @@ MESSAGES.update(
         ),
     }
 )
+MESSAGES.update(
+    {
+        "approved again": "zatwierdzone ponownie",
+        "installed": "zainstalowane",
+        "removed": "usunięte",
+        "{arg} ({type}, optional)": "{arg} ({type}, opcjonalny)",
+    }
+)

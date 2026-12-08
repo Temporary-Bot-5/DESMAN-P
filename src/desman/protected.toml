@@ -45,8 +45,8 @@
 "code_proposals.py" = "cf4af9447b9b056d7dd9766fd013576c04deeb185d6d12090772d02dfc9ab8cd"
 # Tools DESMAN made for itself (SC.4): what may be installed, the hashes that keep it on, how it
 # runs, and the window that installs it.
-"extensions.py" = "d22a38da5bb9f655653b5aaae51ae4b6e73c979b12b8ed8e07911e014771c314"
-"tools_cli.py" = "94b67c6e09d06a226aba04edef8daa6e515c00d813e38647f207e2957b31f07e"
+"extensions.py" = "0ba157fad88492c62c33b1409ed015b18b4dec69acfdde4fd866c3224be27460"
+"tools_cli.py" = "ddc348669704fb5818613818251ad89ee11c95800e4f15f02a91079618cd042d"
 "applying.py" = "d50ceef30c1af9d3be26db37a0ccbd67e8c4b871e4649043b824acc454c538e7"
 # desman-global (ADR 0004): the root of trust and the code that checks signatures by it,
 # records and requests alike, and the registry catalog checked by it.

@@ -2630,3 +2630,11 @@ MESSAGES.update(
         ),
     }
 )
+MESSAGES.update(
+    {
+        "approved again": "फिर से स्वीकृत",
+        "installed": "इंस्टॉल किया गया",
+        "removed": "हटाया गया",
+        "{arg} ({type}, optional)": "{arg} ({type}, वैकल्पिक)",
+    }
+)

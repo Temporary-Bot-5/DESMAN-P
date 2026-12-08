@@ -2924,3 +2924,11 @@ MESSAGES.update(
         ),
     }
 )
+MESSAGES.update(
+    {
+        "approved again": "одобрен заново",
+        "installed": "установлен",
+        "removed": "удалён",
+        "{arg} ({type}, optional)": "{arg} ({type}, необязательный)",
+    }
+)

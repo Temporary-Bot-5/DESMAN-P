@@ -667,10 +667,17 @@ def test_an_extension_runs_from_stdin_and_its_tests_import_main(ws: Workspace) -
 
     main = "import json, sys\nprint(json.load(sys.stdin)['text'][::-1])\n"
     payload = json.dumps({"code": main, "args": {"text": "abc"}})
-    outcome = run(ws, "python3", "-c", extensions.BOOTSTRAP, stdin=payload)
+    # A json.py of the task's in the working folder replaces nothing (review of #225).
+    ws.write("json.py", "raise SystemExit('workspace code ran')\n")
+    ws.write("io.py", "raise SystemExit('workspace code ran')\n")
+    outcome = run(ws, "python3", "-I", "-c", extensions.BOOTSTRAP, stdin=payload)
     assert outcome.exit_code == 0, outcome.stderr
     assert outcome.stdout == "cba\n"
+    outcome = run(ws, "python3", "-c", extensions.BOOTSTRAP, stdin=payload)  # even without -I
+    assert outcome.exit_code == 0 and outcome.stdout == "cba\n", outcome.stderr
     assert not ws.exists("main.py")  # the code came with the arguments, not as a file
+    (ws.root / "json.py").unlink()
+    (ws.root / "io.py").unlink()
     ws.write("main.py", "def twice(x):\n    return 2 * x\n")
     ws.write(
         "tests/test_main.py", "import main\n\ndef test_twice():\n    assert main.twice(2) == 4\n"

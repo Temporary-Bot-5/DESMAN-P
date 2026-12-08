@@ -2492,3 +2492,11 @@ MESSAGES.update(
         "… {n} more line": ("… あと {n} 行",),
     }
 )
+MESSAGES.update(
+    {
+        "approved again": "再承認",
+        "installed": "インストール",
+        "removed": "削除",
+        "{arg} ({type}, optional)": "{arg} ({type}、省略可)",
+    }
+)
