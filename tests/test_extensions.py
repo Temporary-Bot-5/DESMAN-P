@@ -214,7 +214,8 @@ def test_add_shows_the_program_tests_and_installs(store: Store) -> None:
     lines, warnings = extensions.preview(plan)
     text = "\n".join(lines)
     assert "ext_shout" in text and "Upper-cases a text" in text and "to shout" in text
-    assert "text (string), times (integer, optional)" in text
+    assert "  text (string): The text." in text and "  times (integer, optional)" in text
+    assert "Time limit per call: 30 s" in text
     assert "return text.upper()" in text and "Network: none" in text
     assert any("sandbox" in warning for warning in warnings)
     sandbox = FakeSandbox()
@@ -559,3 +560,48 @@ def test_several_proposals_are_listed_with_their_names(
     monkeypatch.setattr(extensions, "proposed", lambda store, task_id: both)
     data = tools_cli.list_data(store)
     assert [entry["several"] for entry in data["proposed"][store.short_id(task)]] == [True, True]
+
+
+def test_left_out_optional_arguments_are_absent(store: Store) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    sandbox = FakeSandbox()
+    box = _toolbox(store, sandbox)
+    assert box.call(ToolCall(tool="ext_shout", args={"text": "a"})).ok
+    assert json.loads(sandbox.calls[-1][2])["args"] == {"text": "a"}
+
+
+def test_the_one_left_of_several_installs_without_a_name(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, _ = _propose(store)
+    [item] = extensions.proposed(store, task)
+    _install(store, task)
+    other = item.model_copy(update={"name": "whisper"})
+    monkeypatch.setattr(extensions, "proposed", lambda store, task_id: [item, other])
+    with pytest.raises(extensions.Refused, match="changed or are gone"):
+        extensions.plan_add(store, task)  # whisper is meant: its files are not there
+
+
+def test_a_preview_never_makes_a_deleted_workspace_again(store: Store) -> None:
+    import shutil
+
+    task, _ = _propose(store)
+    folder = workspace_root_for(store.conn) / task
+    shutil.rmtree(folder)
+    with pytest.raises(extensions.Refused):
+        extensions.plan_add(store, task)
+    assert not folder.exists()
+
+
+def test_the_whole_program_is_shown(store: Store) -> None:
+    task, _ = _propose(store)
+    workspace = Workspace(workspace_root_for(store.conn), task)
+    body = MAIN + "".join(f"# line {i}\n" for i in range(200)) + 'x = "\\t"\t# tab\n'
+    workspace.write("tool/main.py", body)
+    # Proposed again with the longer program.
+    lines, _ = extensions.preview(
+        extensions.Plan("shout", "add", extensions.read(workspace, "tool"), task)
+    )
+    assert any("# line 199" in line for line in lines)
+    assert any("\t# tab" in line for line in lines)

@@ -2643,7 +2643,6 @@ MESSAGES.update(
         "Approve after showing what changed.": "Zatwierdź po pokazaniu zmian.",
         "Approve an installed tool's files as they are now (after they changed).": "Zatwierdź pliki zainstalowanego narzędzia w obecnej postaci (po ich zmianie).",
         "Approved the tool {name} as it is now.": "Zatwierdzono narzędzie {name} w obecnej postaci.",
-        "Arguments: {args}": "Argumenty: {args}",
         "Files:": "Pliki:",
         "Folder: {path}": "Folder: {path}",
         "Install after showing what it is.": "Zainstaluj po pokazaniu, czym jest.",
@@ -2680,15 +2679,9 @@ MESSAGES.update(
         "changed since approval: off until you approve it again": "zmienione od zatwierdzenia: wyłączone, dopóki znów go nie zatwierdzisz",
         "its folder is missing: off": "brakuje jego folderu: wyłączone",
         "use tools DESMAN made for itself (installed by you)": "używać narzędzi, które DESMAN zrobił dla siebie (instalowanych przez ciebie)",
-        "{name} (task {task}): {command} add {task}": "{name} (zadanie {task}): {command} add {task}",
         "{name} changed while you were deciding; nothing was done.": "{name} zmieniło się w trakcie decyzji; nic nie zrobiono.",
         "{name} has not changed since you approved it.": "{name} nie zmieniło się od twojego zatwierdzenia.",
         "{name} is not a valid tool now: {error}": "{name} nie jest teraz poprawnym narzędziem: {error}",
-        "… {n} more line": (
-            "… jeszcze {n} wiersz",
-            "… jeszcze {n} wiersze",
-            "… jeszcze {n} wierszy",
-        ),
     }
 )
 MESSAGES.update(
@@ -2702,5 +2695,12 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "The tool could not be installed: {error}": "Nie udało się zainstalować narzędzia: {error}",
+    }
+)
+MESSAGES.update(
+    {
+        "Arguments:": "Argumenty:",
+        "Time limit per call: {seconds} s": "Limit czasu na wywołanie: {seconds} s",
+        "{name} (task {task}): {command}": "{name} (zadanie {task}): {command}",
     }
 )

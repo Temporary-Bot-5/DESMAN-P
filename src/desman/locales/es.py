@@ -2598,7 +2598,6 @@ MESSAGES.update(
         "Approve after showing what changed.": "Aprobar después de mostrar qué cambió.",
         "Approve an installed tool's files as they are now (after they changed).": "Aprobar los archivos de una herramienta instalada tal como están ahora (después de que cambiaran).",
         "Approved the tool {name} as it is now.": "Herramienta {name} aprobada tal como está ahora.",
-        "Arguments: {args}": "Argumentos: {args}",
         "Files:": "Archivos:",
         "Folder: {path}": "Carpeta: {path}",
         "Install after showing what it is.": "Instalar después de mostrar qué es.",
@@ -2635,14 +2634,9 @@ MESSAGES.update(
         "changed since approval: off until you approve it again": "cambiada desde la aprobación: desactivada hasta que la apruebes de nuevo",
         "its folder is missing: off": "falta su carpeta: desactivada",
         "use tools DESMAN made for itself (installed by you)": "usar herramientas que DESMAN hizo para sí mismo (instaladas por ti)",
-        "{name} (task {task}): {command} add {task}": "{name} (tarea {task}): {command} add {task}",
         "{name} changed while you were deciding; nothing was done.": "{name} cambió mientras decidías; no se hizo nada.",
         "{name} has not changed since you approved it.": "{name} no ha cambiado desde que la aprobaste.",
         "{name} is not a valid tool now: {error}": "{name} no es una herramienta válida ahora: {error}",
-        "… {n} more line": (
-            "… {n} línea más",
-            "… {n} líneas más",
-        ),
     }
 )
 MESSAGES.update(
@@ -2656,5 +2650,12 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "The tool could not be installed: {error}": "No se pudo instalar la herramienta: {error}",
+    }
+)
+MESSAGES.update(
+    {
+        "Arguments:": "Argumentos:",
+        "Time limit per call: {seconds} s": "Tiempo máximo por llamada: {seconds} s",
+        "{name} (task {task}): {command}": "{name} (tarea {task}): {command}",
     }
 )

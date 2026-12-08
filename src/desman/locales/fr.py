@@ -2602,7 +2602,6 @@ MESSAGES.update(
         "Approve after showing what changed.": "Approuver après avoir montré ce qui a changé.",
         "Approve an installed tool's files as they are now (after they changed).": "Approuver les fichiers d'un outil installé tels qu'ils sont maintenant (après leur modification).",
         "Approved the tool {name} as it is now.": "Outil {name} approuvé tel qu'il est maintenant.",
-        "Arguments: {args}": "Arguments : {args}",
         "Files:": "Fichiers :",
         "Folder: {path}": "Dossier : {path}",
         "Install after showing what it is.": "Installer après avoir montré ce que c'est.",
@@ -2639,14 +2638,9 @@ MESSAGES.update(
         "changed since approval: off until you approve it again": "modifié depuis l'approbation : désactivé jusqu'à ce que vous l'approuviez à nouveau",
         "its folder is missing: off": "son dossier est introuvable : désactivé",
         "use tools DESMAN made for itself (installed by you)": "utiliser les outils que DESMAN s'est faits (installés par vous)",
-        "{name} (task {task}): {command} add {task}": "{name} (tâche {task}) : {command} add {task}",
         "{name} changed while you were deciding; nothing was done.": "{name} a changé pendant que vous décidiez ; rien n'a été fait.",
         "{name} has not changed since you approved it.": "{name} n'a pas changé depuis que vous l'avez approuvé.",
         "{name} is not a valid tool now: {error}": "{name} n'est pas un outil valide maintenant : {error}",
-        "… {n} more line": (
-            "… encore {n} ligne",
-            "… encore {n} lignes",
-        ),
     }
 )
 MESSAGES.update(
@@ -2660,5 +2654,12 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "The tool could not be installed: {error}": "Impossible d'installer l'outil : {error}",
+    }
+)
+MESSAGES.update(
+    {
+        "Arguments:": "Arguments :",
+        "Time limit per call: {seconds} s": "Durée maximale par appel : {seconds} s",
+        "{name} (task {task}): {command}": "{name} (tâche {task}) : {command}",
     }
 )

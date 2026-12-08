@@ -2492,7 +2492,6 @@ MESSAGES.update(
         "Approve after showing what changed.": "Neyin değiştiğini gösterdikten sonra onayla.",
         "Approve an installed tool's files as they are now (after they changed).": "Kurulu bir aracın dosyalarını şimdiki halleriyle onayla (değiştikten sonra).",
         "Approved the tool {name} as it is now.": "{name} aracı şimdiki haliyle onaylandı.",
-        "Arguments: {args}": "Bağımsız değişkenler: {args}",
         "Files:": "Dosyalar:",
         "Folder: {path}": "Klasör: {path}",
         "Install after showing what it is.": "Ne olduğunu gösterdikten sonra kur.",
@@ -2529,11 +2528,9 @@ MESSAGES.update(
         "changed since approval: off until you approve it again": "onaydan sonra değişti: siz yeniden onaylayana kadar kapalı",
         "its folder is missing: off": "klasörü kayıp: kapalı",
         "use tools DESMAN made for itself (installed by you)": "DESMAN'ın kendisi için yaptığı araçları kullan (sizin kurduklarınız)",
-        "{name} (task {task}): {command} add {task}": "{name} (görev {task}): {command} add {task}",
         "{name} changed while you were deciding; nothing was done.": "{name} siz karar verirken değişti; hiçbir şey yapılmadı.",
         "{name} has not changed since you approved it.": "{name} onayladığınızdan beri değişmedi.",
         "{name} is not a valid tool now: {error}": "{name} şu anda geçerli bir araç değil: {error}",
-        "… {n} more line": ("… {n} satır daha",),
     }
 )
 MESSAGES.update(
@@ -2547,5 +2544,12 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "The tool could not be installed: {error}": "Araç kurulamadı: {error}",
+    }
+)
+MESSAGES.update(
+    {
+        "Arguments:": "Bağımsız değişkenler:",
+        "Time limit per call: {seconds} s": "Çağrı başına süre sınırı: {seconds} sn",
+        "{name} (task {task}): {command}": "{name} (görev {task}): {command}",
     }
 )

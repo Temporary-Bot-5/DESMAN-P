@@ -2460,7 +2460,6 @@ MESSAGES.update(
         "Approve after showing what changed.": "변경 내용을 보여 준 뒤 승인합니다.",
         "Approve an installed tool's files as they are now (after they changed).": "설치된 도구의 파일을 지금 상태대로 승인합니다(파일이 바뀐 뒤).",
         "Approved the tool {name} as it is now.": "도구 {name}을(를) 지금 상태대로 승인했습니다.",
-        "Arguments: {args}": "인수: {args}",
         "Files:": "파일:",
         "Folder: {path}": "폴더: {path}",
         "Install after showing what it is.": "무엇인지 보여 준 뒤 설치합니다.",
@@ -2497,11 +2496,9 @@ MESSAGES.update(
         "changed since approval: off until you approve it again": "승인 후 변경됨: 다시 승인할 때까지 꺼짐",
         "its folder is missing: off": "폴더가 없음: 꺼짐",
         "use tools DESMAN made for itself (installed by you)": "DESMAN이 스스로 만든 도구 사용 (직접 설치한 것)",
-        "{name} (task {task}): {command} add {task}": "{name} (작업 {task}): {command} add {task}",
         "{name} changed while you were deciding; nothing was done.": "결정하는 동안 {name}이(가) 바뀌었습니다. 아무것도 하지 않았습니다.",
         "{name} has not changed since you approved it.": "{name}은(는) 승인한 뒤로 바뀌지 않았습니다.",
         "{name} is not a valid tool now: {error}": "{name}은(는) 지금 유효한 도구가 아닙니다: {error}",
-        "… {n} more line": ("… {n}줄 더",),
     }
 )
 MESSAGES.update(
@@ -2515,5 +2512,12 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "The tool could not be installed: {error}": "도구를 설치할 수 없습니다: {error}",
+    }
+)
+MESSAGES.update(
+    {
+        "Arguments:": "인수:",
+        "Time limit per call: {seconds} s": "호출당 시간 제한: {seconds}초",
+        "{name} (task {task}): {command}": "{name} (작업 {task}): {command}",
     }
 )

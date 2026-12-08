@@ -2583,7 +2583,6 @@ MESSAGES.update(
         "Approve after showing what changed.": "क्या बदला यह दिखाने के बाद स्वीकृत करें।",
         "Approve an installed tool's files as they are now (after they changed).": "इंस्टॉल किए गए टूल की फ़ाइलों को उनके मौजूदा रूप में स्वीकृत करें (उनके बदलने के बाद)।",
         "Approved the tool {name} as it is now.": "टूल {name} को उसके मौजूदा रूप में स्वीकृत किया गया।",
-        "Arguments: {args}": "आर्गुमेंट: {args}",
         "Files:": "फ़ाइलें:",
         "Folder: {path}": "फ़ोल्डर: {path}",
         "Install after showing what it is.": "यह क्या है यह दिखाने के बाद इंस्टॉल करें।",
@@ -2620,14 +2619,9 @@ MESSAGES.update(
         "changed since approval: off until you approve it again": "स्वीकृति के बाद बदला गया: जब तक आप फिर से स्वीकृत न करें, बंद",
         "its folder is missing: off": "इसका फ़ोल्डर गायब है: बंद",
         "use tools DESMAN made for itself (installed by you)": "DESMAN द्वारा अपने लिए बनाए गए टूल उपयोग करें (आपके द्वारा इंस्टॉल किए गए)",
-        "{name} (task {task}): {command} add {task}": "{name} (कार्य {task}): {command} add {task}",
         "{name} changed while you were deciding; nothing was done.": "आपके निर्णय लेते समय {name} बदल गया; कुछ नहीं किया गया।",
         "{name} has not changed since you approved it.": "आपकी स्वीकृति के बाद से {name} नहीं बदला है।",
         "{name} is not a valid tool now: {error}": "{name} अभी मान्य टूल नहीं है: {error}",
-        "… {n} more line": (
-            "… {n} और पंक्ति",
-            "… {n} और पंक्तियाँ",
-        ),
     }
 )
 MESSAGES.update(
@@ -2641,5 +2635,12 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "The tool could not be installed: {error}": "टूल इंस्टॉल नहीं हो सका: {error}",
+    }
+)
+MESSAGES.update(
+    {
+        "Arguments:": "आर्गुमेंट:",
+        "Time limit per call: {seconds} s": "प्रति कॉल समय सीमा: {seconds} सेकंड",
+        "{name} (task {task}): {command}": "{name} (कार्य {task}): {command}",
     }
 )

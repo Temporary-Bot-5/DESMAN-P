@@ -2595,7 +2595,6 @@ MESSAGES.update(
         "Approve after showing what changed.": "Nach dem Anzeigen der Änderungen genehmigen.",
         "Approve an installed tool's files as they are now (after they changed).": "Die Dateien eines installierten Werkzeugs so genehmigen, wie sie jetzt sind (nachdem sie sich geändert haben).",
         "Approved the tool {name} as it is now.": "Werkzeug {name} in seinem jetzigen Stand genehmigt.",
-        "Arguments: {args}": "Argumente: {args}",
         "Files:": "Dateien:",
         "Folder: {path}": "Ordner: {path}",
         "Install after showing what it is.": "Nach dem Anzeigen, was es ist, installieren.",
@@ -2632,14 +2631,9 @@ MESSAGES.update(
         "changed since approval: off until you approve it again": "seit der Genehmigung geändert: aus, bis Sie es erneut genehmigen",
         "its folder is missing: off": "sein Ordner fehlt: aus",
         "use tools DESMAN made for itself (installed by you)": "Werkzeuge nutzen, die DESMAN für sich selbst gemacht hat (von Ihnen installiert)",
-        "{name} (task {task}): {command} add {task}": "{name} (Aufgabe {task}): {command} add {task}",
         "{name} changed while you were deciding; nothing was done.": "{name} hat sich geändert, während Sie entschieden haben; nichts wurde getan.",
         "{name} has not changed since you approved it.": "{name} hat sich seit Ihrer Genehmigung nicht geändert.",
         "{name} is not a valid tool now: {error}": "{name} ist jetzt kein gültiges Werkzeug: {error}",
-        "… {n} more line": (
-            "… noch {n} Zeile",
-            "… noch {n} Zeilen",
-        ),
     }
 )
 MESSAGES.update(
@@ -2653,5 +2647,12 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "The tool could not be installed: {error}": "Das Werkzeug konnte nicht installiert werden: {error}",
+    }
+)
+MESSAGES.update(
+    {
+        "Arguments:": "Argumente:",
+        "Time limit per call: {seconds} s": "Zeitlimit pro Aufruf: {seconds} s",
+        "{name} (task {task}): {command}": "{name} (Aufgabe {task}): {command}",
     }
 )

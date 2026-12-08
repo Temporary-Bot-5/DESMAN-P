@@ -2417,7 +2417,6 @@ MESSAGES.update(
         "Approve after showing what changed.": "显示更改内容后批准。",
         "Approve an installed tool's files as they are now (after they changed).": "按当前状态批准已安装工具的文件(在文件更改之后)。",
         "Approved the tool {name} as it is now.": "已按当前状态批准工具 {name}。",
-        "Arguments: {args}": "参数:{args}",
         "Files:": "文件:",
         "Folder: {path}": "文件夹:{path}",
         "Install after showing what it is.": "显示内容后安装。",
@@ -2454,11 +2453,9 @@ MESSAGES.update(
         "changed since approval: off until you approve it again": "批准后已更改:在你再次批准之前关闭",
         "its folder is missing: off": "其文件夹不见了:关闭",
         "use tools DESMAN made for itself (installed by you)": "使用 DESMAN 为自己制作的工具(由你安装)",
-        "{name} (task {task}): {command} add {task}": "{name}(任务 {task}):{command} add {task}",
         "{name} changed while you were deciding; nothing was done.": "在你决定期间 {name} 已更改;未执行任何操作。",
         "{name} has not changed since you approved it.": "自你批准以来 {name} 没有更改。",
         "{name} is not a valid tool now: {error}": "{name} 现在不是有效的工具:{error}",
-        "… {n} more line": ("… 还有 {n} 行",),
     }
 )
 MESSAGES.update(
@@ -2472,5 +2469,12 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "The tool could not be installed: {error}": "无法安装该工具:{error}",
+    }
+)
+MESSAGES.update(
+    {
+        "Arguments:": "参数:",
+        "Time limit per call: {seconds} s": "每次调用的时间限制:{seconds} 秒",
+        "{name} (task {task}): {command}": "{name}(任务 {task}):{command}",
     }
 )

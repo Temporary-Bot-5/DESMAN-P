@@ -8,6 +8,7 @@ window instead).
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
@@ -94,10 +95,10 @@ def print_list(data: dict[str, Any], *, chat: bool = False) -> None:
                 ui.out(
                     Text(
                         t(
-                            "{name} (task {task}): {command} add {task}",
+                            "{name} (task {task}): {command}",
                             name=item["name"],
-                            task=ref + which,
-                            command=command,
+                            task=ref,
+                            command=f"{command} add {ref}{which}",
                         )
                     )
                 )
@@ -201,7 +202,7 @@ def carry_out(
         extensions.carry_out(store, plan, tests, session_id=session_id)
     except extensions.Refused as e:
         raise click.ClickException(str(e)) from e
-    except (SandboxUnavailable, OSError, PathEscapeError) as e:
+    except (SandboxUnavailable, OSError, PathEscapeError, sqlite3.Error) as e:
         raise click.ClickException(
             t("The tool could not be installed: {error}", error=str(e)[:500])
         ) from e

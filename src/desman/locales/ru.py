@@ -2876,7 +2876,6 @@ MESSAGES.update(
         "Approve after showing what changed.": "Одобрить после показа изменений.",
         "Approve an installed tool's files as they are now (after they changed).": "Одобрить файлы установленного инструмента такими, какие они сейчас (после их изменения).",
         "Approved the tool {name} as it is now.": "Инструмент {name} одобрен в нынешнем виде.",
-        "Arguments: {args}": "Аргументы: {args}",
         "Files:": "Файлы:",
         "Folder: {path}": "Папка: {path}",
         "Install after showing what it is.": "Установить после показа, что это.",
@@ -2913,15 +2912,9 @@ MESSAGES.update(
         "changed since approval: off until you approve it again": "изменён после одобрения: выключен, пока вы снова его не одобрите",
         "its folder is missing: off": "его папка пропала: выключен",
         "use tools DESMAN made for itself (installed by you)": "использовать инструменты, которые DESMAN сделал для себя (устанавливаете вы)",
-        "{name} (task {task}): {command} add {task}": "{name} (задача {task}): {command} add {task}",
         "{name} changed while you were deciding; nothing was done.": "{name} изменился, пока вы решали; ничего не сделано.",
         "{name} has not changed since you approved it.": "{name} не менялся с тех пор, как вы его одобрили.",
         "{name} is not a valid tool now: {error}": "{name} сейчас не является допустимым инструментом: {error}",
-        "… {n} more line": (
-            "… ещё {n} строка",
-            "… ещё {n} строки",
-            "… ещё {n} строк",
-        ),
     }
 )
 MESSAGES.update(
@@ -2935,5 +2928,12 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "The tool could not be installed: {error}": "Не удалось установить инструмент: {error}",
+    }
+)
+MESSAGES.update(
+    {
+        "Arguments:": "Аргументы:",
+        "Time limit per call: {seconds} s": "Ограничение времени на вызов: {seconds} с",
+        "{name} (task {task}): {command}": "{name} (задача {task}): {command}",
     }
 )

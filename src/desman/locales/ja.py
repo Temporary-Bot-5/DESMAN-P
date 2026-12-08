@@ -2448,7 +2448,6 @@ MESSAGES.update(
         "Approve after showing what changed.": "変更点を表示してから承認します。",
         "Approve an installed tool's files as they are now (after they changed).": "インストール済みツールのファイルを現在の状態で承認します(変更された後に)。",
         "Approved the tool {name} as it is now.": "ツール {name} を現在の状態で承認しました。",
-        "Arguments: {args}": "引数: {args}",
         "Files:": "ファイル:",
         "Folder: {path}": "フォルダー: {path}",
         "Install after showing what it is.": "内容を表示してからインストールします。",
@@ -2485,11 +2484,9 @@ MESSAGES.update(
         "changed since approval: off until you approve it again": "承認後に変更されました: 再び承認するまでオフ",
         "its folder is missing: off": "フォルダーがありません: オフ",
         "use tools DESMAN made for itself (installed by you)": "DESMAN が自分用に作ったツールを使う (あなたがインストールしたもの)",
-        "{name} (task {task}): {command} add {task}": "{name} (タスク {task}): {command} add {task}",
         "{name} changed while you were deciding; nothing was done.": "判断している間に {name} が変更されました。何も行われていません。",
         "{name} has not changed since you approved it.": "{name} は承認後に変更されていません。",
         "{name} is not a valid tool now: {error}": "{name} は現在有効なツールではありません: {error}",
-        "… {n} more line": ("… あと {n} 行",),
     }
 )
 MESSAGES.update(
@@ -2503,5 +2500,12 @@ MESSAGES.update(
 MESSAGES.update(
     {
         "The tool could not be installed: {error}": "ツールをインストールできませんでした: {error}",
+    }
+)
+MESSAGES.update(
+    {
+        "Arguments:": "引数:",
+        "Time limit per call: {seconds} s": "1 回の呼び出しの制限時間: {seconds} 秒",
+        "{name} (task {task}): {command}": "{name} (タスク {task}): {command}",
     }
 )
