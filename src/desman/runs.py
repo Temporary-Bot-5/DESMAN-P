@@ -1742,7 +1742,8 @@ def coordinator(
     )
     # The extensions installed now (SC.4); the policy gives them to the person's executor only.
     for tool in extensions.tools(store.conn, sandbox):
-        registry.register(tool)
+        with suppress(ValueError):  # one the registry refuses never stops the run
+            registry.register(tool)
     return _coordinator(
         store,
         models,

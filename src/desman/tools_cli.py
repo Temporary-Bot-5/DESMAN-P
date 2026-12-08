@@ -31,7 +31,6 @@ from desman.protected_cli import db_option
 def proposals(store: Store) -> dict[str, list[extensions.Proposed]]:
     """Tools finished tasks proposed that are not installed, by the task's short id."""
     with db.read_snapshot(store.conn):
-        present = extensions.installed(store.conn)
         tasks = store.conn.execute(
             "SELECT DISTINCT tasks.id FROM tasks JOIN audit_log ON audit_log.task_id = tasks.id "
             "WHERE audit_log.action = ? ORDER BY tasks.created_at DESC, tasks.id",
@@ -40,7 +39,9 @@ def proposals(store: Store) -> dict[str, list[extensions.Proposed]]:
         found: dict[str, list[extensions.Proposed]] = {}
         for (task_id,) in tasks:
             items = [
-                item for item in extensions.proposed(store, task_id) if item.name not in present
+                item
+                for item in extensions.proposed(store, task_id)
+                if not extensions.present(store.conn, item.name)
             ]
             if items:
                 found[store.short_id(task_id)] = items

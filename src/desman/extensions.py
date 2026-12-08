@@ -137,7 +137,7 @@ class Manifest(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    name: Annotated[str, StringConstraints(pattern=NAME.pattern)]
+    name: Annotated[str, StringConstraints(pattern=f"^{NAME.pattern}$")]
     description: Annotated[str, StringConstraints(min_length=1, max_length=600)]
     args: dict[str, ArgSpec] = Field(default_factory=dict, max_length=MAX_ARGS)
     network: list[str] = Field(default_factory=list, max_length=0)
@@ -259,6 +259,11 @@ def bundle(files: dict[str, bytes]) -> Bundle:
     return Bundle(manifest, dict(sorted(files.items())))
 
 
+def _kept(path: str) -> bool:
+    """Part of an extension: not a cache of a test run, not a file manager's note."""
+    return is_work_file(path) and path.rsplit("/", 1)[-1].lower() not in _OS_FILES
+
+
 def _source_encoding(content: bytes) -> str:
     try:
         encoding, _ = tokenize.detect_encoding(io.BytesIO(content).readline)
@@ -275,7 +280,7 @@ def read(workspace: Workspace, folder: str) -> Bundle:
         if not path.startswith(prefix):
             continue
         relative = path[len(prefix) :]
-        if not is_work_file(relative) or relative.rsplit("/", 1)[-1].lower() in _OS_FILES:
+        if not _kept(relative):
             continue  # caches of a test run and a file manager's notes, wherever they are
         if len(files) >= MAX_FILES:
             raise ValueError(f"an extension has at most {MAX_FILES} files")
@@ -348,7 +353,7 @@ class Proposed(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
-    name: Annotated[str, StringConstraints(pattern=NAME.pattern)]
+    name: Annotated[str, StringConstraints(pattern=f"^{NAME.pattern}$")]
     folder: str
     reason: str = ""
     files: dict[str, Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]]
@@ -448,13 +453,19 @@ def present(conn: sqlite3.Connection, name: str) -> bool:
 
 
 def history(conn: sqlite3.Connection, name: str) -> list[HistoryEntry]:
-    return [
-        HistoryEntry(at=at, action=action, task_id=task_id, files=json.loads(files))
-        for at, action, task_id, files in conn.execute(
-            "SELECT at, action, task_id, files_json FROM extensions WHERE name = ? ORDER BY id",
-            (name,),
-        )
-    ]
+    entries = []
+    for at, action, task_id, files in conn.execute(
+        "SELECT at, action, task_id, files_json FROM extensions WHERE name = ? ORDER BY id",
+        (name,),
+    ):
+        try:
+            entries.append(
+                HistoryEntry(at=at, action=action, task_id=task_id, files=json.loads(files))
+            )
+        except (ValidationError, ValueError, TypeError):  # written by another version
+            with suppress(ValidationError):
+                entries.append(HistoryEntry(at=at, action=action, task_id=task_id, files={}))
+    return entries
 
 
 def _copy(root: Path, name: str) -> Workspace | None:
@@ -469,11 +480,7 @@ def on_disk(root: Path, name: str) -> dict[str, bytes] | None:
         copy = _copy(root, name)
         if copy is None:
             return None
-        return {
-            path: copy.read(path)
-            for path in copy.files()
-            if is_work_file(path) and path.rsplit("/", 1)[-1].lower() not in _OS_FILES
-        }
+        return {path: copy.read(path) for path in copy.files() if _kept(path)}
     except (OSError, PathEscapeError):
         return None
 
@@ -583,6 +590,11 @@ def plan_approve(store: Store, name: str) -> Plan:
             raise Refused(state_text("unreadable"))
         raise Refused(t("No tool named {name} is installed.", name=name))
     files = on_disk(root_for(store.conn), name)
+    if files is None or digests(files) != item.files:
+        # A killed install or removal may have left the approved files aside: put back first.
+        with suppress(OSError, sqlite3.Error):
+            recover(store)
+        files = on_disk(root_for(store.conn), name)
     if files is None:
         raise Refused(t("The folder of {name} is missing: remove it and add it again.", name=name))
     if digests(files) == item.files:
@@ -691,10 +703,9 @@ def carry_out(
         raise Refused(t("The tool's tests failed; nothing was installed."))
     root = root_for(store.conn)
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    _sweep(root, _STAGING)
     staging = f"{_STAGING}{secrets.token_hex(8)}"
     copy = Workspace(root, staging)
-    target = root / plan.name
+    target = _folder_of(root, plan.name)
     # Undone if the transaction does not commit, so the files and the approved hashes never
     # part: the new files leave `target`, the replaced ones come back. Each step is noted the
     # moment it is done; the replaced files are deleted only after the commit.
@@ -704,7 +715,8 @@ def carry_out(
         for path, data in plan.bundle.files.items():
             copy.write(path, data)
         with db.transaction(store.conn):
-            _recover(store.conn, root)
+            _recover(store.conn, root)  # first: what it puts back is never swept
+            _sweep(root, _STAGING)
             current = installed(store.conn).get(plan.name)
             if plan.action == "add" and present(store.conn, plan.name):
                 raise Refused(
@@ -750,6 +762,19 @@ def carry_out(
         shutil.rmtree(copy.root, ignore_errors=True)
 
 
+def _folder_of(root: Path, name: str) -> Path:
+    """An extension's folder: only ever a plain name inside `root`."""
+    if not NAME.fullmatch(name) or _RESERVED.fullmatch(name):
+        raise Refused(t("No tool named {name} is installed.", name=name))
+    return root / name
+
+
+def recover(store: Store) -> None:
+    """`_recover` in a transaction of its own (before an approval reads the folder)."""
+    with db.transaction(store.conn):
+        _recover(store.conn, root_for(store.conn))
+
+
 def _recover(conn: sqlite3.Connection, root: Path) -> None:
     """Put back approved files a killed install or removal left aside: a `staging-*` folder
     holding exactly the files an extension's latest row approved, while its own folder does
@@ -765,11 +790,11 @@ def _recover(conn: sqlite3.Connection, root: Path) -> None:
             files = {
                 path: Workspace(root, folder.name).read(path)
                 for path in Workspace(root, folder.name).files()
-                if is_work_file(path)
+                if _kept(path)
             }
             found = digests(files)
             for name, item in list(broken.items()):
-                if found == item.files:
+                if found == item.files and NAME.fullmatch(name):
                     target = root / name
                     if target.exists() or target.is_symlink():
                         moving = _aside(root)
@@ -804,7 +829,7 @@ def remove(store: Store, name: str, *, session_id: str | None = None) -> None:
     folder is moved aside inside the transaction, so an install of the same name that commits
     right after is never the one deleted."""
     root = root_for(store.conn)
-    target = root / name
+    target = _folder_of(root, name)
     aside: Path | None = None
     try:
         with db.transaction(store.conn):

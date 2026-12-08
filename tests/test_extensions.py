@@ -867,3 +867,46 @@ def test_files_a_killed_approval_left_aside_are_put_back(store: Store) -> None:
     [item] = extensions.installed(store.conn).values()
     assert extensions.state(root, item) == "ok"
     assert (root / "shout" / "main.py").read_text() == MAIN
+
+
+def test_a_name_is_a_whole_plain_name(store: Store) -> None:
+    for name in ("../workspaces", "Abc", "my tool", "x/y", "a" * 41):
+        with pytest.raises(ValueError):
+            extensions.Manifest(name=name, description="d")
+        with pytest.raises(ValueError):
+            extensions.Proposed(name=name, folder="t", files={})
+    with pytest.raises(extensions.Refused):
+        extensions.remove(store, "../workspaces")
+
+
+def test_show_survives_a_history_row_of_another_version(store: Store) -> None:
+    store.conn.execute(
+        "INSERT INTO extensions (name, action, manifest_json, files_json) "
+        "VALUES ('later', 'add', ?, ?)",
+        (json.dumps({"name": "later"}), json.dumps({"main.py": {"sha256": "x"}})),
+    )
+    data = tools_cli.show_data(store, "later")
+    assert data["state"] == "unreadable" and data["history"][0]["files"] == {}
+
+
+def test_recovery_comes_before_the_sweep_and_on_approval(store: Store) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    root = extensions.root_for(store.conn)
+    aside = root / "staging-00000000deadbeef"
+    (root / "shout").rename(aside)  # a removal killed before its commit
+    (aside / ".DS_Store").write_bytes(b"\0")  # and a file manager looked in
+    os.utime(aside, (0, 0))  # long ago: a sweep would take it
+    with pytest.raises(extensions.Refused, match="has not changed"):
+        extensions.plan_approve(store, "shout")  # put back first, then nothing to approve
+    assert (root / "shout" / "main.py").read_text() == MAIN
+
+
+def test_a_proposal_for_an_unreadable_name_is_not_offered(store: Store) -> None:
+    task, _ = _propose(store)
+    store.conn.execute(
+        "INSERT INTO extensions (name, action, manifest_json, files_json) "
+        "VALUES ('shout', 'add', ?, '{}')",
+        (json.dumps({"name": "shout", "unknown": 1}),),
+    )
+    assert tools_cli.list_data(store)["proposed"] == {}
