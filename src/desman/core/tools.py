@@ -353,10 +353,21 @@ class Toolbox:
         return [tool.spec() for tool in self.available()]
 
     def call(self, call: ToolCall, *, archive: str | None = None) -> ToolResult:
+        call = self._unprefixed(call)
         result = self._call(call, archive=archive)
         if call.tool == RUN_TOOL:
             self.last_run = result
         return result
+
+    def _unprefixed(self, call: ToolCall) -> ToolCall:
+        """Some models (gpt-oss) put a namespace before the tool's name (`repo_browser.read_file`,
+        `functions.read_file`): an unknown name whose last dotted part names a tool means it."""
+        if self.registry.get(call.tool) is not None or "." not in call.tool:
+            return call
+        name = call.tool.rsplit(".", 1)[1]
+        if self.registry.get(name) is None:
+            return call
+        return call.model_copy(update={"tool": name})
 
     def _call(self, call: ToolCall, *, archive: str | None) -> ToolResult:
         tool = self.registry.get(call.tool)

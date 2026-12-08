@@ -490,3 +490,22 @@ def test_a_meaningful_null_and_nested_schema_keywords_stay_right() -> None:
     assert "anyOf" in shown["properties"]["limit"]  # null is a value here, not "left out"
     assert shown["properties"]["pair"] == {"items": [{"type": "string"}]}
     assert shown["if"] == {"properties": {"limit": {"const": 1}}} and shown["then"] == {}
+
+
+def test_a_namespaced_tool_name_means_the_tool(ws: Workspace) -> None:
+    """gpt-oss calls `repo_browser.read_file`; the last dotted part names the tool."""
+    record = Recorder()
+    box = Toolbox(ws, record=record)
+    assert box.call(call("functions.write_file", path="a.txt", content="x")).ok
+    read = box.call(call("repo_browser.read_file", path="a.txt"))
+    assert read.ok and "x" in str(read.output)
+    unknown = box.call(call("repo_browser.delete_everything"))
+    assert (
+        unknown.error is not None
+        and "unknown tool 'repo_browser.delete_everything'" in unknown.error
+    )
+    assert [(d["tool"], d["ok"]) for _, d in record.entries] == [
+        ("write_file", True),
+        ("read_file", True),
+        ("repo_browser.delete_everything", False),
+    ]
