@@ -78,6 +78,10 @@ TESTS: Final = "tests/"
 NAME: Final = re.compile(r"[a-z][a-z0-9_]{0,39}")
 _ARG: Final = re.compile(r"[a-z][a-z0-9_]{0,31}")
 _TEST_FILE: Final = re.compile(r"tests/[A-Za-z0-9_]{1,60}\.py")
+_OS_FILES: Final = frozenset({".ds_store", "thumbs.db", "desktop.ini"})
+"""What a file manager leaves in a folder it showed: never part of an extension."""
+_RESERVED: Final = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])")
+"""Names Windows keeps for devices: an extension's folder cannot have them."""
 MAX_FILES: Final = 20
 MAX_FILE_BYTES: Final = 100_000
 MAX_BYTES: Final = 400_000
@@ -140,6 +144,8 @@ class Manifest(BaseModel):
     timeout: Annotated[StrictInt, Field(ge=1, le=60)] = 30
 
     def model_post_init(self, _context: Any) -> None:
+        if _RESERVED.fullmatch(self.name):
+            raise ValueError(f"name {self.name!r} is reserved on Windows: choose another")
         for name in self.args:
             if not _ARG.fullmatch(name):
                 raise ValueError(f"bad argument name {name!r}: lowercase letters, digits and '_'")
@@ -268,8 +274,8 @@ def read(workspace: Workspace, folder: str) -> Bundle:
         if not path.startswith(prefix):
             continue
         relative = path[len(prefix) :]
-        if not is_work_file(relative):  # caches of a test run, wherever they are
-            continue
+        if not is_work_file(relative) or relative.rsplit("/", 1)[-1].lower() in _OS_FILES:
+            continue  # caches of a test run and a file manager's notes, wherever they are
         if len(files) >= MAX_FILES:
             raise ValueError(f"an extension has at most {MAX_FILES} files")
         if workspace.size(path) > MAX_FILE_BYTES:
@@ -462,12 +468,16 @@ def on_disk(root: Path, name: str) -> dict[str, bytes] | None:
         copy = _copy(root, name)
         if copy is None:
             return None
-        return {path: copy.read(path) for path in copy.files() if is_work_file(path)}
+        return {
+            path: copy.read(path)
+            for path in copy.files()
+            if is_work_file(path) and path.rsplit("/", 1)[-1].lower() not in _OS_FILES
+        }
     except (OSError, PathEscapeError):
         return None
 
 
-State = Literal["ok", "changed", "missing"]
+State = Literal["ok", "changed", "missing", "unreadable"]
 
 
 def state(root: Path, item: Installed) -> State:
@@ -485,6 +495,10 @@ def state_text(value: State) -> str:
             return t("changed since approval: off until you approve it again")
         case "missing":
             return t("its folder is missing: off")
+        case "unreadable":
+            return t(
+                "installed by another version of DESMAN, unreadable here: off; you may remove it"
+            )
 
 
 # ── The person's commands ────────────────────────────────────────────────────
@@ -517,8 +531,7 @@ def plan_add(store: Store, task_id: str, name: str | None = None) -> Plan:
     if name is not None:
         found = [item for item in found if item.name == name]
     elif len(found) > 1:  # the ones left to install, as `desman tools` lists them
-        present = installed(store.conn)
-        found = [item for item in found if item.name not in present] or found
+        found = [item for item in found if not present(store.conn, item.name)] or found
     if not found:
         raise Refused(t("This task proposed no tool to install."))
     if len(found) > 1:
@@ -529,7 +542,7 @@ def plan_add(store: Store, task_id: str, name: str | None = None) -> Plan:
             )
         )
     item = found[0]
-    if item.name in installed(store.conn):
+    if present(store.conn, item.name):
         raise Refused(
             t(
                 "A tool named {name} is installed already: remove it first.",
@@ -542,13 +555,23 @@ def plan_add(store: Store, task_id: str, name: str | None = None) -> Plan:
             raise FileNotFoundError(task_id)
         workspace = Workspace(root, task_id)
         current = read(workspace, item.folder)
-    except (ValueError, OSError, PathEscapeError):
+    except ValueError:  # files as proposed may still fail a rule of this version
+        raise Refused(_invalid(item.name)) from None
+    except (OSError, PathEscapeError):
         raise Refused(
             t("The tool's files changed or are gone since the task proposed it.")
         ) from None
     if current.digests != item.files or current.manifest.name != item.name:
         raise Refused(t("The tool's files changed or are gone since the task proposed it."))
     return Plan(item.name, "add", current, task_id, item.reason)
+
+
+def _invalid(name: str) -> str:
+    return t(
+        '{name} is not a valid tool now: only tool.toml (with name = "{name}"), main.py and '
+        "tests/*.py, UTF-8, a valid manifest and a program that compiles.",
+        name=name,
+    )
 
 
 def plan_approve(store: Store, name: str) -> Plan:
@@ -561,11 +584,7 @@ def plan_approve(store: Store, name: str) -> Plan:
         raise Refused(t("The folder of {name} is missing: remove it and add it again.", name=name))
     if digests(files) == item.files:
         raise Refused(t("{name} has not changed since you approved it.", name=name))
-    invalid = t(
-        '{name} is not a valid tool now: only tool.toml (with name = "{name}"), main.py and '
-        "tests/*.py, UTF-8, a valid manifest and a program that compiles.",
-        name=name,
-    )
+    invalid = _invalid(name)
     try:
         current = bundle(files)
     except ValueError:
@@ -671,16 +690,18 @@ def carry_out(
     _sweep(root, _STAGING)
     staging = f"{_STAGING}{secrets.token_hex(8)}"
     copy = Workspace(root, staging)
-    # (installed folder, the folder it replaced): undone if the transaction does not commit, so
-    # the files and the approved hashes never part; the replaced files go only after the commit.
-    moved: list[tuple[Path, Path | None]] = []
+    target = root / plan.name
+    # Undone if the transaction does not commit, so the files and the approved hashes never
+    # part: the new files leave `target`, the replaced ones come back. Each step is noted the
+    # moment it is done; the replaced files are deleted only after the commit.
+    aside: Path | None = None
+    placed = False
     try:
         for path, data in plan.bundle.files.items():
             copy.write(path, data)
-        target = root / plan.name
         with db.transaction(store.conn):
             current = installed(store.conn).get(plan.name)
-            if plan.action == "add" and current is not None:
+            if plan.action == "add" and present(store.conn, plan.name):
                 raise Refused(
                     t("A tool named {name} is installed already: remove it first.", name=plan.name)
                 )
@@ -688,20 +709,13 @@ def carry_out(
                 raise Refused(
                     t("{name} changed while you were deciding; nothing was done.", name=plan.name)
                 )
-            old: Path | None = None
             if target.exists() or target.is_symlink():
-                old = root / f"{_STAGING}{secrets.token_hex(8)}"
-                target.rename(old)
-                # A rename keeps the old time: refreshed, so no other install's sweep takes
-                # this copy for a leftover while it may still be put back.
-                os.utime(old)
-            try:
-                copy.root.rename(target)
-            except OSError:
-                if old is not None:
-                    old.rename(target)
-                raise
-            moved.append((target, old))
+                moving = _aside(root)
+                target.rename(moving)
+                aside = moving  # noted before anything else can fail
+                _refresh(aside)
+            copy.root.rename(target)
+            placed = True
             _record(store.conn, plan.name, plan.action, plan.task_id, plan.bundle, session_id)
             operator.write(
                 store.conn,
@@ -715,40 +729,65 @@ def carry_out(
                 session_id=session_id,
             )
     except BaseException:
-        for target, old in moved:
+        if placed:
             with suppress(OSError):
                 target.rename(copy.root)
-            if old is not None:  # the approved files back, even if the new ones stay in the way
-                with suppress(OSError):
-                    if target.exists():
-                        shutil.rmtree(target, ignore_errors=True)
-                    old.rename(target)
+        if aside is not None:  # the approved files back, even if the new ones stay in the way
+            with suppress(OSError):
+                if target.exists():
+                    shutil.rmtree(target, ignore_errors=True)
+                aside.rename(target)
         raise
     else:
-        for _, old in moved:
-            if old is not None:
-                shutil.rmtree(old, ignore_errors=True)
+        if aside is not None:
+            shutil.rmtree(aside, ignore_errors=True)
     finally:
         shutil.rmtree(copy.root, ignore_errors=True)
 
 
+def _aside(root: Path) -> Path:
+    """A name of its own for an installed folder moved out of the way."""
+    return root / f"{_STAGING}{secrets.token_hex(8)}"
+
+
+def _refresh(aside: Path) -> None:
+    """A rename keeps the old time: refreshed, so no other install's sweep takes the copy for
+    a leftover while it may still be put back (a failure here only shortens its life)."""
+    with suppress(OSError):
+        os.utime(aside)
+
+
 def remove(store: Store, name: str, *, session_id: str | None = None) -> None:
-    """Take an extension away: a row of its own (the history stays), then its folder."""
+    """Take an extension away: a row of its own (the history stays), then its folder. The
+    folder is moved aside inside the transaction, so an install of the same name that commits
+    right after is never the one deleted."""
     root = root_for(store.conn)
-    with db.transaction(store.conn):
-        # Any name whose latest row is not a removal, readable by this version or not.
-        if not present(store.conn, name):
-            raise Refused(t("No tool named {name} is installed.", name=name))
-        store.conn.execute(
-            "INSERT INTO extensions (name, action, session_id) VALUES (?, 'remove', ?)",
-            (name, session_id),
-        )
-        operator.write(store.conn, "extension_removed", {"name": name}, session_id=session_id)
     target = root / name
-    if target.is_dir() and not target.is_symlink():
-        shutil.rmtree(target, ignore_errors=True)
-    elif target.is_symlink():
-        target.unlink(missing_ok=True)
+    aside: Path | None = None
+    try:
+        with db.transaction(store.conn):
+            # Any name whose latest row is not a removal, readable by this version or not.
+            if not present(store.conn, name):
+                raise Refused(t("No tool named {name} is installed.", name=name))
+            if target.is_symlink():
+                target.unlink()
+            elif target.exists():
+                moving = _aside(root)
+                target.rename(moving)
+                aside = moving
+                _refresh(aside)
+            store.conn.execute(
+                "INSERT INTO extensions (name, action, session_id) VALUES (?, 'remove', ?)",
+                (name, session_id),
+            )
+            operator.write(store.conn, "extension_removed", {"name": name}, session_id=session_id)
+    except BaseException:
+        if aside is not None:
+            with suppress(OSError):
+                aside.rename(target)
+        raise
+    if aside is not None:
+        shutil.rmtree(aside, ignore_errors=True)
 
 
 def _record(

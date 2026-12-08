@@ -2668,3 +2668,8 @@ MESSAGES.update(
         '{name} is not a valid tool now: only tool.toml (with name = "{name}"), main.py and tests/*.py, UTF-8, a valid manifest and a program that compiles.': '{name} no es una herramienta válida ahora: solo tool.toml (con name = "{name}"), main.py y tests/*.py, en UTF-8, con un manifiesto válido y un programa que compile.',
     }
 )
+MESSAGES.update(
+    {
+        "installed by another version of DESMAN, unreadable here: off; you may remove it": "instalada por otra versión de DESMAN, ilegible aquí: desactivada; puedes eliminarla",
+    }
+)

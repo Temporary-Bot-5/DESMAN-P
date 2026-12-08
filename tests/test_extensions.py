@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import sys
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -727,3 +728,75 @@ def test_json_without_yes_prints_the_preview(
     assert result.exit_code == 0
     data = json.loads(result.stdout)
     assert data["done"] is False and any("ext_shout" in line for line in data["preview"])
+
+
+def test_a_failure_right_after_moving_the_old_folder_puts_it_back(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    root = extensions.root_for(store.conn)
+    (root / "shout" / "main.py").write_text("print('v2')\n")
+    plan = extensions.plan_approve(store, "shout")
+
+    def interrupted(path: Any, *args: Any) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(os, "utime", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        extensions.carry_out(store, plan, extensions.TestOutcome(True, ""))
+    assert (root / "shout" / "main.py").read_text() == "print('v2')\n"
+    assert [p.name for p in root.iterdir()] == ["shout"]
+
+
+def test_removal_never_deletes_an_install_that_follows_it(store: Store) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    root = extensions.root_for(store.conn)
+    extensions.remove(store, "shout")
+    assert [p.name for p in root.iterdir()] == []  # moved aside, then deleted
+    _install(store, task)  # an install of the same name right after
+    assert (root / "shout" / "main.py").is_file()
+
+
+def test_an_unreadable_row_is_listed_and_blocks_an_add(store: Store) -> None:
+    task, _ = _propose(store)
+    store.conn.execute(
+        "INSERT INTO extensions (name, action, manifest_json, files_json) "
+        "VALUES ('shout', 'add', ?, '{}')",
+        (json.dumps({"name": "shout", "unknown": 1}),),
+    )
+    data = tools_cli.list_data(store)
+    assert [(i["name"], i["state"]) for i in data["installed"]] == [("shout", "unreadable")]
+    with pytest.raises(extensions.Refused, match="installed already"):
+        extensions.plan_add(store, task)
+
+
+def test_file_manager_notes_change_nothing(store: Store) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    root = extensions.root_for(store.conn)
+    (root / "shout" / ".DS_Store").write_bytes(b"\0")
+    (root / "shout" / "tests" / "Thumbs.db").write_bytes(b"\0")
+    [item] = extensions.installed(store.conn).values()
+    assert extensions.state(root, item) == "ok"
+
+
+def test_untouched_files_failing_a_rule_are_not_called_changed(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, _ = _propose(store)
+
+    def stricter(files: dict[str, bytes]) -> extensions.Bundle:
+        raise ValueError("a new rule")
+
+    monkeypatch.setattr(extensions, "bundle", stricter)
+    with pytest.raises(extensions.Refused, match="not a valid tool now"):
+        extensions.plan_add(store, task)
+
+
+def test_windows_device_names_are_refused() -> None:
+    for name in ("con", "nul", "aux", "com1", "lpt9"):
+        with pytest.raises(ValueError, match="reserved"):
+            extensions.Manifest(name=name, description="d")
+    extensions.Manifest(name="console", description="d")

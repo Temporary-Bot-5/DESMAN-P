@@ -51,6 +51,11 @@ def list_data(store: Store) -> dict[str, Any]:
     root = extensions.root_for(store.conn)
     with db.read_snapshot(store.conn):
         present = extensions.installed(store.conn)
+        unreadable = [
+            name
+            for (name,) in store.conn.execute("SELECT DISTINCT name FROM extensions ORDER BY name")
+            if name not in present and extensions.present(store.conn, name)
+        ]
     return {
         "installed": [
             {
@@ -61,6 +66,11 @@ def list_data(store: Store) -> dict[str, Any]:
                 "at": item.at,
             }
             for item in present.values()
+        ]
+        + [
+            # Approved under rules this version cannot read: off; the person may remove it.
+            {"name": name, "tool": EXT_PREFIX + name, "description": "", "state": "unreadable"}
+            for name in unreadable
         ],
         "proposed": {
             ref: [
