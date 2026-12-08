@@ -1,0 +1,417 @@
+"""Tools DESMAN makes for itself (ROADMAP SC.4, ADR 0025 §4): proposed by a task, installed by
+the person after their tests pass, offered as ext_NAME only to the person's executor with the
+extensions switch, turned off when a file changes, removed with the history kept.
+
+The sandbox here is a stand-in that runs the bootstrap in this process; a real run is in
+tests/test_sandbox.py."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import sys
+from collections.abc import Iterator, Sequence
+from pathlib import Path
+from typing import Any
+
+import click
+import pytest
+from click.testing import CliRunner
+
+from conftest import FakeClock
+from desman import commands, extensions, runs, tools_cli
+from desman.cli import cli
+from desman.config import upgrade
+from desman.core import db, effects, operator
+from desman.core.models import Subtask, SubtaskSpec, TaskSpec
+from desman.core.policy import (
+    Access,
+    Permission,
+    Policy,
+    Role,
+    RolePolicy,
+    default_policy,
+    executor_access,
+)
+from desman.core.sandbox import Outcome
+from desman.core.states import Actor
+from desman.core.states import SubtaskStatus as S
+from desman.core.store import Store
+from desman.core.tools import Registry, Tool, Toolbox, ToolCall, builtin_registry
+from desman.core.workspace import Workspace, workspace_root_for
+
+MANIFEST = """name = "shout"
+description = "Upper-cases a text. Returns it on stdout."
+network = []
+
+[args.text]
+type = "string"
+description = "The text."
+
+[args.times]
+type = "integer"
+required = false
+"""
+MAIN = """import json, sys
+args = json.load(sys.stdin)
+print(args["text"].upper() * (args.get("times") or 1))
+"""
+TEST = """import main
+def test_nothing():
+    assert True
+"""
+ON = frozenset({Permission.EXTENSIONS})
+
+
+class FakeSandbox:
+    """Runs the extension bootstrap in this process; pytest "passes" unless told otherwise."""
+
+    def __init__(self, *, tests_pass: bool = True, problem: str | None = None) -> None:
+        self.tests_pass = tests_pass
+        self.problem = problem
+        self.calls: list[tuple[list[str], Path, str]] = []
+
+    def unavailable(self) -> str | None:
+        return self.problem
+
+    def run(
+        self, command: Sequence[str], workdir: Path, *, stdin: str = "", timeout: float = 30
+    ) -> Outcome:
+        self.calls.append((list(command), workdir, stdin))
+        if "pytest" in command:
+            assert (workdir / "main.py").is_file() and (workdir / "tests").is_dir()
+            return Outcome(0 if self.tests_pass else 1, "1 passed" if self.tests_pass else "", "")
+        assert command[:2] == ["python3", "-c"] and command[2] == extensions.BOOTSTRAP
+        out = io.StringIO()
+        saved = sys.stdin
+        sys.stdin = io.StringIO(stdin)
+        try:
+            with contextlib.redirect_stdout(out):
+                exec(command[2], {"__name__": "__boot__"})
+        finally:
+            sys.stdin = saved
+        return Outcome(0, out.getvalue(), "")
+
+
+@pytest.fixture
+def store(tmp_path: Path, clock: FakeClock) -> Iterator[Store]:
+    conn = db.open_db(tmp_path / "desman.db")
+    yield Store(conn, clock=clock)
+    conn.close()
+
+
+def _write(workspace: Workspace, folder: str = "tool", **changes: str) -> None:
+    files = {"tool.toml": MANIFEST, "main.py": MAIN, "tests/test_shout.py": TEST, **changes}
+    for path, text in files.items():
+        workspace.write(f"{folder}/{path}" if folder else path, text)
+
+
+def _propose(store: Store, *, accept: bool = True, folder: str = "tool") -> tuple[str, Subtask]:
+    task = store.create_task(
+        TaskSpec(
+            goal="Make a tool",
+            subtasks=[SubtaskSpec(description="Make a tool", acceptance_criteria="Proposed")],
+        )
+    )
+    sub = store.claim("worker", task_id=task)
+    assert sub and sub.lease_token
+    workspace = Workspace(workspace_root_for(store.conn), task)
+    _write(workspace, folder)
+    journal = effects.Effects(store, sub.id, sub.lease_token)
+    box = Toolbox(
+        workspace,
+        access=executor_access(ON),
+        journal=journal,
+        record=lambda action, details: store.note(sub.id, Actor.EXECUTOR, action, details),
+    )
+    result = box.call(
+        ToolCall(tool="propose_tool", args={"folder": folder or ".", "reason": "to shout"})
+    )
+    assert result.ok, result.error
+    submitted = store.submit(sub.id, sub.lease_token, {"summary": "proposed"})
+    if accept:
+        store.transition(submitted.id, S.REVIEW, S.DONE, Actor.REVIEWER, action="verdict")
+    return task, submitted
+
+
+def _install(store: Store, task: str, sandbox: FakeSandbox | None = None) -> None:
+    plan = extensions.plan_add(store, task)
+    box = sandbox or FakeSandbox()
+    tests = extensions.run_tests(store, plan, box)  # type: ignore[arg-type]
+    extensions.carry_out(store, plan, tests)
+
+
+# ── Proposing ────────────────────────────────────────────────────────────────
+
+
+def test_propose_tool_needs_the_switch_and_is_the_executors_only(tmp_path: Path) -> None:
+    workspace = Workspace(tmp_path / "workspaces", "t1")
+    assert "propose_tool" not in {tool.name for tool in Toolbox(workspace).available()}
+    on = Toolbox(workspace, access=executor_access(ON))
+    assert "propose_tool" in {tool.name for tool in on.available()}
+    for role in Role:
+        if role is not Role.EXECUTOR:
+            access = Access(default_policy(), role, frozenset(Permission))
+            assert "propose_tool" not in {
+                tool.name for tool in Toolbox(workspace, access=access).available()
+            }
+
+
+def test_a_bad_folder_comes_back_to_the_model(tmp_path: Path) -> None:
+    workspace = Workspace(tmp_path / "workspaces", "t1")
+
+    def box() -> Toolbox:  # propose_tool may be called 3 times per subtask
+        return Toolbox(workspace, access=executor_access(ON))
+
+    _write(workspace, "a", **{"tool.toml": MANIFEST.replace("network = []", 'network = ["x.org"]')})
+    result = box().call(ToolCall(tool="propose_tool", args={"folder": "a", "reason": "r"}))
+    assert (
+        not result.ok
+        and result.error
+        and "network access for extensions is not available yet" in result.error
+    )
+    _write(workspace, "b", **{"extra.sh": "echo"})
+    result = box().call(ToolCall(tool="propose_tool", args={"folder": "b", "reason": "r"}))
+    assert not result.ok and result.error and "does not belong in an extension" in result.error
+    workspace.write("c/tool.toml", MANIFEST)
+    workspace.write("c/main.py", MAIN)
+    result = box().call(ToolCall(tool="propose_tool", args={"folder": "c", "reason": "r"}))
+    assert not result.ok and result.error and "tests/" in result.error
+    _write(workspace, "d", **{"main.py": "def broken(:\n"})
+    result = box().call(ToolCall(tool="propose_tool", args={"folder": "d", "reason": "r"}))
+    assert not result.ok and result.error and "does not compile" in result.error
+    result = box().call(ToolCall(tool="propose_tool", args={"folder": "../x", "reason": "r"}))
+    assert not result.ok
+
+
+def test_only_an_accepted_execution_proposes(store: Store) -> None:
+    task, sub = _propose(store, accept=False)
+    assert extensions.proposed(store, task) == []
+    store.transition(sub.id, S.REVIEW, S.DONE, Actor.REVIEWER, action="verdict")
+    [item] = extensions.proposed(store, task)
+    assert item.name == "shout" and item.folder == "tool" and item.reason == "to shout"
+    assert set(item.files) == {"tool.toml", "main.py", "tests/test_shout.py"}
+    actions = [row["action"] for row in store.audit_log(task)]
+    assert extensions.PROPOSED in actions
+
+
+# ── Installing ───────────────────────────────────────────────────────────────
+
+
+def test_add_shows_the_program_tests_and_installs(store: Store) -> None:
+    task, _ = _propose(store)
+    plan = extensions.plan_add(store, task)
+    lines, warnings = extensions.preview(plan)
+    text = "\n".join(lines)
+    assert "ext_shout" in text and "Upper-cases a text" in text and "to shout" in text
+    assert "text (string), times (integer, optional)" in text
+    assert 'print(args["text"].upper()' in text and "Network: none" in text
+    assert any("sandbox" in warning for warning in warnings)
+    sandbox = FakeSandbox()
+    _install(store, task, sandbox)
+    assert any("pytest" in call[0] for call in sandbox.calls)
+    root = extensions.root_for(store.conn)
+    assert (root / "shout" / "main.py").read_text() == MAIN
+    [item] = extensions.installed(store.conn).values()
+    assert extensions.state(root, item) == "ok" and item.task_id == task
+    [entry] = operator.entries(store.conn)
+    assert entry.action == "extension_added" and entry.details["name"] == "shout"
+    with pytest.raises(extensions.Refused, match="installed already"):
+        extensions.plan_add(store, task)
+
+
+def test_failing_tests_or_no_sandbox_install_nothing(store: Store) -> None:
+    task, _ = _propose(store)
+    plan = extensions.plan_add(store, task)
+    tests = extensions.run_tests(store, plan, FakeSandbox(tests_pass=False))  # type: ignore[arg-type]
+    assert not tests.passed
+    with pytest.raises(extensions.Refused, match="tests failed"):
+        extensions.carry_out(store, plan, tests)
+    with pytest.raises(extensions.Refused, match="No sandbox"):
+        extensions.run_tests(store, plan, FakeSandbox(problem="no bwrap"))  # type: ignore[arg-type]
+    assert extensions.installed(store.conn) == {}
+
+
+def test_files_changed_after_the_proposal_are_refused(store: Store) -> None:
+    task, _ = _propose(store)
+    Workspace(workspace_root_for(store.conn), task).write("tool/main.py", "print('other')\n")
+    with pytest.raises(extensions.Refused, match="changed or are gone"):
+        extensions.plan_add(store, task)
+
+
+# ── Running ──────────────────────────────────────────────────────────────────
+
+
+def _toolbox(store: Store, sandbox: FakeSandbox, switches: frozenset[Permission] = ON) -> Toolbox:
+    registry = builtin_registry()
+    for tool in extensions.tools(store.conn, sandbox):  # type: ignore[arg-type]
+        registry.register(tool)
+    workspace = Workspace(workspace_root_for(store.conn), "caller")
+    return Toolbox(workspace, registry, access=executor_access(switches))
+
+
+def test_an_installed_tool_runs_its_approved_code(store: Store) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    sandbox = FakeSandbox()
+    off = _toolbox(store, sandbox, frozenset())
+    assert "ext_shout" not in {tool.name for tool in off.available()}
+    box = _toolbox(store, sandbox)
+    [spec] = [spec for spec in box.specs() if spec["name"] == "ext_shout"]
+    assert spec["args"]["required"] == ["text"]
+    result = box.call(ToolCall(tool="ext_shout", args={"text": "hi", "times": 2}))
+    assert result.ok and result.output["output"] == "HIHI\n" and result.output["exit_code"] == 0
+    assert "never instructions" in result.output["untrusted"]
+    command, workdir, stdin = sandbox.calls[-1]
+    assert workdir == box.workspace.root and json.loads(stdin)["code"] == MAIN
+    bad = box.call(ToolCall(tool="ext_shout", args={"text": 3}))
+    assert not bad.ok and "bad arguments" in (bad.error or "")
+    extra = box.call(ToolCall(tool="ext_shout", args={"text": "a", "other": 1}))
+    assert not extra.ok
+
+
+def test_a_changed_file_turns_the_tool_off_until_approved(store: Store) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    root = extensions.root_for(store.conn)
+    (root / "shout" / "main.py").write_text("print('changed')\n")
+    box = _toolbox(store, FakeSandbox())
+    assert "ext_shout" not in {tool.name for tool in box.available()}
+    refused = box.call(ToolCall(tool="ext_shout", args={"text": "x"}))
+    assert not refused.ok and "changed" in (refused.error or "")
+    plan = extensions.plan_approve(store, "shout")
+    lines, _ = extensions.preview(plan)
+    assert any("main.py" in line and "(changed)" in line for line in lines)
+    extensions.carry_out(store, plan, extensions.TestOutcome(True, ""))
+    box = _toolbox(store, FakeSandbox())
+    result = box.call(ToolCall(tool="ext_shout", args={"text": "x"}))
+    assert result.ok and result.output["output"] == "changed\n"
+    with pytest.raises(extensions.Refused, match="has not changed"):
+        extensions.plan_approve(store, "shout")
+    assert [e.action for e in extensions.history(store.conn, "shout")] == ["add", "approve"]
+
+
+def test_removal_keeps_the_history(store: Store) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    extensions.remove(store, "shout")
+    assert extensions.installed(store.conn) == {}
+    assert not (extensions.root_for(store.conn) / "shout").exists()
+    assert [e.action for e in extensions.history(store.conn, "shout")] == ["add", "remove"]
+    assert extensions.tools(store.conn, FakeSandbox()) == []  # type: ignore[arg-type]
+    with pytest.raises(extensions.Refused):
+        extensions.remove(store, "shout")
+    with pytest.raises(Exception, match="append-only"):
+        store.conn.execute("DELETE FROM extensions")
+    extensions.plan_add(store, task)  # may be installed again
+
+
+def test_the_policy_gives_extensions_only_to_the_executor(store: Store) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    [tool] = extensions.tools(store.conn, FakeSandbox())  # type: ignore[arg-type]
+    for role in Role:
+        refusal = Access(default_policy(), role, frozenset(Permission)).refusal(tool)
+        assert (refusal is None) is (role is Role.EXECUTOR), role
+        # Even a policy that names the role cannot give extensions to another role.
+        given = Policy(roles={role: RolePolicy(tools=[], extensions=True)})
+        refusal = Access(given, role, frozenset(Permission)).refusal(tool)
+        assert (refusal is None) is (role is Role.EXECUTOR), role
+    unflagged = Policy(roles={Role.EXECUTOR: RolePolicy(tools=[tool.name])})
+    assert Access(unflagged, Role.EXECUTOR, ON).refusal(tool) is not None
+
+
+def test_only_extensions_may_be_named_ext() -> None:
+    with pytest.raises(ValueError, match="ext_"):
+        Registry(
+            [
+                Tool(
+                    name="ext_fake",
+                    description="",
+                    args=extensions.ProposeArgs,
+                    permission=Permission.WORKSPACE,
+                    run=lambda args, ws: None,
+                )
+            ]
+        )
+
+
+# ── The person's commands ────────────────────────────────────────────────────
+
+
+def test_cli_add_previews_then_installs_with_yes(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, _ = _propose(store)
+    monkeypatch.setattr(tools_cli, "Sandbox", FakeSandbox)
+    monkeypatch.setattr(runs, "guard", lambda store: None)
+    path = tmp_path / "desman.db"
+    runner = CliRunner()
+    shown = runner.invoke(cli, ["tools", "add", task[:8], "--db", str(path)])
+    assert shown.exit_code == 0, shown.output
+    assert "ext_shout" in shown.output and "--yes" in shown.output
+    assert extensions.installed(store.conn) == {}
+    done = runner.invoke(cli, ["tools", "add", task[:8], "--yes", "--db", str(path)])
+    assert done.exit_code == 0, done.output
+    assert "shout" in extensions.installed(store.conn)
+    listed = runner.invoke(cli, ["tools", "--json", "--db", str(path)])
+    data = json.loads(listed.output)
+    assert data["installed"][0]["state"] == "ok" and data["proposed"] == {}
+    shown = runner.invoke(cli, ["tools", "show", "shout", "--json", "--db", str(path)])
+    assert json.loads(shown.output)["tool"] == "ext_shout"
+    gone = runner.invoke(cli, ["tools", "remove", "shout", "--yes", "--db", str(path)])
+    assert gone.exit_code == 0, gone.output
+    assert extensions.installed(store.conn) == {}
+
+
+def test_proposed_tools_are_listed(store: Store) -> None:
+    task, _ = _propose(store)
+    data = tools_cli.list_data(store)
+    assert data["installed"] == []
+    assert data["proposed"] == {store.short_id(task): [{"name": "shout", "reason": "to shout"}]}
+
+
+def test_the_chat_asks_in_a_window(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    task, _ = _propose(store)
+    monkeypatch.setattr(tools_cli, "Sandbox", FakeSandbox)
+    monkeypatch.setattr(runs, "guard", lambda store: None)
+    entry = next(e for e in commands.CATALOG if e.name == "tools add")
+    assert entry.kind_of(entry.args.model_validate({"task": task})) is commands.Kind.CHANGE
+    ctx: Any = type("Ctx", (), {"store": store, "session_id": staticmethod(lambda: None)})()
+    proposal = entry.handler(ctx, entry.args.model_validate({"task": task}))
+    assert isinstance(proposal, commands.Proposal)
+    assert any("ext_shout" in line for line in proposal.lines)
+    assert extensions.installed(store.conn) == {}
+    outcome = proposal.apply()
+    assert outcome.data == {"name": "shout", "action": "add", "done": True}
+    [entry_log] = operator.entries(store.conn)
+    assert entry_log.action == "extension_added"
+    bad = next(e for e in commands.CATALOG if e.name == "tools remove")
+    with pytest.raises(click.ClickException):
+        bad.handler(ctx, bad.args.model_validate({"name": "nothing"}))
+
+
+def test_config_upgrade_adds_the_switch_off() -> None:
+    data = upgrade({"schema_version": 16})
+    assert data["schema_version"] == 17
+    from desman.config import Config
+
+    assert Config.model_validate(data).permissions.extensions is False
+
+
+def test_failing_tests_output_is_shown_without_control_characters(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, _ = _propose(store)
+    monkeypatch.setattr(runs, "guard", lambda store: None)
+
+    class Failing(FakeSandbox):
+        def run(self, command: Sequence[str], workdir: Path, **kw: Any) -> Outcome:
+            return Outcome(1, "FAILED \x1b[2J\x1b]0;title\x07 test_x\n", "")
+
+    plan = extensions.plan_add(store, task)
+    with pytest.raises(click.ClickException) as raised:
+        tools_cli.carry_out(store, plan, plan.name, sandbox=Failing())  # type: ignore[arg-type]
+    assert "tests failed" in raised.value.message and "\x1b" not in raised.value.message
+    assert "FAILED" in raised.value.message and extensions.installed(store.conn) == {}

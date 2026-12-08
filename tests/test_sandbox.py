@@ -656,3 +656,24 @@ def test_output_tail_skips_continuation_bytes_at_the_cut() -> None:
     tail.add("éé".encode())
     assert tail.cut
     assert tail.text() == "éé"
+
+
+# ── Extensions (SC.4): the bootstrap and the tests of a tool, really confined ──
+
+
+@confined
+def test_an_extension_runs_from_stdin_and_its_tests_import_main(ws: Workspace) -> None:
+    from desman import extensions
+
+    main = "import json, sys\nprint(json.load(sys.stdin)['text'][::-1])\n"
+    payload = json.dumps({"code": main, "args": {"text": "abc"}})
+    outcome = run(ws, "python3", "-c", extensions.BOOTSTRAP, stdin=payload)
+    assert outcome.exit_code == 0, outcome.stderr
+    assert outcome.stdout == "cba\n"
+    assert not ws.exists("main.py")  # the code came with the arguments, not as a file
+    ws.write("main.py", "def twice(x):\n    return 2 * x\n")
+    ws.write(
+        "tests/test_main.py", "import main\n\ndef test_twice():\n    assert main.twice(2) == 4\n"
+    )
+    outcome = run(ws, "python3", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests")
+    assert outcome.exit_code == 0, outcome.stdout + outcome.stderr

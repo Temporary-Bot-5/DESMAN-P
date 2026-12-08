@@ -90,6 +90,7 @@ def test_registry_refuses_duplicate_and_bad_names() -> None:
         "make_folder",
         "place_file",
         "read_node",
+        "propose_tool",
     ]
     assert builtin_registry() is not registry  # registering is never global
 

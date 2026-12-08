@@ -37,7 +37,7 @@ from typing import Any
 import click
 import httpx
 
-from desman import documents, knowledge, net, providers, selfcode, ui
+from desman import documents, extensions, knowledge, net, providers, selfcode, ui
 from desman.agents import (
     CODE_TOOL_ROUNDS,
     MASTER_TOOL_ROUNDS,
@@ -1721,19 +1721,21 @@ def coordinator(
     tree = knowledge.reader(lambda: task_tree(store.conn, _personalize()))
     sandbox = sandbox if sandbox is not None else Sandbox()
     _sweep_review_copies(workspace_root_for(store.conn))
+    registry = builtin_registry(
+        sandbox,
+        web=document_reader if document_reader is not None else web(config, store, http, load=load),
+        # Without the person's token: see `core.tools.suggest_model_tool`.
+        models=lambda ref: hub.inspect(ref, http),
+        knowledge=tree,
+    )
+    # The extensions installed now (SC.4); the policy gives them to the person's executor only.
+    for tool in extensions.tools(store.conn, sandbox):
+        registry.register(tool)
     return _coordinator(
         store,
         models,
         access=access,
-        tools=builtin_registry(
-            sandbox,
-            web=document_reader
-            if document_reader is not None
-            else web(config, store, http, load=load),
-            # Without the person's token: see `core.tools.suggest_model_tool`.
-            models=lambda ref: hub.inspect(ref, http),
-            knowledge=tree,
-        ),
+        tools=registry,
         review_tests=ReviewTestRunner(
             functools.partial(_run_review_tests, sandbox), sandbox.unavailable
         ),

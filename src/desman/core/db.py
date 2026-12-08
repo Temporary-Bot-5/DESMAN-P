@@ -953,6 +953,25 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     ALTER TABLE proposals ADD COLUMN kind TEXT NOT NULL DEFAULT 'prompt'
         CHECK (kind IN ('prompt', 'code') AND (kind = 'prompt' OR status = 'proposed'));
     """,
+    # 59: tools DESMAN made for itself (ROADMAP SC.4, ADR 0025 §4): each installation, approval
+    # and removal by the person, with the approved SHA-256 of every file. Never changed.
+    """
+    CREATE TABLE extensions (
+        id            INTEGER PRIMARY KEY,
+        at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        name          TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 40),
+        action        TEXT NOT NULL CHECK (action IN ('add', 'approve', 'remove')),
+        task_id       TEXT,
+        manifest_json TEXT CHECK ((action = 'remove') = (manifest_json IS NULL)),
+        files_json    TEXT NOT NULL DEFAULT '{}',
+        session_id    TEXT
+    ) STRICT;
+    CREATE INDEX extensions_name ON extensions(name, id);
+    CREATE TRIGGER extensions_no_update BEFORE UPDATE ON extensions
+        BEGIN SELECT RAISE(ABORT, 'extensions is append-only'); END;
+    CREATE TRIGGER extensions_no_delete BEFORE DELETE ON extensions
+        BEGIN SELECT RAISE(ABORT, 'extensions is append-only'); END;
+    """,
 )
 
 SCHEMA_VERSION: Final = len(MIGRATIONS)

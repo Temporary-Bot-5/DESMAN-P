@@ -89,6 +89,7 @@ from desman.report_cli import report_group
 from desman.sandbox_cli import sandbox
 from desman.search_cli import search
 from desman.stdio import configure_output
+from desman.tools_cli import tools_group
 from desman.tuning_cli import tuning
 from desman.uninstall_cli import uninstall
 
@@ -429,6 +430,7 @@ cli.add_command(uninstall)
 cli.add_command(protected_group, name="protected")
 cli.add_command(nodes_group, name="nodes")
 cli.add_command(handover_group)
+cli.add_command(tools_group)
 cli.add_command(proposals_group, name="proposals")
 register_commands(global_group)
 cli.add_command(global_group, name="global")

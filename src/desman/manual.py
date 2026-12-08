@@ -186,11 +186,25 @@ _TOPICS = (
         "Existing files are kept. Generated files stay in the task's folder when handover is off.",
     ),
     Topic(
+        "tools",
+        "DESMAN's own tools (extensions)",
+        "With the extensions permission on, a task may write a small tool (tool.toml, main.py, "
+        "tests/) and propose it with propose_tool; nothing is installed then. `/tools` lists "
+        "installed and proposed tools. `/tools add TASK` shows the manifest, the files and the "
+        "program, runs its tests in the sandbox and installs it into extensions/ next to the "
+        "database after you confirm (CLI: add --yes). Tasks then call it as ext_NAME, in the "
+        "sandbox with the task's folder, no network; its output is untrusted data. Every file "
+        "is hashed: a changed file turns the tool off until `/tools approve NAME`. "
+        "`/tools remove NAME` deletes it; the history stays. Running workers see new tools "
+        "after a restart.",
+    ),
+    Topic(
         "permissions",
         "what agents may do, their tools, the sandbox and the web",
         "Tools need policy and user permission. "
-        "network_access, shell_execution, fs_outside_access and admin_rights default to off. "
-        "Set via `/permissions`, Settings or setup. Confirm grants in a window. "
+        "network_access, shell_execution, fs_outside_access, extensions and admin_rights "
+        "default to off. "
+        "Set via `/permissions`, Settings or setup. Confirm grants. "
         "fs_outside_access permits handover requests.\n"
         "Executors use task files without following symlinks. "
         "run_command needs shell_execution and a "

@@ -75,7 +75,7 @@ def test_settings_snapshot_is_read_only_and_redacted(settings_app: Any) -> None:
     }
     assert data["uninstall"] == {"available": False, "lines": [], "purge_lines": []}
     assert len(data["general"]["languages"]) == 13
-    assert len(data["permissions"]) == 4
+    assert len(data["permissions"]) == 5
     assert len(data["limits"]) == 9
     master_rounds = next(limit for limit in data["limits"] if limit["name"] == "master_rounds")
     assert (master_rounds["value"], master_rounds["min"], master_rounds["max"]) == (None, 8, 48)

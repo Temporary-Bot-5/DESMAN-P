@@ -73,6 +73,8 @@ through `Workspace`, and let executors act only through tool calls (`Work.tools`
 capability is a new `Tool` with the permission it needs, never a direct call in an agent.
 Confirmed handovers (ADR 0023, `handover.py`) can create folders and new files on the person's
 computer only after the person confirms the window. They never replace anything.
+Tools DESMAN makes for itself (ADR 0025 §4, `extensions.py`) are only proposed by agents;
+the person installs them, and they run only in `Sandbox` with their approved hashes.
 A commit that changes a file listed in `src/desman/protected.toml` updates its hash there
 (`tests/test_protected.py` prints the line); agents never touch that list or its approvals. Every tool call is journaled (`core/effects.py`); a tool safe to run twice declares `repeatable`. Generated code runs only through `Sandbox` (the `run_command` tool), never with `subprocess` directly.
 The chat's start of a change to DESMAN's own code (ADR 0025 §3) is code's, before any agent has

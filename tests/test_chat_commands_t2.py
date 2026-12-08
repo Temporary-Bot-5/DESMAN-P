@@ -570,6 +570,8 @@ def test_cli_confirmations_are_explicit_in_catalog() -> None:
     confirming = {
         "config reset",
         "handover apply",
+        "tools add",
+        "tools approve",
         "operator key remove",
         "global report",
         "report chat",
