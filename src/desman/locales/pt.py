@@ -2654,3 +2654,8 @@ MESSAGES.update(
         "{name} (task {task}): {command}": "{name} (tarefa {task}): {command}",
     }
 )
+MESSAGES.update(
+    {
+        "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions está ativado, mas não há sandbox para rodar ferramentas ({reason}): as ferramentas instaladas continuam desativadas.",
+    }
+)

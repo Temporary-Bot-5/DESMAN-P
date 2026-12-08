@@ -13,7 +13,7 @@
 "core/policy.py" = "c14fa2d33388f06f2eebb2070e12b1dd87504e2f70e274011a543a82e4501a71"
 "core/tools.py" = "41c5e8f8cf7091ba1df7929b54ee044a394bb1a4d9334bc1dde6c2ad8d182b3f"
 "core/coordinator.py" = "f08004594e8bcda026fa58cb9f5b112a108153d452f48c843d5a3f78764a2854"
-"runs.py" = "92182c96dc61e70b28eb0839d352d99bb9628182c3875c056825fcba4faad7bd"
+"runs.py" = "3de4cbc049f83aa5b443c9f2fc920f1ca3a683d43254f3cffbf67395e0d6c3eb"
 "core/web.py" = "21dc980b5b2122d387a8b72ed28227eedd6db684a2ebb32790c469ff94a30f9c"
 "core/webguard.py" = "ac1ad60cdfb9f9bcd23949c9ec767c34438e4cb4c04840bd6b6afb7e4125474a"
 # The reviewer (and the executor it judges).
@@ -45,8 +45,8 @@
 "code_proposals.py" = "cf4af9447b9b056d7dd9766fd013576c04deeb185d6d12090772d02dfc9ab8cd"
 # Tools DESMAN made for itself (SC.4): what may be installed, the hashes that keep it on, how it
 # runs, and the window that installs it.
-"extensions.py" = "d5d45a78a07bc2d504eb82bfa0841ded9c63ee2ba6ee4e43c9df6bb56ae2d766"
-"tools_cli.py" = "4355cfe327472521d914ecd151db7d3d10b421e6e4556ded9b221a1af79cac1e"
+"extensions.py" = "8e01bbfa6f01d797044c9932a36cb7f80a750634683bc90346ff3ae40d74fb7d"
+"tools_cli.py" = "8da4c67f3727fe267b3c66d7cd961caa9adb03b32eaa072291c7a56448be42d4"
 "applying.py" = "d50ceef30c1af9d3be26db37a0ccbd67e8c4b871e4649043b824acc454c538e7"
 # desman-global (ADR 0004): the root of trust and the code that checks signatures by it,
 # records and requests alike, and the registry catalog checked by it.

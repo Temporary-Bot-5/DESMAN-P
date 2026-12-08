@@ -2521,3 +2521,8 @@ MESSAGES.update(
         "{name} (task {task}): {command}": "{name} (작업 {task}): {command}",
     }
 )
+MESSAGES.update(
+    {
+        "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions가 켜져 있지만 도구를 실행할 샌드박스가 없습니다({reason}). 설치된 도구는 꺼진 상태로 유지됩니다.",
+    }
+)

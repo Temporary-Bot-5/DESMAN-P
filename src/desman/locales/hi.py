@@ -2644,3 +2644,8 @@ MESSAGES.update(
         "{name} (task {task}): {command}": "{name} (कार्य {task}): {command}",
     }
 )
+MESSAGES.update(
+    {
+        "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions चालू है, लेकिन टूल चलाने के लिए कोई सैंडबॉक्स नहीं है ({reason}): इंस्टॉल किए गए टूल बंद रहते हैं।",
+    }
+)

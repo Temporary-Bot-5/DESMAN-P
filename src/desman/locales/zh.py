@@ -2478,3 +2478,8 @@ MESSAGES.update(
         "{name} (task {task}): {command}": "{name}(任务 {task}):{command}",
     }
 )
+MESSAGES.update(
+    {
+        "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions 已开启,但没有可运行工具的沙箱({reason}):已安装的工具保持关闭。",
+    }
+)

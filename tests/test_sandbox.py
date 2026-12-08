@@ -671,7 +671,7 @@ def test_an_extension_runs_from_stdin_and_its_tests_import_main(ws: Workspace) -
         "if __name__ == '__main__':\n"
         "    print(flip(json.load(sys.stdin.buffer)['text']))\n"
     )
-    payload = json.dumps({"code": main, "args": {"text": "abc"}})
+    payload = json.dumps({"code": main, "args": {"text": "abc"}, "file": "<ext_flip>"})
     # A json.py of the task's in the working folder replaces nothing (review of #225).
     ws.write("json.py", "raise SystemExit('workspace code ran')\n")
     ws.write("io.py", "raise SystemExit('workspace code ran')\n")

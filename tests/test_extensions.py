@@ -605,3 +605,60 @@ def test_the_whole_program_is_shown(store: Store) -> None:
     )
     assert any("# line 199" in line for line in lines)
     assert any("\t# tab" in line for line in lines)
+
+
+def test_a_coding_line_or_bom_is_refused(tmp_path: Path) -> None:
+    workspace = Workspace(tmp_path / "workspaces", "t1")
+    for folder, main in {
+        "a": "# coding: utf-7\nx = 1 #+AAo-y = 2\n",
+        "b": "\ufeff" + MAIN,
+    }.items():
+        _write(workspace, folder, **{"main.py": main})
+        box = Toolbox(workspace, access=executor_access(ON))
+        result = box.call(ToolCall(tool="propose_tool", args={"folder": folder, "reason": "r"}))
+        assert not result.ok and result.error and "UTF-8 source" in result.error, folder
+
+
+def test_a_call_names_the_extension_and_keeps_the_tail(store: Store) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+
+    class Long(FakeSandbox):
+        def run(self, command: Sequence[str], workdir: Path, **kw: Any) -> Outcome:
+            self.calls.append((list(command), workdir, kw.get("stdin", "")))
+            return Outcome(0, "x" * 9000 + "END", "", stdout_cut=True, disk_low=True)
+
+    sandbox = Long()
+    box = _toolbox(store, sandbox)
+    result = box.call(ToolCall(tool="ext_shout", args={"text": "a"}))
+    assert result.ok and result.output["output"].endswith("END") and result.output["disk_low"]
+    assert json.loads(sandbox.calls[-1][2])["file"] == "<ext_shout>"
+
+
+def test_an_unreadable_approval_is_not_a_removal(store: Store) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    [item] = extensions.installed(store.conn).values()
+
+    def busy(name: str) -> extensions.Installed | None:
+        raise extensions._Unreadable
+
+    tool = extensions._tool(
+        extensions.root_for(store.conn),
+        item,
+        FakeSandbox(),
+        busy,  # type: ignore[arg-type]
+    )
+    assert "could not be checked" in (tool.ready() or "")
+
+
+def test_a_row_this_version_cannot_read_can_still_be_removed(store: Store) -> None:
+    store.conn.execute(
+        "INSERT INTO extensions (name, action, manifest_json, files_json) "
+        "VALUES ('later', 'add', ?, '{}')",
+        (json.dumps({"name": "later", "unknown": 1}),),
+    )
+    (extensions.root_for(store.conn) / "later").mkdir(parents=True)
+    tools_cli.plan_for(store, "remove", "later")
+    extensions.remove(store, "later")
+    assert not (extensions.root_for(store.conn) / "later").exists()

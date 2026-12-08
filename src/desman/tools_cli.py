@@ -170,7 +170,7 @@ def plan_for(
             return extensions.plan_add(store, actions.find_task(store, target), name)
         if action == "approve":
             return extensions.plan_approve(store, target)
-        if target not in extensions.installed(store.conn):
+        if not extensions.present(store.conn, target):
             raise extensions.Refused(t("No tool named {name} is installed.", name=target))
         return None
     except extensions.Refused as e:

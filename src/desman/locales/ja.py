@@ -2509,3 +2509,8 @@ MESSAGES.update(
         "{name} (task {task}): {command}": "{name} (タスク {task}): {command}",
     }
 )
+MESSAGES.update(
+    {
+        "extensions is on, but there is no sandbox to run tools in ({reason}): installed tools stay off.": "extensions はオンですが、ツールを実行するサンドボックスがありません ({reason})。インストール済みのツールはオフのままです。",
+    }
+)

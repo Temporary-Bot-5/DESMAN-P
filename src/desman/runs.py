@@ -709,6 +709,18 @@ def executor_access(
                 ui.warn(t("Set up the Docker sandbox with `desman sandbox setup`."), stderr=stderr)
             elif sandbox.backend == "docker" and not sandbox.docker:
                 ui.warn(t("Install Docker with `desman docker install`."), stderr=stderr)
+    if permissions.extensions:
+        sandbox = Sandbox() if sandbox is None else sandbox
+        problem = sandbox.unavailable()
+        if problem is not None:  # installed tools would vanish from the offer without a word
+            ui.warn(
+                t(
+                    "extensions is on, but there is no sandbox to run tools in ({reason}): "
+                    "installed tools stay off.",
+                    reason=problem,
+                ),
+                stderr=stderr,
+            )
     if (
         permissions.network_access
         and not providers.search_engines(config)

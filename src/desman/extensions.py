@@ -21,6 +21,7 @@ asks for hosts is refused until SC.4b.
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import secrets
@@ -28,6 +29,7 @@ import shutil
 import sqlite3
 import stat
 import time
+import tokenize
 import tomllib
 from collections.abc import Callable
 from contextlib import closing, suppress
@@ -103,8 +105,9 @@ BOOTSTRAP: Final = (
     # A stdin like a real one (text, .buffer), and main.py as the module __main__ itself.
     "sys.stdin=io.TextIOWrapper(io.BytesIO(json.dumps(d['args']).encode()),encoding='utf-8')\n"
     "sys.argv=['main.py']\n"
-    "m=types.ModuleType('__main__');m.__file__='main.py';sys.modules['__main__']=m\n"
-    "exec(compile(d['code'],'main.py','exec'),m.__dict__)\n"
+    # Named so that a traceback never shows lines of the task's own files.
+    "m=types.ModuleType('__main__');m.__file__=d['file'];sys.modules['__main__']=m\n"
+    "exec(compile(d['code'],d['file'],'exec'),m.__dict__)\n"
 )
 
 
@@ -210,6 +213,10 @@ def bundle(files: dict[str, bytes]) -> Bundle:
             content.decode("utf-8")
         except UnicodeDecodeError:
             raise ValueError(f"{path} is not UTF-8 text") from None
+        if path.endswith(".py") and _source_encoding(content) != "utf-8":
+            # The tests import the file (a coding line counts), the window and the tool read
+            # UTF-8 text: both must see the same program.
+            raise ValueError(f"{path}: only UTF-8 source without a byte order mark or coding line")
     for needed in (MANIFEST, MAIN):
         if needed not in files:
             raise ValueError(f"{needed} is missing")
@@ -242,6 +249,14 @@ def bundle(files: dict[str, bytes]) -> Bundle:
     except (TypeError, ValueError) as e:
         raise ValueError(f"{MANIFEST}: its arguments cannot be used ({e})") from None
     return Bundle(manifest, dict(sorted(files.items())))
+
+
+def _source_encoding(content: bytes) -> str:
+    try:
+        encoding, _ = tokenize.detect_encoding(io.BytesIO(content).readline)
+    except SyntaxError:
+        return "unknown"
+    return encoding
 
 
 def read(workspace: Workspace, folder: str) -> Bundle:
@@ -414,6 +429,14 @@ def installed(conn: sqlite3.Connection) -> dict[str, Installed]:
             # Approved under rules this version no longer accepts: off, never a stopped run.
             continue
     return found
+
+
+def present(conn: sqlite3.Connection, name: str) -> bool:
+    """Its latest row installs or approves it (even one this version cannot read)."""
+    row = conn.execute(
+        "SELECT action FROM extensions WHERE name = ? ORDER BY id DESC LIMIT 1", (name,)
+    ).fetchone()
+    return row is not None and row[0] != "remove"
 
 
 def history(conn: sqlite3.Connection, name: str) -> list[HistoryEntry]:
@@ -712,7 +735,8 @@ def remove(store: Store, name: str, *, session_id: str | None = None) -> None:
     """Take an extension away: a row of its own (the history stays), then its folder."""
     root = root_for(store.conn)
     with db.transaction(store.conn):
-        if name not in installed(store.conn):
+        # Any name whose latest row is not a removal, readable by this version or not.
+        if not present(store.conn, name):
             raise Refused(t("No tool named {name} is installed.", name=name))
         store.conn.execute(
             "INSERT INTO extensions (name, action, session_id) VALUES (?, 'remove', ?)",
@@ -776,6 +800,10 @@ def tools(conn: sqlite3.Connection, sandbox: Sandbox) -> list[Tool[Any]]:
     return found
 
 
+class _Unreadable(Exception):
+    """The approval could not be read just now (busy database): not a removal."""
+
+
 Approval = Callable[[str], Installed | None]
 """The latest approval of an extension, read when it is offered or called: an approval or a
 removal made while a worker runs takes effect at once."""
@@ -794,8 +822,8 @@ def _approval(conn: sqlite3.Connection) -> Approval:
         try:
             with closing(sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True)) as own:
                 return installed(own).get(name)
-        except (sqlite3.Error, ValueError):
-            return None
+        except (sqlite3.Error, ValueError) as e:
+            raise _Unreadable from e
 
     return read
 
@@ -805,7 +833,10 @@ def _tool(root: Path, item: Installed, sandbox: Sandbox, approval: Approval) -> 
 
     def approved() -> tuple[str | None, bytes]:
         """(why it may not run now, or None; the approved main.py, hashed just now)."""
-        latest = approval(item.name)
+        try:
+            latest = approval(item.name)
+        except _Unreadable:
+            return "its approval could not be checked just now; try again later", b""
         if latest is None:
             return "the person removed it", b""
         if latest.manifest != item.manifest:
@@ -830,7 +861,7 @@ def _tool(root: Path, item: Installed, sandbox: Sandbox, approval: Approval) -> 
         code = approved_main().decode()
         # An optional argument left out is absent, not null: `args.get("times", 1)` works.
         given = args.model_dump(mode="json", exclude_none=True)
-        payload = json.dumps({"code": code, "args": given})
+        payload = json.dumps({"code": code, "args": given, "file": f"<{EXT_PREFIX}{item.name}>"})
         outcome = sandbox.run(
             # -I: neither the workspace (the working folder) nor PYTHON* variables are on the
             # import path, so a json.py the task wrote cannot replace the bootstrap's imports.
@@ -841,7 +872,7 @@ def _tool(root: Path, item: Installed, sandbox: Sandbox, approval: Approval) -> 
         )
         stdout = outcome.stdout
         result: dict[str, Any] = {"exit_code": outcome.exit_code}
-        result["output"] = stdout[:MAX_OUTPUT_CHARS]
+        result["output"] = stdout[-MAX_OUTPUT_CHARS:]  # the tail, like run_command
         if len(stdout) > MAX_OUTPUT_CHARS or outcome.stdout_cut:
             result["output_cut"] = True
         if outcome.exit_code != 0 and outcome.stderr:
@@ -850,6 +881,8 @@ def _tool(root: Path, item: Installed, sandbox: Sandbox, approval: Approval) -> 
             result["timed_out"] = True
         if outcome.stopped:
             result["stopped"] = outcome.stopped
+        if outcome.disk_low:
+            result["disk_low"] = True
         if outcome.workspace_full:
             result["workspace_full"] = outcome.workspace_full
         result["untrusted"] = UNTRUSTED
