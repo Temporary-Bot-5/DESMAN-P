@@ -54,12 +54,21 @@ type = "integer"
 required = false
 """
 MAIN = """import json, sys
-args = json.load(sys.stdin)
-print(args["text"].upper() * (args.get("times") or 1))
+
+
+def shout(text, times=None):
+    return text.upper() * (times or 1)
+
+
+if __name__ == "__main__":
+    args = json.load(sys.stdin)
+    print(shout(args["text"], args.get("times")))
 """
 TEST = """import main
-def test_nothing():
-    assert True
+
+
+def test_shout():
+    assert main.shout("a", 2) == "AA"
 """
 ON = frozenset({Permission.EXTENSIONS})
 
@@ -206,7 +215,7 @@ def test_add_shows_the_program_tests_and_installs(store: Store) -> None:
     text = "\n".join(lines)
     assert "ext_shout" in text and "Upper-cases a text" in text and "to shout" in text
     assert "text (string), times (integer, optional)" in text
-    assert 'print(args["text"].upper()' in text and "Network: none" in text
+    assert "return text.upper()" in text and "Network: none" in text
     assert any("sandbox" in warning for warning in warnings)
     sandbox = FakeSandbox()
     _install(store, task, sandbox)
@@ -369,7 +378,9 @@ def test_proposed_tools_are_listed(store: Store) -> None:
     task, _ = _propose(store)
     data = tools_cli.list_data(store)
     assert data["installed"] == []
-    assert data["proposed"] == {store.short_id(task): [{"name": "shout", "reason": "to shout"}]}
+    assert data["proposed"] == {
+        store.short_id(task): [{"name": "shout", "reason": "to shout", "several": False}]
+    }
 
 
 def test_the_chat_asks_in_a_window(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -500,3 +511,51 @@ def test_a_failed_record_puts_the_approved_files_back(
     assert (root / "shout" / "main.py").read_text() == "print('v2')\n"  # as before the attempt
     assert [p.name for p in root.iterdir()] == ["shout"]
     assert [e.action for e in extensions.history(store.conn, "shout")] == ["add"]
+
+
+def test_a_row_this_version_cannot_read_is_off_not_fatal(store: Store) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    store.conn.execute(
+        "INSERT INTO extensions (name, action, manifest_json, files_json) "
+        "VALUES ('later', 'add', ?, '{}')",
+        (json.dumps({"name": "later", "unknown": 1}),),
+    )
+    assert set(extensions.installed(store.conn)) == {"shout"}
+    assert [tool.name for tool in extensions.tools(store.conn, FakeSandbox())] == ["ext_shout"]  # type: ignore[arg-type]
+
+
+def test_a_sandbox_or_disk_failure_is_a_clean_error(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from desman.core.sandbox import SandboxUnavailable
+
+    task, _ = _propose(store)
+    monkeypatch.setattr(runs, "guard", lambda store: None)
+
+    class Broken(FakeSandbox):
+        def run(self, command: Sequence[str], workdir: Path, **kw: Any) -> Outcome:
+            raise SandboxUnavailable("Docker stopped")
+
+    plan = extensions.plan_add(store, task)
+    with pytest.raises(click.ClickException, match="Docker stopped"):
+        tools_cli.carry_out(store, plan, plan.name, sandbox=Broken())  # type: ignore[arg-type]
+
+
+def test_test_caches_anywhere_in_the_folder_are_ignored(store: Store) -> None:
+    task, _ = _propose(store)
+    workspace = Workspace(workspace_root_for(store.conn), task)
+    workspace.write("tool/tests/.pytest_cache/v/cache/nodeids", "[]")
+    workspace.write("tool/tests/__pycache__/x.pyc", b"\0")
+    extensions.plan_add(store, task)
+
+
+def test_several_proposals_are_listed_with_their_names(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, _ = _propose(store)
+    [item] = extensions.proposed(store, task)
+    both = [item, item.model_copy(update={"name": "whisper"})]
+    monkeypatch.setattr(extensions, "proposed", lambda store, task_id: both)
+    data = tools_cli.list_data(store)
+    assert [entry["several"] for entry in data["proposed"][store.short_id(task)]] == [True, True]

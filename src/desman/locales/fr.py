@@ -2657,3 +2657,8 @@ MESSAGES.update(
         "{arg} ({type}, optional)": "{arg} ({type}, facultatif)",
     }
 )
+MESSAGES.update(
+    {
+        "The tool could not be installed: {error}": "Impossible d'installer l'outil : {error}",
+    }
+)

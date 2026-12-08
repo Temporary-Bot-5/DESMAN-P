@@ -2500,3 +2500,8 @@ MESSAGES.update(
         "{arg} ({type}, optional)": "{arg} ({type}、省略可)",
     }
 )
+MESSAGES.update(
+    {
+        "The tool could not be installed: {error}": "ツールをインストールできませんでした: {error}",
+    }
+)

@@ -2638,3 +2638,8 @@ MESSAGES.update(
         "{arg} ({type}, optional)": "{arg} ({type}, वैकल्पिक)",
     }
 )
+MESSAGES.update(
+    {
+        "The tool could not be installed: {error}": "टूल इंस्टॉल नहीं हो सका: {error}",
+    }
+)

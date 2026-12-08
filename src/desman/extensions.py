@@ -56,7 +56,13 @@ from desman.core.sandbox import Sandbox
 from desman.core.states import TaskStatus
 from desman.core.store import Store
 from desman.core.tools import AUDIT_TEXT, Tool, ToolError
-from desman.core.workspace import PathEscapeError, Workspace, check_path, workspace_root_for
+from desman.core.workspace import (
+    PathEscapeError,
+    Workspace,
+    check_path,
+    is_work_file,
+    workspace_root_for,
+)
 from desman.i18n import t, tn
 
 PROPOSE: Final = "propose_tool"
@@ -94,11 +100,13 @@ BOOTSTRAP: Final = (
     # where -I is not honoured (the WebAssembly backend runs `-c` code from /workspace).
     "import sys\n"
     "sys.path[:]=[p for p in sys.path if p not in ('','.') and not p.startswith('/workspace')]\n"
-    "import io,json\n"
+    "import io,json,types\n"
     "d=json.loads(sys.stdin.read())\n"
-    "sys.stdin=io.StringIO(json.dumps(d['args']))\n"
+    # A stdin like a real one (text, .buffer), and main.py as the module __main__ itself.
+    "sys.stdin=io.TextIOWrapper(io.BytesIO(json.dumps(d['args']).encode()),encoding='utf-8')\n"
     "sys.argv=['main.py']\n"
-    "exec(compile(d['code'],'main.py','exec'),{'__name__':'__main__','__file__':'main.py'})\n"
+    "m=types.ModuleType('__main__');m.__file__='main.py';sys.modules['__main__']=m\n"
+    "exec(compile(d['code'],'main.py','exec'),m.__dict__)\n"
 )
 
 
@@ -246,7 +254,7 @@ def read(workspace: Workspace, folder: str) -> Bundle:
         if not path.startswith(prefix):
             continue
         relative = path[len(prefix) :]
-        if "__pycache__/" in relative or relative.startswith(".pytest_cache/"):
+        if not is_work_file(relative):  # caches of a test run, wherever they are
             continue
         if len(files) >= MAX_FILES:
             raise ValueError(f"an extension has at most {MAX_FILES} files")
@@ -298,10 +306,11 @@ PROPOSE_TOOL: Final = Tool(
         f'folder first: {MANIFEST} (name = "lowercase_name", description = "what it does '
         'and returns, for a model", [args.NAME] tables with type = "string"|"integer"|'
         '"number"|"boolean", description, required = true|false; network = []; timeout = '
-        f"seconds ≤ 60), {MAIN} (Python standard library only: reads its arguments as one JSON "
-        "object on stdin, prints its result on stdout; runs in the sandbox with the calling "
-        "task's workspace as its folder, no network) and tests/test_NAME.py (pytest, imports "
-        "main; run them with run_command first). Returns {name, files (SHA-256)}. Nothing is "
+        f"seconds ≤ 60), {MAIN} (Python standard library only; logic in functions, and under "
+        'if __name__ == "__main__": read the arguments as one JSON object from stdin and print '
+        "the result; runs in the sandbox with the calling task's workspace as its folder, no "
+        "network) and tests/test_NAME.py (pytest: import main and call its functions; run them "
+        "with run_command first). Returns {name, files (SHA-256)}. Nothing is "
         "installed or run now."
     ),
     args=ProposeArgs,
@@ -395,13 +404,17 @@ def installed(conn: sqlite3.Connection) -> dict[str, Installed]:
     for name, at, action, task_id, manifest, files in rows:
         if action == "remove" or manifest is None:
             continue
-        found[name] = Installed(
-            name=name,
-            at=at,
-            task_id=task_id,
-            manifest=Manifest.model_validate_json(manifest),
-            files=json.loads(files),
-        )
+        try:
+            found[name] = Installed(
+                name=name,
+                at=at,
+                task_id=task_id,
+                manifest=Manifest.model_validate_json(manifest),
+                files=json.loads(files),
+            )
+        except (ValidationError, ValueError, TypeError):
+            # Approved under rules this version no longer accepts: off, never a stopped run.
+            continue
     return found
 
 
@@ -427,11 +440,7 @@ def on_disk(root: Path, name: str) -> dict[str, bytes] | None:
         copy = _copy(root, name)
         if copy is None:
             return None
-        return {
-            path: copy.read(path)
-            for path in copy.files()
-            if "__pycache__/" not in path and not path.startswith(".pytest_cache/")
-        }
+        return {path: copy.read(path) for path in copy.files() if is_work_file(path)}
     except (OSError, PathEscapeError):
         return None
 
@@ -683,7 +692,10 @@ def carry_out(
         for target, old in moved:
             with suppress(OSError):
                 target.rename(copy.root)
-                if old is not None:
+            if old is not None:  # the approved files back, even if the new ones stay in the way
+                with suppress(OSError):
+                    if target.exists():
+                        shutil.rmtree(target, ignore_errors=True)
                     old.rename(target)
         raise
     else:

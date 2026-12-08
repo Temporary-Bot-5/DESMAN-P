@@ -2512,3 +2512,8 @@ MESSAGES.update(
         "{arg} ({type}, optional)": "{arg} ({type}, 선택)",
     }
 )
+MESSAGES.update(
+    {
+        "The tool could not be installed: {error}": "도구를 설치할 수 없습니다: {error}",
+    }
+)

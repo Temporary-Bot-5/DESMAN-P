@@ -2469,3 +2469,8 @@ MESSAGES.update(
         "{arg} ({type}, optional)": "{arg}({type},可选)",
     }
 )
+MESSAGES.update(
+    {
+        "The tool could not be installed: {error}": "无法安装该工具:{error}",
+    }
+)

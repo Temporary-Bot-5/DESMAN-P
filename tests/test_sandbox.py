@@ -665,7 +665,12 @@ def test_output_tail_skips_continuation_bytes_at_the_cut() -> None:
 def test_an_extension_runs_from_stdin_and_its_tests_import_main(ws: Workspace) -> None:
     from desman import extensions
 
-    main = "import json, sys\nprint(json.load(sys.stdin)['text'][::-1])\n"
+    main = (
+        "import json, sys\n"
+        "def flip(text):\n    return text[::-1]\n"
+        "if __name__ == '__main__':\n"
+        "    print(flip(json.load(sys.stdin.buffer)['text']))\n"
+    )
     payload = json.dumps({"code": main, "args": {"text": "abc"}})
     # A json.py of the task's in the working folder replaces nothing (review of #225).
     ws.write("json.py", "raise SystemExit('workspace code ran')\n")

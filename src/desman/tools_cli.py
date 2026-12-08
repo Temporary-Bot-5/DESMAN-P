@@ -20,8 +20,9 @@ from desman import actions, extensions, runs, ui
 from desman.config_cli import json_option
 from desman.core import db
 from desman.core.policy import EXT_PREFIX
-from desman.core.sandbox import Sandbox
+from desman.core.sandbox import Sandbox, SandboxUnavailable
 from desman.core.store import Store
+from desman.core.workspace import PathEscapeError
 from desman.i18n import t
 from desman.protected_cli import db_option
 
@@ -61,7 +62,10 @@ def list_data(store: Store) -> dict[str, Any]:
             for item in present.values()
         ],
         "proposed": {
-            ref: [{"name": item.name, "reason": item.reason} for item in items]
+            ref: [
+                {"name": item.name, "reason": item.reason, "several": len(items) > 1}
+                for item in items
+            ]
             for ref, items in proposals(store).items()
         },
     }
@@ -86,12 +90,13 @@ def print_list(data: dict[str, Any], *, chat: bool = False) -> None:
         ui.section(t("Proposed by tasks"))
         for ref, items in data["proposed"].items():
             for item in items:
+                which = f" --name {item['name']}" if item.get("several") else ""
                 ui.out(
                     Text(
                         t(
                             "{name} (task {task}): {command} add {task}",
                             name=item["name"],
-                            task=ref,
+                            task=ref + which,
                             command=command,
                         )
                     )
@@ -196,6 +201,10 @@ def carry_out(
         extensions.carry_out(store, plan, tests, session_id=session_id)
     except extensions.Refused as e:
         raise click.ClickException(str(e)) from e
+    except (SandboxUnavailable, OSError, PathEscapeError) as e:
+        raise click.ClickException(
+            t("The tool could not be installed: {error}", error=str(e)[:500])
+        ) from e
     if plan.action == "add":
         return t(
             "Installed the tool {name}. Tasks use it while the extensions permission is on.",

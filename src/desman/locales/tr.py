@@ -2544,3 +2544,8 @@ MESSAGES.update(
         "{arg} ({type}, optional)": "{arg} ({type}, isteğe bağlı)",
     }
 )
+MESSAGES.update(
+    {
+        "The tool could not be installed: {error}": "Araç kurulamadı: {error}",
+    }
+)

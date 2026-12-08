@@ -2648,3 +2648,8 @@ MESSAGES.update(
         "{arg} ({type}, optional)": "{arg} ({type}, opcional)",
     }
 )
+MESSAGES.update(
+    {
+        "The tool could not be installed: {error}": "Não foi possível instalar a ferramenta: {error}",
+    }
+)

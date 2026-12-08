@@ -2695,3 +2695,8 @@ MESSAGES.update(
         "{arg} ({type}, optional)": "{arg} ({type}, необов'язковий)",
     }
 )
+MESSAGES.update(
+    {
+        "The tool could not be installed: {error}": "Не вдалося встановити інструмент: {error}",
+    }
+)
