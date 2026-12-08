@@ -800,3 +800,70 @@ def test_windows_device_names_are_refused() -> None:
         with pytest.raises(ValueError, match="reserved"):
             extensions.Manifest(name=name, description="d")
     extensions.Manifest(name="console", description="d")
+
+
+def test_a_linked_workspace_is_called_changed_not_invalid(store: Store, tmp_path: Path) -> None:
+    task, _ = _propose(store)
+    folder = workspace_root_for(store.conn) / task
+    folder.rename(tmp_path / "moved")
+    folder.symlink_to(tmp_path / "moved")  # Workspace refuses it: PathEscapeError
+    with pytest.raises(extensions.Refused, match="changed or are gone"):
+        extensions.plan_add(store, task)
+
+
+def test_the_window_breaks_lines_where_python_does(store: Store) -> None:
+    task, _ = _propose(store)
+    workspace = Workspace(workspace_root_for(store.conn), task)
+    workspace.write("tool/main.py", MAIN + "# note\x1cimport os\n")
+    lines, _ = extensions.preview(
+        extensions.Plan("shout", "add", extensions.read(workspace, "tool"), task)
+    )
+    assert not any(line.strip() == "import os" for line in lines)
+    assert any("# note\ufffdimport os" in line for line in lines)
+
+
+def test_show_and_approve_agree_with_list_on_an_unreadable_row(store: Store) -> None:
+    store.conn.execute(
+        "INSERT INTO extensions (name, action, manifest_json, files_json) "
+        "VALUES ('later', 'add', ?, '{}')",
+        (json.dumps({"name": "later", "unknown": 1}),),
+    )
+    assert tools_cli.show_data(store, "later")["state"] == "unreadable"
+    with pytest.raises(extensions.Refused, match="another version"):
+        extensions.plan_approve(store, "later")
+
+
+def test_a_failed_removal_keeps_a_linked_folder(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    root = extensions.root_for(store.conn)
+    real = tmp_path / "elsewhere"
+    (root / "shout").rename(real)
+    (root / "shout").symlink_to(real)
+
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise OSError("disk I/O error")
+
+    monkeypatch.setattr(operator, "write", broken)
+    with pytest.raises(OSError):
+        extensions.remove(store, "shout")
+    assert (root / "shout").is_symlink() and (real / "main.py").is_file()
+    monkeypatch.undo()
+
+
+def test_files_a_killed_approval_left_aside_are_put_back(store: Store) -> None:
+    task, _ = _propose(store)
+    _install(store, task)
+    root = extensions.root_for(store.conn)
+    # Killed between moving the approved folder aside and the commit.
+    (root / "shout").rename(root / "staging-00000000deadbeef")
+    (root / "shout").mkdir()
+    (root / "shout" / "main.py").write_text("print('unapproved')\n")
+    os.utime(root / "staging-00000000deadbeef", (0, 0))
+    with pytest.raises(extensions.Refused):  # any later install or removal recovers first
+        extensions.remove(store, "other")
+    [item] = extensions.installed(store.conn).values()
+    assert extensions.state(root, item) == "ok"
+    assert (root / "shout" / "main.py").read_text() == MAIN

@@ -118,12 +118,15 @@ def show_data(store: Store, name: str) -> dict[str, Any]:
     with db.read_snapshot(store.conn):
         item = extensions.installed(store.conn).get(name)
         past = extensions.history(store.conn, name)
+        unreadable = item is None and extensions.present(store.conn, name)
     if item is None and not past:
         raise click.ClickException(t("No tool named {name} is installed.", name=name))
     data: dict[str, Any] = {
         "name": name,
         "history": [entry.model_dump() for entry in past],
     }
+    if unreadable:
+        data.update(tool=EXT_PREFIX + name, state="unreadable")
     if item is not None:
         data.update(
             tool=EXT_PREFIX + name,
@@ -151,6 +154,8 @@ def print_show(data: dict[str, Any]) -> None:
         ui.out(Text(t("Folder: {path}", path=data["folder"])))
         for path, digest in data["files"].items():
             ui.out(Text(f"  {path} SHA-256 {digest}"))
+    elif "state" in data:
+        ui.out(Text(t("State: {state}", state=extensions.state_text(data["state"]))))
     else:
         ui.note(t("Not installed now."))
     for entry in data["history"]:

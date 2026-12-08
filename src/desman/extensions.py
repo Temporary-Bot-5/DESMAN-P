@@ -82,6 +82,7 @@ _OS_FILES: Final = frozenset({".ds_store", "thumbs.db", "desktop.ini"})
 """What a file manager leaves in a folder it showed: never part of an extension."""
 _RESERVED: Final = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])")
 """Names Windows keeps for devices: an extension's folder cannot have them."""
+_LINES: Final = re.compile(r"\r\n|\r|\n")
 MAX_FILES: Final = 20
 MAX_FILE_BYTES: Final = 100_000
 MAX_BYTES: Final = 400_000
@@ -555,12 +556,12 @@ def plan_add(store: Store, task_id: str, name: str | None = None) -> Plan:
             raise FileNotFoundError(task_id)
         workspace = Workspace(root, task_id)
         current = read(workspace, item.folder)
-    except ValueError:  # files as proposed may still fail a rule of this version
-        raise Refused(_invalid(item.name)) from None
-    except (OSError, PathEscapeError):
+    except (OSError, PathEscapeError):  # PathEscapeError first: it is a ValueError too
         raise Refused(
             t("The tool's files changed or are gone since the task proposed it.")
         ) from None
+    except ValueError:  # files as proposed may still fail a rule of this version
+        raise Refused(_invalid(item.name)) from None
     if current.digests != item.files or current.manifest.name != item.name:
         raise Refused(t("The tool's files changed or are gone since the task proposed it."))
     return Plan(item.name, "add", current, task_id, item.reason)
@@ -578,6 +579,8 @@ def plan_approve(store: Store, name: str) -> Plan:
     """Approve an installed extension's files as they are now. Raises Refused."""
     item = installed(store.conn).get(name)
     if item is None:
+        if present(store.conn, name):
+            raise Refused(state_text("unreadable"))
         raise Refused(t("No tool named {name} is installed.", name=name))
     files = on_disk(root_for(store.conn), name)
     if files is None:
@@ -638,7 +641,8 @@ def preview(plan: Plan) -> tuple[list[str], list[str]]:
     source = plan.bundle.files[MAIN].decode()
     lines.append(t("Program ({file}):", file=MAIN))
     # Whole: it is what later tasks run. Tabs stay visible; other control characters do not.
-    lines.extend("  " + ui_text(line, multiline=True) for line in source.splitlines())
+    # Lines as Python ends them; any other separator stays on its line, made visible.
+    lines.extend("  " + ui_text(line, multiline=True) for line in _LINES.split(source))
     warnings = [
         t(
             "The tool runs code a model wrote, in the sandbox, with the calling task's folder; "
@@ -700,6 +704,7 @@ def carry_out(
         for path, data in plan.bundle.files.items():
             copy.write(path, data)
         with db.transaction(store.conn):
+            _recover(store.conn, root)
             current = installed(store.conn).get(plan.name)
             if plan.action == "add" and present(store.conn, plan.name):
                 raise Refused(
@@ -740,9 +745,46 @@ def carry_out(
         raise
     else:
         if aside is not None:
-            shutil.rmtree(aside, ignore_errors=True)
+            _delete(aside)
     finally:
         shutil.rmtree(copy.root, ignore_errors=True)
+
+
+def _recover(conn: sqlite3.Connection, root: Path) -> None:
+    """Put back approved files a killed install or removal left aside: a `staging-*` folder
+    holding exactly the files an extension's latest row approved, while its own folder does
+    not. Called inside a write transaction, so no install under way is mid-move."""
+    present_now = installed(conn)
+    broken = {name: item for name, item in present_now.items() if state(root, item) != "ok"}
+    if not broken:
+        return
+    for folder in root.glob(f"{_STAGING}*"):
+        if folder.is_symlink() or not folder.is_dir():
+            continue
+        with suppress(OSError, PathEscapeError):
+            files = {
+                path: Workspace(root, folder.name).read(path)
+                for path in Workspace(root, folder.name).files()
+                if is_work_file(path)
+            }
+            found = digests(files)
+            for name, item in list(broken.items()):
+                if found == item.files:
+                    target = root / name
+                    if target.exists() or target.is_symlink():
+                        moving = _aside(root)
+                        target.rename(moving)
+                        _refresh(moving)  # swept in an hour, like any leftover
+                    folder.rename(target)
+                    del broken[name]
+                    break
+
+
+def _delete(path: Path) -> None:
+    if path.is_symlink():
+        path.unlink(missing_ok=True)  # never what it points to
+    else:
+        shutil.rmtree(path, ignore_errors=True)
 
 
 def _aside(root: Path) -> Path:
@@ -766,12 +808,11 @@ def remove(store: Store, name: str, *, session_id: str | None = None) -> None:
     aside: Path | None = None
     try:
         with db.transaction(store.conn):
+            _recover(store.conn, root)
             # Any name whose latest row is not a removal, readable by this version or not.
             if not present(store.conn, name):
                 raise Refused(t("No tool named {name} is installed.", name=name))
-            if target.is_symlink():
-                target.unlink()
-            elif target.exists():
+            if target.exists() or target.is_symlink():  # a link too: put back on failure
                 moving = _aside(root)
                 target.rename(moving)
                 aside = moving
@@ -787,7 +828,7 @@ def remove(store: Store, name: str, *, session_id: str | None = None) -> None:
                 aside.rename(target)
         raise
     if aside is not None:
-        shutil.rmtree(aside, ignore_errors=True)
+        _delete(aside)
 
 
 def _record(
@@ -854,8 +895,15 @@ def _approval(conn: sqlite3.Connection) -> Approval:
         (file for _seq, name, file in conn.execute("PRAGMA database_list") if name == "main"),
         "",
     )
-    if not path:  # in memory: only this connection sees it
-        return lambda name: installed(conn).get(name)
+    if not path:  # in memory: only this connection sees it (tests, one thread)
+
+        def same(name: str) -> Installed | None:
+            try:
+                return installed(conn).get(name)
+            except sqlite3.Error as e:  # another thread's connection, among others
+                raise _Unreadable from e
+
+        return same
 
     def read(name: str) -> Installed | None:
         # A connection of its own: the tool runs in whichever thread runs the executor.
