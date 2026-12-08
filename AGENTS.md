@@ -1,7 +1,7 @@
 # AGENTS.md - Guidance for coding agents on DESMAN(P)
 
 `CLAUDE.md` is a symlink to this file. This is the short version, loaded with every session;
-the full text of each rule is in `docs/agent-rules.md` — read its section before changing that
+the full text of each rule is in `docs/dev/agent-rules.md` — read its section before changing that
 area (workflow, core/store, workspaces/sandbox/tools, config/network, CLI, tests).
 
 ## Workflow
@@ -27,7 +27,7 @@ Zero budget: free-tier APIs; paid providers only by name (`--provider`), never i
 Providers are unreliable. Sessions stop/start. Human control is mandatory: no silent
 self-modification; chat changes to DESMAN apply only after a confirmation field built by code.
 
-## Hard rules (details: docs/agent-rules.md)
+## Hard rules (details: docs/dev/agent-rules.md)
 
 - Files only through `Workspace`; agents act only via tool calls; a new capability = a new
   `Tool` with its permission. Generated code only through `Sandbox`, never `subprocess`.
@@ -41,7 +41,7 @@ self-modification; chat changes to DESMAN apply only after a confirmation field 
   schema change bumps `schema_version` + `upgrade()`. `permissions` and `network` are set by the
   human only. Never print/log an API key (`providers.mask()`); never let one reach a model.
 - New CLI command → `commands.CATALOG` entry; behaviour change → its `manual.py` topic.
-  Subcommands stay non-interactive (exceptions listed in docs/agent-rules.md).
+  Subcommands stay non-interactive (exceptions listed in docs/dev/agent-rules.md).
 - Every human-facing string via `i18n.t()`/`tn()` + all 12 catalogs in `locales/`.
 
 ## Style
@@ -54,7 +54,7 @@ explicit SQL; Pydantic v2; Click; human output via `ui.py` (prompts work without
 
 Every task lands with tests. No real config (autouse `DESMAN_CONFIG_DIR`), no real LLM APIs
 (`httpx.MockTransport`), time via `conftest.FakeClock` (real sleeps only where listed in
-docs/agent-rules.md). Core/store changes: `DESMAN_FAULT_SEEDS=500 pytest tests/test_faults.py`.
+docs/dev/agent-rules.md). Core/store changes: `DESMAN_FAULT_SEEDS=500 pytest tests/test_faults.py`.
 
 Not allowed: Kubernetes/p2p/brokers/blockchain, agents changing their own permissions/safety/
 evaluation, generated code with broad system access, more agents than the planned roles.
