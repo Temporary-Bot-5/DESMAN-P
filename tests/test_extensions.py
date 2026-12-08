@@ -646,8 +646,8 @@ def test_an_unreadable_approval_is_not_a_removal(store: Store) -> None:
     tool = extensions._tool(
         extensions.root_for(store.conn),
         item,
-        FakeSandbox(),
-        busy,  # type: ignore[arg-type]
+        FakeSandbox(),  # type: ignore[arg-type]
+        busy,
     )
     assert "could not be checked" in (tool.ready() or "")
 
