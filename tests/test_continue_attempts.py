@@ -561,3 +561,23 @@ def test_preview_keeps_untrusted_marker_when_archive_fails(
     assert entry["result"] == "archive unavailable"
     assert entry["untrusted"] is True
     assert "external data" in entry["preview"]
+
+
+def test_reading_two_files_in_turns_keeps_both_whole(
+    store: Store, tmp_path: Path, clock: FakeClock
+) -> None:
+    """A fresh read stays whole: folding it at once made gpt-oss re-read two files in turns."""
+    task, workspace = task_with_book(store, tmp_path)
+    workspace.write("a.txt", "alpha line\n" * 300)
+    workspace.write("b.txt", "beta line\n" * 300)
+
+    def read(path: str) -> str:
+        return json.dumps({"tool_calls": [{"tool": "read_file", "args": {"path": path}}]})
+
+    model = FakeLLM().on("Execute", read("a.txt"), read("b.txt"), read("a.txt"), '{"text":"Done"}')
+    assert run_with(model, store, tmp_path, clock).run(task).status is TaskStatus.DONE
+    after_b = "\n".join(m.content for m in model.calls[2].messages[2:])
+    assert after_b.count("alpha line") == 300 and after_b.count("beta line") == 300
+    # Read again: the older copy of a.txt is folded, the newest stays whole.
+    after_again = "\n".join(m.content for m in model.calls[3].messages[2:])
+    assert after_again.count("alpha line") == 300 and after_again.count("beta line") == 300

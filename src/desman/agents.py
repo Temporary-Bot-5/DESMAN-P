@@ -37,7 +37,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, tzinfo
 from pathlib import PurePosixPath
-from typing import Annotated, Any, ClassVar, Literal, Self, TypeVar
+from typing import Annotated, Any, ClassVar, Final, Literal, Self, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, StringConstraints, model_validator
 
@@ -612,6 +612,22 @@ class _ToolExchange:
         }
 
 
+FILE_TOOLS: Final = frozenset({"read_file", "write_file", "edit_file"})
+
+
+def _fresh_read(exchange: _ToolExchange, after: list[_ToolExchange]) -> bool:
+    """A file read that no later call reads or changes again: it stays whole until the overall
+    allowance needs its room. Folding it at once made models re-read two files in turns."""
+    path = exchange.call.args.get("path")
+    return (
+        exchange.call.tool == "read_file"
+        and isinstance(path, str)
+        and not any(
+            entry.call.tool in FILE_TOOLS and entry.call.args.get("path") == path for entry in after
+        )
+    )
+
+
 class _ToolHistory:
     """Keep the last run's diagnostics and the newest results within the overall allowance."""
 
@@ -653,9 +669,11 @@ class _ToolHistory:
             (entry for entry in reversed(earlier + latest) if entry.call.tool == RUN_TOOL),
             None,
         )
-        for exchange in earlier:
+        everything = earlier + latest
+        for index, exchange in enumerate(earlier):
             if (
                 exchange is not latest_run
+                and not _fresh_read(exchange, everything[index + 1 :])
                 and self.read_file_offered
                 and exchange.stub is None
                 and len(exchange.body) > TOOL_RESULT_FOLD_CHARS
