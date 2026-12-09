@@ -862,3 +862,36 @@ def test_v48_upgrade_preserves_windows_and_discards_ambiguous_refusals(tmp_path:
         "gone:groq/m",
     }
     conn.close()
+
+
+def test_transaction_commit_failure_rolls_back(conn: sqlite3.Connection) -> None:
+    """When COMMIT fails (e.g., deferred FK violation), transaction rolls back and leaves conn.in_transaction=False."""
+    # Create parent and child tables with a DEFERRABLE INITIALLY DEFERRED foreign key
+    conn.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY)")
+    conn.execute(
+        "CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER,"
+        " FOREIGN KEY (parent_id) REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)"
+    )
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.commit()
+
+    # Insert a parent row
+    conn.execute("INSERT INTO parent (id) VALUES (1)")
+    conn.commit()
+
+    # Now try to insert a child row with a non-existent parent inside a transaction.
+    # The FK is deferred, so the violation only happens at COMMIT time.
+    with pytest.raises(sqlite3.IntegrityError), db.transaction(conn):
+        conn.execute("INSERT INTO child (id, parent_id) VALUES (1, 999)")
+        # No error here; violation is deferred until COMMIT
+
+    # After the failed transaction, conn.in_transaction must be False
+    assert conn.in_transaction is False
+
+    # The row must not have been written
+    assert conn.execute("SELECT COUNT(*) FROM child").fetchone()[0] == 0
+
+    # The connection must still be usable for new transactions
+    with db.transaction(conn):
+        conn.execute("INSERT INTO child (id, parent_id) VALUES (2, 1)")
+    assert conn.execute("SELECT COUNT(*) FROM child").fetchone()[0] == 1
