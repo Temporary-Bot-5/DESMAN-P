@@ -66,6 +66,7 @@ from desman.core.store import PreemptedError
 from desman.core.tools import RUN_TOOL, TOOL_RESULTS_DIR, untrusted_file
 from desman.core.workspace import PathEscapeError
 from desman.llm.base import LLM, Message, ProviderError, Request
+from desman.llm.router import CHARS_PER_TOKEN, estimated_tokens
 from desman.llm.structured import StructuredOutputError, complete_json
 from desman.llm.tool_calls import ToolCall, normalize_tool_calls
 from desman.prompting import today
@@ -474,7 +475,11 @@ def _execute(
         update={"avoid": work.unfit}
     )
     history = _ToolHistory(
-        work, request.messages, any(tool["name"] == "read_file" for tool in tools), rounds
+        work,
+        request.messages,
+        any(tool["name"] == "read_file" for tool in tools),
+        rounds,
+        _history_budget(model, request),
     )
     called = False
     for _round in range(rounds + 1):
@@ -612,6 +617,17 @@ class _ToolExchange:
         }
 
 
+def _history_budget(model: LLM, request: Request) -> int:
+    """Characters of tool history that still let the request reach a model that takes it:
+    whole file reads made requests too large for a small free-tier limit (Groq 413)."""
+    largest = getattr(model, "largest_request", None)
+    limit = largest() if callable(largest) else None
+    if not isinstance(limit, int):
+        return TOOL_RESULT_BUDGET
+    room = (limit - estimated_tokens(request)) * CHARS_PER_TOKEN
+    return max(TOOL_RESULT_FOLD_CHARS, min(TOOL_RESULT_BUDGET, room))
+
+
 FILE_TOOLS: Final = frozenset({"read_file", "write_file", "edit_file"})
 
 
@@ -637,8 +653,10 @@ class _ToolHistory:
         initial: list[Message],
         read_file_offered: bool,
         rounds: int = MAX_TOOL_ROUNDS,
+        budget: int = TOOL_RESULT_BUDGET,
     ) -> None:
         self.work = work
+        self.budget = budget
         self.max_rounds = rounds
         self.initial = initial
         self.read_file_offered = read_file_offered
@@ -682,7 +700,7 @@ class _ToolHistory:
 
         run_body = ""
         if latest_run is not None:
-            budget = TOOL_RESULT_BUDGET // 2
+            budget = self.budget // 2
             if not any(entry is latest_run for entry in latest):
                 # Keep a short diagnostic from older runs without crowding out fresh results.
                 budget = min(budget, TOOL_RESULT_FOLD_CHARS)
@@ -733,7 +751,7 @@ class _ToolHistory:
             return sum(len(message.content) for message in rendered)
 
         for pos in range(len(self.rounds)):
-            if used() <= TOOL_RESULT_BUDGET:
+            if used() <= self.budget:
                 break
             if len(self.replies[pos].content) > TOOL_RESULT_FOLD_CHARS:
                 compact.add(pos)
@@ -741,7 +759,7 @@ class _ToolHistory:
         for exchange in earlier:
             if exchange is latest_run:
                 continue
-            if used() <= TOOL_RESULT_BUDGET:
+            if used() <= self.budget:
                 break
             if exchange.stub is None:
                 exchange.fold(work, self.read_file_offered)
@@ -752,7 +770,7 @@ class _ToolHistory:
             for exchange in batch:
                 if exchange is latest_run or exchange.omitted:
                     continue
-                if used() <= TOOL_RESULT_BUDGET:
+                if used() <= self.budget:
                     break
                 exchange.omitted = True
                 compact.add(pos)
@@ -760,14 +778,14 @@ class _ToolHistory:
         for exchange in latest:
             if exchange is latest_run:
                 continue
-            if used() <= TOOL_RESULT_BUDGET:
+            if used() <= self.budget:
                 break
             exchange.fold(work, self.read_file_offered)
             rendered = render()
         for exchange in latest:
             if exchange is latest_run:
                 continue
-            if used() <= TOOL_RESULT_BUDGET:
+            if used() <= self.budget:
                 break
             exchange.omitted = True
             compact.add(len(self.rounds) - 1)
@@ -781,7 +799,7 @@ class _ToolHistory:
         try:
             for index, entry in enumerate(previews):
                 assert entry.stub is not None
-                room = (TOOL_RESULT_BUDGET - used()) // (len(previews) - index)
+                room = (self.budget - used()) // (len(previews) - index)
                 preview = entry.body[:TOOL_RESULT_PREVIEW]
                 # Account for JSON escaping and leave room for the field name.
                 while len(json.dumps(preview, ensure_ascii=False)) + 13 > room and preview:

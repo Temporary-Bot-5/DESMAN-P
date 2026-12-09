@@ -768,6 +768,17 @@ class Fallback:
     def last_call(self) -> LastCall:
         return self._call
 
+    def largest_request(self) -> int | None:
+        """The largest request, in tokens, one of these models takes (None: one has no known
+        limit). A request up to it finds a model; the executor keeps its tool history within it."""
+        limits = []
+        for _, choice in self.members:
+            limit = None if choice is None else _request_limit(choice, self.conn)
+            if limit is None:
+                return None
+            limits.append(limit)
+        return max(limits, default=None)
+
     @property
     def has_untried(self) -> bool:
         """Whether a slow failure left models untried in the current call scope."""
