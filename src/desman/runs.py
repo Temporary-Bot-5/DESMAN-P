@@ -1726,6 +1726,7 @@ def coordinator(
     document_reader: Web | None = None,
     load: Callable[[], Config] | None = None,
     read_tuning: Callable[[], Tuning] | None = None,
+    self_changes: SelfChanges | None = None,
 ) -> Coordinator:
     http = client() if http is None else http
     # The person's own work only: never a job's (`network`). Their nodes are read fresh, and
@@ -1752,7 +1753,7 @@ def coordinator(
         review_tests=ReviewTestRunner(
             functools.partial(_run_review_tests, sandbox), sandbox.unavailable
         ),
-        self_changes=selfcode.self_changes(sandbox),
+        self_changes=self_changes or selfcode.self_changes(sandbox),
         knowledge=tree,
         lease_seconds=lease_seconds,
         watch=watch,

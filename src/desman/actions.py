@@ -19,6 +19,7 @@ import click
 from rich.text import Text
 
 from desman import handover, knowledge, providers, task_files, ui
+from desman.bench_self import TOTAL, Latest
 from desman.config import ConfigError, open_config
 from desman.core import db, operator
 from desman.core.audit import AuditEntry, check_history, history
@@ -871,10 +872,29 @@ def print_cancelled(result: Cancelled) -> None:
 # ── stats ────────────────────────────────────────────────────────────────────
 
 
-def stats_json(stats: Stats, code: list[CodeShare]) -> dict[str, Any]:
+def stats_json(stats: Stats, code: list[CodeShare], checks: list[Latest]) -> dict[str, Any]:
     """`desman stats --json`: the stats of the window and, for all time, the code tasks'
     share solved by model (`desman bench code`)."""
-    return stats.as_json() | {"code_bench": [asdict(share) for share in code]}
+    return stats.as_json() | {
+        "code_bench": [asdict(share) for share in code],
+        "self_checks": [asdict(check) for check in checks],
+    }
+
+
+def print_self_checks(checks: list[Latest]) -> None:
+    table = ui.table(t("Model"), t("Latest check"), title=t("Checks on changing DESMAN’s own code"))
+    verdicts = {
+        "passed": t("Passed"),
+        "failed": t("Did not pass"),
+        "unfinished": t("Unfinished"),
+    }
+    for check in checks:
+        table.add_row(
+            Text(check.model),
+            f"{verdicts[check.outcome]} · {check.solved}/{TOTAL} · {check.checked_at} · v{check.version}",
+        )
+    ui.out("")
+    ui.out(table)
 
 
 def print_code_shares(code: list[CodeShare]) -> None:
@@ -898,7 +918,12 @@ def print_code_shares(code: list[CodeShare]) -> None:
     ui.out(table)
 
 
-def print_stats(stats: Stats, since: str, code: list[CodeShare] | None = None) -> None:
+def print_stats(
+    stats: Stats,
+    since: str,
+    code: list[CodeShare] | None = None,
+    checks: list[Latest] | None = None,
+) -> None:
     """`desman stats` for the person (ROADMAP 5.2); `since` as they gave it (e.g. 7d, all).
     `code`: the code tasks' share solved by model, for all time (ROADMAP L.7)."""
     everything = since == "all"
@@ -912,6 +937,8 @@ def print_stats(stats: Stats, since: str, code: list[CodeShare] | None = None) -
         ui.note(t("Nothing has run yet.") if everything else t("Nothing ran in that time."))
         if code:
             print_code_shares(code)
+        if checks:
+            print_self_checks(checks)
         return
     if stats.tasks:
         ui.out(
@@ -1022,6 +1049,8 @@ def print_stats(stats: Stats, since: str, code: list[CodeShare] | None = None) -
         ui.out(table)
     if code:
         print_code_shares(code)
+    if checks:
+        print_self_checks(checks)
 
 
 def _counts(counts: dict[str, int]) -> str:

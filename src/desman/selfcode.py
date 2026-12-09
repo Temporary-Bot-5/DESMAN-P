@@ -32,6 +32,7 @@ import sys
 import tarfile
 import tempfile
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Final, Literal
@@ -160,7 +161,11 @@ def _present(repo: Path, commit: str) -> list[str]:
 def export(repo: Path, workspace: Workspace, commit: str) -> int:
     """Write `commit`'s exported files into `repo/` of the workspace; how many. SelfCodeError
     when they cannot be written (what was written is removed)."""
-    files = snapshot(repo, commit)
+    return write_copy(snapshot(repo, commit), workspace)
+
+
+def write_copy(files: dict[str, bytes], workspace: Workspace) -> int:
+    """Write `files` (by path in the copy) into `repo/` of the workspace, as `export` does."""
     try:
         for path, data in files.items():
             workspace.write(f"{FOLDER}/{path}", data)
@@ -349,7 +354,11 @@ def _refusal(path: str, before: bytes | None, after: bytes | None, never: frozen
 def change(workspace: Workspace, repo: Path, base: str) -> Change:
     """Compare the copy with `base` (from the checkout `repo`): the files, the refusals, the
     diff. SelfCodeError when the base cannot be read."""
-    before = snapshot(repo, base)
+    return compare(snapshot(repo, base), workspace, base)
+
+
+def compare(before: dict[str, bytes], workspace: Workspace, base: str) -> Change:
+    """`change`, against the files the copy started with."""
     after = current(workspace)
     files = sorted(p for p in before.keys() | after.keys() if before.get(p) != after.get(p))
     never = protected(before)
@@ -529,13 +538,23 @@ def check_tool(sandbox: Sandbox) -> Tool[CheckArgs]:
     )
 
 
-def self_changes(sandbox: Sandbox, repo: Path | None = None) -> SelfChanges:
+def self_changes(
+    sandbox: Sandbox,
+    repo: Path | None = None,
+    start: Callable[[str], dict[str, bytes]] | None = None,
+) -> SelfChanges:
     """What the coordinator offers and checks for tasks on DESMAN's own code. `repo`: the
-    checkout the copies come from (None: this DESMAN's, looked up when a result comes in)."""
+    checkout the copies come from (None: this DESMAN's, looked up when a result comes in).
+    `start`: the files a commit's copy started with, when not the commit's own (`self check`
+    plants a bug in them)."""
 
     def check(base: str, workspace: Workspace) -> SelfCheck:
         try:
-            found = change(workspace, repo or checkout(), base)
+            found = (
+                change(workspace, repo or checkout(), base)
+                if start is None
+                else compare(start(base), workspace, base)
+            )
         except (SelfCodeError, OSError, ValueError) as e:  # ValueError: a name the guard refuses
             return SelfCheck(files=[], refused=[], result={}, problem=str(e))
         if found.diff and not found.refused:

@@ -13,7 +13,7 @@
 "core/policy.py" = "c14fa2d33388f06f2eebb2070e12b1dd87504e2f70e274011a543a82e4501a71"
 "core/tools.py" = "70ac5f9886b078ed32187334b87cbf43682bcbb04f1d8ff470023e934bce9147"
 "core/coordinator.py" = "f08004594e8bcda026fa58cb9f5b112a108153d452f48c843d5a3f78764a2854"
-"runs.py" = "82f2b665d935fc64cb16f9296485f13fa59489bcffccb14af619bc9d9a3a71b6"
+"runs.py" = "4f12544179ca723ae84ac65c845774ff5b1f583ef3790ef120edf54378c9c3e6"
 "core/web.py" = "21dc980b5b2122d387a8b72ed28227eedd6db684a2ebb32790c469ff94a30f9c"
 "core/webguard.py" = "ac1ad60cdfb9f9bcd23949c9ec767c34438e4cb4c04840bd6b6afb7e4125474a"
 # The reviewer (and the executor it judges).
@@ -37,10 +37,14 @@
 "bench.py" = "9539ba652ceec2b684567bb873ea17ac36c003f7e51d9f63469e64ebf18d7a4d"
 # How well models write code (L.7): the hidden tests, their run and the record of it.
 "bench_code.py" = "b82eaca6b51989764141a1de4ede334f20b1f888b78e93cf21dd60816f789edf"
-"bench_cli.py" = "b85f66b99fd645b1e0a666d5709b71ab9c3a3a4cad85a999cd26c31ac823d458"
+"bench_cli.py" = "1b51845c4c73fc3d7dcdf0d3566b60712caa69782157e8a575d07368f951ee3e"
 "evaluation.py" = "5f6d106c15241c4c16e6bd45d84e34a4a186bfb7e5cd81aec67be083a374890b"
+# Whether a model may change that code (SC.4c): the planted bugs, their hidden tests, the check.
+"bench_self.py" = "7f5442f20148ba71fd540d3d0cfa51732bf08952a50d2c8fe2291b5f209ceb4d"
+"bench_self.toml" = "07f0e76f13a17511172d691767d43bcbc5b7928d5e55fa7ea92d5e8337f32ca8"
+"self_cli.py" = "93020dbe091af6f45d236efe11833a76a96864e29bdec16e7c769c9a3bf435cf"
 # What a change to DESMAN's own code may touch (ADR 0025): checked by code, not the agent's.
-"selfcode.py" = "4f9ca6199f8599771bed57167868c6218cec5ade963bfc756023fb55b7c4d22c"
+"selfcode.py" = "7d9986bc36093bcc264959d43daa2704d62aacb19e18f41831cb3277e5e1889a"
 # How a proposal is applied and reverted: only what the person confirmed, built by code.
 "code_proposals.py" = "cf4af9447b9b056d7dd9766fd013576c04deeb185d6d12090772d02dfc9ab8cd"
 # Tools DESMAN made for itself (SC.4): what may be installed, the hashes that keep it on, how it

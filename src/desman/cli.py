@@ -24,6 +24,7 @@ from desman import (
     __version__,
     actions,
     bench_code,
+    bench_self,
     commands,
     documents,
     i18n,
@@ -88,6 +89,7 @@ from desman.protected_cli import protected_group
 from desman.report_cli import report_group
 from desman.sandbox_cli import sandbox
 from desman.search_cli import search
+from desman.self_cli import self_group
 from desman.stdio import configure_output
 from desman.tools_cli import tools_group
 from desman.tuning_cli import tuning
@@ -421,6 +423,7 @@ cli.add_command(behaviour)
 cli.add_command(tuning)
 cli.add_command(master)
 cli.add_command(bench)
+cli.add_command(self_group)
 cli.add_command(modules)
 cli.add_command(models)
 cli.add_command(search)
@@ -1573,12 +1576,15 @@ def stats_command(since: str, db_path: Path | None, as_json: bool) -> None:
     try:
         result = collect(store.conn, None if window is None else datetime.now(UTC) - window)
         code = bench_code.shares(store.conn)
+        checks = bench_self.latest(store.conn)
     finally:
         store.conn.close()
     if as_json:
-        click.echo(json.dumps(actions.stats_json(result, code), ensure_ascii=False, indent=2))
+        click.echo(
+            json.dumps(actions.stats_json(result, code, checks), ensure_ascii=False, indent=2)
+        )
         return
-    actions.print_stats(result, since, code)
+    actions.print_stats(result, since, code, checks)
 
 
 @cli.command("inbox")

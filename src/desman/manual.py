@@ -197,7 +197,12 @@ _TOPICS = (
         "sandbox with the task's folder, no network; its output is untrusted data. Every file "
         "is hashed: a changed file turns the tool off until `/tools approve NAME`. "
         "`/tools remove NAME` deletes it; the history stays. Running workers see new tools "
-        "after a restart.",
+        "after a restart."
+        "\n`/self check PROVIDER/MODEL` measures whether a model can change DESMAN's own code: "
+        "it fixes four bugs planted in copies of it, as the only executor, and code runs hidden "
+        "tests; three solved pass. A provider or sandbox stop leaves the check unfinished. "
+        "Linux with bubblewrap and shell_execution; spends quota. `/stats` shows each "
+        "model's latest check.",
     ),
     Topic(
         "permissions",

@@ -972,6 +972,23 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     CREATE TRIGGER extensions_no_delete BEFORE DELETE ON extensions
         BEGIN SELECT RAISE(ABORT, 'extensions is append-only'); END;
     """,
+    # 60: checks of a model on bugs planted in DESMAN's code (ROADMAP SC.4c, ADR 0027): what
+    # admission to self-change rests on. Never changed or removed.
+    """
+    CREATE TABLE self_checks (
+        id         INTEGER PRIMARY KEY,
+        model      TEXT NOT NULL,
+        checked_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        version    INTEGER NOT NULL,
+        outcome    TEXT NOT NULL CHECK (outcome IN ('passed', 'failed', 'unfinished')),
+        cases_json TEXT NOT NULL CHECK (json_valid(cases_json))
+    ) STRICT;
+    CREATE INDEX self_checks_model ON self_checks(model, id DESC);
+    CREATE TRIGGER self_checks_no_update BEFORE UPDATE ON self_checks
+        BEGIN SELECT RAISE(ABORT, 'self_checks is append-only'); END;
+    CREATE TRIGGER self_checks_no_delete BEFORE DELETE ON self_checks
+        BEGIN SELECT RAISE(ABORT, 'self_checks is append-only'); END;
+    """,
 )
 
 SCHEMA_VERSION: Final = len(MIGRATIONS)
