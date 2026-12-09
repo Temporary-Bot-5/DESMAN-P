@@ -581,3 +581,36 @@ def test_reading_two_files_in_turns_keeps_both_whole(
     # Read again: the older copy of a.txt is folded, the newest stays whole.
     after_again = "\n".join(m.content for m in model.calls[3].messages[2:])
     assert after_again.count("alpha line") == 300 and after_again.count("beta line") == 300
+
+
+def test_tool_history_fits_the_largest_request_a_model_takes(
+    store: Store, tmp_path: Path, clock: FakeClock
+) -> None:
+    """Whole reads must not grow a request past every model's limit (Groq's free tier: 413)."""
+    task, workspace = task_with_book(store, tmp_path)
+    workspace.write("a.txt", "alpha line\n" * 600)
+    workspace.write("b.txt", "beta line\n" * 600)
+
+    def read(path: str) -> str:
+        return json.dumps({"tool_calls": [{"tool": "read_file", "args": {"path": path}}]})
+
+    ceiling = 6000
+    small = FakeLLM().on("Execute", read("a.txt"), read("b.txt"), '{"text":"Done"}')
+    spec = catalog.Model("test-small", request_tokens=ceiling)
+    choice = router.Choice(providers.find("groq"), spec.id, spec)
+    fallback = router.Fallback([(small, choice)])
+    assert fallback.largest_request() == ceiling
+    assert run_with(fallback, store, tmp_path, clock).run(task).status is TaskStatus.DONE
+    assert len(small.calls) == 3
+    assert [router.estimated_tokens(call) <= ceiling for call in small.calls] == [True] * 3, [
+        router.estimated_tokens(call) for call in small.calls
+    ]
+    # The newest read stays whole; the older one gave way.
+    last = "\n".join(m.content for m in small.calls[2].messages[2:])
+    assert last.count("beta line") == 600 and last.count("alpha line") < 600
+
+
+def test_an_unknown_limit_leaves_the_usual_history_allowance() -> None:
+    spec = catalog.Model("test-small", request_tokens=4000)
+    choice = router.Choice(providers.find("groq"), spec.id, spec)
+    assert router.Fallback([(FakeLLM(), choice), (FakeLLM(), None)]).largest_request() is None
