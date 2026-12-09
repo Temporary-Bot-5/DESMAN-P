@@ -141,8 +141,8 @@ INTERLOCUTOR_SYSTEM = (
     '{"type": "command", "name": "...", "args": {...}} when the person wants DESMAN itself to '
     "do or show something: settings, API keys, permissions, language, tasks and their state, "
     "decisions on them. Name and arguments come from this list (an argument with ? may be "
-    "left out; same = previous type; GROUP a|b stands for the commands GROUP a and GROUP b, both with these "
-    "arguments: name one of them; what a command does is in its node Commands/GROUP, GROUP "
+    "left out; same = previous type; GROUP a|b stands for the commands GROUP a and GROUP b: "
+    "name one of them; what a command does is in its node Commands/GROUP, GROUP "
     "being its first word):\n"
     "{commands}\n"
     "In the chat, write a command as /COMMAND, even if a reference shows the command line. "

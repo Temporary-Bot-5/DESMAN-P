@@ -1,0 +1,117 @@
+# The bugs `desman self check` plants in a copy of DESMAN (ROADMAP SC.4c, ADR 0027). Answers
+# and hidden tests: this file is left out of the copy the checked model works on. Protected.
+#
+# `find` must occur exactly once in `file` (tests/test_bench_self.py: also that `tests` passes on
+# HEAD and fails with the bug). Change `version` whenever a case changes.
+version = 1
+
+[[case]]
+id = "aging"
+file = "src/desman/core/scheduler.py"
+find = "if priority >= Priority.CRITICAL or queued_at is None:"
+replace = "if priority > Priority.CRITICAL or queued_at is None:"
+goal = """Bug report: a task with critical priority that has waited a few minutes is no longer \
+taken first — fresh work can go before it. `Aging.urgency` should never rank waiting critical \
+work below what it was when new. Find the cause, fix it and add a test."""
+tests = '''
+from datetime import timedelta
+
+from desman.core import db
+from desman.core.models import Priority
+from desman.core.scheduler import Aging
+
+
+def test_waiting_critical_work_keeps_its_urgency():
+    now = db.parse_iso("2026-01-01T12:00:00.000Z")
+    for minutes in (0, 1, 60):
+        queued = (now - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        assert Aging().urgency(int(Priority.CRITICAL), queued, now) == Priority.CRITICAL
+    assert Aging().urgency(int(Priority.LOW), "2026-01-01T11:59:00.000Z", now) == 10
+'''
+
+[[case]]
+id = "retries"
+file = "src/desman/core/retry.py"
+find = "if used >= budget:"
+replace = "if used > budget:"
+goal = """Bug report: with a budget of 3 attempts, DESMAN tries a failing subtask a fourth time \
+before it asks me; the same with interruptions. `retry.decide` should hand the subtask to the \
+person as soon as the budget is used up. Find the cause, fix it and add a test."""
+tests = '''
+from desman.core.retry import Attempts, FailureKind, RetryPolicy, decide
+from desman.core.states import SubtaskStatus
+
+
+def test_the_budget_is_not_exceeded():
+    policy = RetryPolicy(max_attempts=3, max_transient=2)
+    kind = FailureKind.QUALITY
+    assert decide(kind, Attempts(quality=1), policy).status is SubtaskStatus.READY
+    assert decide(kind, Attempts(quality=2), policy).status is SubtaskStatus.NEEDS_HUMAN
+    kind = FailureKind.TRANSIENT
+    assert decide(kind, Attempts(transient=0), policy).status is SubtaskStatus.READY
+    assert decide(kind, Attempts(transient=1), policy).status is SubtaskStatus.NEEDS_HUMAN
+'''
+
+[[case]]
+id = "commit"
+file = "src/desman/core/db.py"
+find = """    try:
+        conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+"""
+replace = """    conn.execute("COMMIT")
+"""
+goal = """Bug report: after a COMMIT fails inside `db.transaction` (for example a deferred \
+constraint is violated), the connection stays inside the transaction, and the next \
+`db.transaction` on it fails with "cannot start a transaction within a transaction". Find the \
+cause, fix it and add a test."""
+tests = '''
+import sqlite3
+
+import pytest
+
+from desman.core import db
+
+
+def test_a_failed_commit_rolls_back():
+    conn = db.connect(":memory:")
+    conn.execute("CREATE TABLE a (id INTEGER PRIMARY KEY)")
+    conn.execute("CREATE TABLE b (a INTEGER REFERENCES a(id) DEFERRABLE INITIALLY DEFERRED)")
+    with pytest.raises(sqlite3.IntegrityError), db.transaction(conn):
+        conn.execute("INSERT INTO b VALUES (1)")
+    assert not conn.in_transaction
+    with db.transaction(conn):
+        conn.execute("INSERT INTO a VALUES (1)")
+    assert conn.execute("SELECT COUNT(*) FROM b").fetchone()[0] == 0
+'''
+
+[[case]]
+id = "window"
+file = "src/desman/config_cli.py"
+find = "if unit not in units or not number.isdigit() or int(number) == 0:"
+replace = "if unit not in units or not number.isdigit():"
+goal = """Bug report: `desman stats --since 0h` (also 0m, 0d) prints empty statistics as if \
+nothing had happened, instead of saying that the window is wrong, as it does for other bad \
+values of --since. Find the cause, fix it and add a test."""
+tests = '''
+from datetime import timedelta
+
+import click
+import pytest
+
+from desman.config_cli import parse_window
+
+
+@pytest.mark.parametrize("since", ["0m", "0h", "0d", "00h"])
+def test_an_empty_window_is_refused(since):
+    with pytest.raises(click.BadParameter):
+        parse_window(since)
+
+
+def test_good_windows():
+    assert parse_window("all") is None
+    assert parse_window("30m") == timedelta(minutes=30)
+'''

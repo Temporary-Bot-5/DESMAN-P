@@ -32,10 +32,10 @@ _PREFIX = "desman-codebench-"
 _STALE_SECONDS = 2 * 24 * 3600
 
 
-def _sweep(home: Path) -> None:
+def _sweep(home: Path, prefix: str = _PREFIX) -> None:
     """Remove the folders of runs that were killed: nothing in them written for two days."""
     cutoff = time.time() - _STALE_SECONDS
-    for folder in home.glob(f"{_PREFIX}*"):
+    for folder in home.glob(f"{prefix}*"):
         with suppress(OSError):
             if not folder.is_dir() or folder.is_symlink():
                 continue

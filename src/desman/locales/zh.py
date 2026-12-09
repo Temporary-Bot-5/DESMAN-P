@@ -2492,3 +2492,17 @@ MESSAGES.update(
         "installed by another version of DESMAN, unreadable here: off; you may remove it": "由另一个版本的 DESMAN 安装,此处无法读取:关闭;你可以删除它",
     }
 )
+
+# ROADMAP SC.4c-1: `desman self check`.
+MESSAGES.update(
+    {
+        "Case {case}…": "用例 {case}…",
+        "Check one model on bugs planted in DESMAN's code. Needs shell_execution and the sandbox.\nA completed check exits 0 even if it did not pass.": "用植入 DESMAN 代码的缺陷检查一个模型。需要 shell_execution 和沙箱。\n检查完成即以 0 退出，即使未通过。",
+        "Check whether {model} can change DESMAN’s code: it fixes bugs planted in copies of it, and code runs hidden tests. This spends its provider’s quota.": "检查 {model} 能否修改 DESMAN 的代码：它修复植入代码副本中的缺陷，由代码运行隐藏测试。这会消耗其提供商的配额。",
+        "Checks on changing DESMAN’s own code": "修改 DESMAN 自身代码的检查",
+        "The check is unfinished: it says nothing about the model. Try again later.": "检查未完成：它不能说明该模型的任何情况。请稍后再试。",
+        "Which models may change DESMAN's own code.": "哪些模型可以修改 DESMAN 自身的代码。",
+        "{model} did not pass the self-change check.": "{model} 未通过代码修改检查。",
+        "{model} passed the self-change check.": "{model} 通过了代码修改检查。",
+    }
+)

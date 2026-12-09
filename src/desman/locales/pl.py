@@ -2718,3 +2718,17 @@ MESSAGES.update(
         "installed by another version of DESMAN, unreadable here: off; you may remove it": "zainstalowane przez inną wersję DESMAN, tutaj nieczytelne: wyłączone; możesz je usunąć",
     }
 )
+
+# ROADMAP SC.4c-1: `desman self check`.
+MESSAGES.update(
+    {
+        "Case {case}…": "Przypadek {case}…",
+        "Check one model on bugs planted in DESMAN's code. Needs shell_execution and the sandbox.\nA completed check exits 0 even if it did not pass.": "Sprawdź jeden model na błędach wprowadzonych do kodu DESMAN. Wymaga shell_execution i piaskownicy.\nUkończone sprawdzenie kończy się kodem 0, nawet gdy nie zostało zaliczone.",
+        "Check whether {model} can change DESMAN’s code: it fixes bugs planted in copies of it, and code runs hidden tests. This spends its provider’s quota.": "Sprawdzić, czy {model} potrafi zmieniać kod DESMAN: naprawia błędy wprowadzone do jego kopii, a kod uruchamia ukryte testy. Zużywa to limit jego dostawcy.",
+        "Checks on changing DESMAN’s own code": "Sprawdzenia zmiany własnego kodu DESMAN",
+        "The check is unfinished: it says nothing about the model. Try again later.": "Sprawdzenie jest nieukończone: nic nie mówi o modelu. Spróbuj później.",
+        "Which models may change DESMAN's own code.": "Które modele mogą zmieniać własny kod DESMAN.",
+        "{model} did not pass the self-change check.": "{model} nie zaliczył sprawdzenia zmiany kodu.",
+        "{model} passed the self-change check.": "{model} zaliczył sprawdzenie zmiany kodu.",
+    }
+)

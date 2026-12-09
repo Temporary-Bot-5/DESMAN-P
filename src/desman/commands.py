@@ -42,6 +42,7 @@ from desman import (
     applying,
     bench_cli,
     bench_code,
+    bench_self,
     config_cli,
     diag_report,
     diagnostics_cli,
@@ -61,6 +62,7 @@ from desman import (
     proposals_cli,
     protected_cli,
     providers,
+    self_cli,
     task_files,
     tools_cli,
     tuning_cli,
@@ -865,8 +867,9 @@ def _stats(ctx: Context, args: StatsArgs) -> Outcome:
     window = config_cli.parse_window(args.since)
     result = collect(ctx.store.conn, None if window is None else datetime.now(UTC) - window)
     code = bench_code.shares(ctx.store.conn)
-    actions.print_stats(result, args.since, code)
-    return Outcome(actions.stats_json(result, code))
+    checks = bench_self.latest(ctx.store.conn)
+    actions.print_stats(result, args.since, code, checks)
+    return Outcome(actions.stats_json(result, code, checks))
 
 
 def _keys_list(ctx: Context, args: NoArgs) -> Outcome:
@@ -1192,6 +1195,22 @@ def _bench_code(ctx: Context, args: BenchCodeArgs) -> Proposal:
         return Outcome(result | {"cases": cases})
 
     return Proposal([bench_cli.notice(label)], apply)
+
+
+def _self_check(ctx: Context, args: MasterArgs) -> Proposal:
+    config = ctx.config()
+    model = master_cli.valid_label(args.model, config)
+    self_cli.sandbox_ready(config)
+
+    def apply() -> Outcome:
+        # Warned again here: a typed /self check runs without a window.
+        result = self_cli.run_check(ctx.store, ctx.config(), model)
+        self_cli.print_check(result)
+        # The interlocutor (maybe the model being checked) gets no word of the hidden tests.
+        cases = [{k: v for k, v in c.items() if k != "reason"} for c in result["cases"]]
+        return Outcome(result | {"cases": cases})
+
+    return Proposal([self_cli.check_notice(model)], apply)
 
 
 def _master_decision(ctx: Context, args: MasterArgs, *, admit: bool) -> Outcome | Proposal:
@@ -3390,6 +3409,13 @@ CATALOG: tuple[Entry, ...] = (
         BenchCodeArgs,
         Kind.CHANGE,
         _bench_code,
+    ),
+    Entry(
+        "self check",
+        "Check provider/model on fixing bugs in DESMAN's own code; spends quota.",
+        MasterArgs,
+        Kind.CHANGE,
+        _self_check,
     ),
     Entry(
         "nodes list",

@@ -40,7 +40,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-desman = ["policy.toml", "protected.toml", "net/root.pub", "gui/static/*", "gui/static/img/*"]
+desman = ["policy.toml", "protected.toml", "bench_self.toml", "net/root.pub", "gui/static/*", "gui/static/img/*"]
 
 [tool.ruff]
 target-version = "py311"

@@ -52,6 +52,11 @@ src/desman/
 │                  #   reads the share solved by model for `stats`. Protected
 ├── bench_cli.py   # `bench code [PROVIDER/MODEL]`: runs bench_code on the person's models
 │                  #   (shell_execution + sandbox required), keeps it for `stats`
+├── bench_self.py  # SC.4c-1 (ADR 0027): bugs planted in a copy of HEAD (bench_self.toml, left
+│                  #   out of the copy), worked by one named executor as a self-change task, judged
+│                  #   by hidden tests; outcomes in `self_checks`. Protected, like the .toml
+├── self_cli.py    # `self check PROVIDER/MODEL`: runs bench_self on a DB of its own, keeps the
+│                  #   check for `stats`. Protected
 ├── evaluation.py  # `proposals evaluate`: current version and proposed one (diff + settings)
 │                  #   in git worktrees of HEAD, each run as its own process under bwrap
 │                  #   (`Sandbox.program`, S.3: no home, checkout or real DB; real mode: net +
