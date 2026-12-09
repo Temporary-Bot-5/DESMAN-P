@@ -40,9 +40,9 @@
 "bench_cli.py" = "1b51845c4c73fc3d7dcdf0d3566b60712caa69782157e8a575d07368f951ee3e"
 "evaluation.py" = "5f6d106c15241c4c16e6bd45d84e34a4a186bfb7e5cd81aec67be083a374890b"
 # Whether a model may change that code (SC.4c): the planted bugs, their hidden tests, the check.
-"bench_self.py" = "8784fa7e036657e945aef009eb1a75f7fd08ab39ba3f362822869ef94e3dd023"
+"bench_self.py" = "7f5442f20148ba71fd540d3d0cfa51732bf08952a50d2c8fe2291b5f209ceb4d"
 "bench_self.toml" = "07f0e76f13a17511172d691767d43bcbc5b7928d5e55fa7ea92d5e8337f32ca8"
-"self_cli.py" = "cc9dde54965e646711ff43de2df83f5a237264bfc0d0e517d47b8e26acd32919"
+"self_cli.py" = "93020dbe091af6f45d236efe11833a76a96864e29bdec16e7c769c9a3bf435cf"
 # What a change to DESMAN's own code may touch (ADR 0025): checked by code, not the agent's.
 "selfcode.py" = "7d9986bc36093bcc264959d43daa2704d62aacb19e18f41831cb3277e5e1889a"
 # How a proposal is applied and reverted: only what the person confirmed, built by code.

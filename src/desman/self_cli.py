@@ -97,7 +97,7 @@ def run_check(
     except protected.ProtectedError as e:
         raise click.ClickException(t("Cannot check the protected files: {error}", error=e)) from e
     bench_self.record(store.conn, result)
-    return result.model_dump(mode="json") | {"solved": result.solved, "total": len(result.cases)}
+    return result.model_dump(mode="json") | {"solved": result.solved, "total": bench_self.TOTAL}
 
 
 def print_check(data: dict[str, Any]) -> None:

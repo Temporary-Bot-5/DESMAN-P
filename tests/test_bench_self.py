@@ -74,7 +74,7 @@ def test_the_copy_gets_no_answers() -> None:
     case = CASES.case[0]
     files = {path: b"x" for path in bench_self.WITHHELD} | {case.file: case.find.encode()}
     assert bench_self.plant(files, case) == {case.file: case.replace.encode()}
-    assert len(CASES.case) == 4
+    assert len(CASES.case) == bench_self.TOTAL
 
 
 def result(solved: bool, judged: bool = True) -> bench_self.CaseResult:
@@ -188,7 +188,7 @@ def test_command_keeps_the_check_and_stats_show_it(monkeypatch: pytest.MonkeyPat
     assert done.exit_code == 0, done.output
     assert json.loads(done.output.splitlines()[-1])["solved"] == 1
     stats = desman("stats")
-    assert stats.exit_code == 0 and "groq/m1" in stats.output and "1/2" in stats.output
+    assert stats.exit_code == 0 and "groq/m1" in stats.output and "1/4" in stats.output
     [kept] = json.loads(desman("stats", "--json").output)["self_checks"]
     assert (kept["model"], kept["outcome"], kept["solved"]) == ("groq/m1", "failed", 1)
     conn = db.open_db()

@@ -43,8 +43,12 @@ from desman.llm.waiting import PROVIDER_WAIT
 DATA: Final = "src/desman/bench_self.toml"
 WITHHELD: Final = (DATA, "tests/test_bench_self.py")
 """Left out of the copy the model works on."""
+# shortcut: protected.toml of the copy still lists the .toml, so test_protected fails there; give
+# the copy its own list if a model is ever misled by it.
+TOTAL: Final = 4
+"""Cases in the set (a check that stops early runs fewer)."""
 PASS: Final = 3
-"""Cases of the four to solve."""
+"""Of them to solve."""
 TEST_SECONDS: Final = 600
 _PASSED = re.compile(r"\b[1-9]\d* passed\b")
 
@@ -293,7 +297,6 @@ class Latest:
     model: str
     outcome: str
     solved: int
-    cases: int
     version: int
     checked_at: str
 
@@ -303,8 +306,8 @@ def latest(conn: sqlite3.Connection) -> list[Latest]:
         """SELECT model, outcome,
                   (SELECT COUNT(*) FROM json_each(cases_json)
                    WHERE json_extract(value, '$.solved')),
-                  json_array_length(cases_json), version, checked_at
+                  version, checked_at
            FROM self_checks WHERE id IN (SELECT MAX(id) FROM self_checks GROUP BY model)
            ORDER BY model"""
     ).fetchall()
-    return [Latest(r[0], r[1], r[2], r[3], r[4], r[5]) for r in rows]
+    return [Latest(r[0], r[1], r[2], r[3], r[4]) for r in rows]

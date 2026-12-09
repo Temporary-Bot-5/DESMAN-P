@@ -19,7 +19,7 @@ import click
 from rich.text import Text
 
 from desman import handover, knowledge, providers, task_files, ui
-from desman.bench_self import Latest
+from desman.bench_self import TOTAL, Latest
 from desman.config import ConfigError, open_config
 from desman.core import db, operator
 from desman.core.audit import AuditEntry, check_history, history
@@ -891,7 +891,7 @@ def print_self_checks(checks: list[Latest]) -> None:
     for check in checks:
         table.add_row(
             Text(check.model),
-            f"{verdicts[check.outcome]} · {check.solved}/{check.cases} · {check.checked_at} · v{check.version}",
+            f"{verdicts[check.outcome]} · {check.solved}/{TOTAL} · {check.checked_at} · v{check.version}",
         )
     ui.out("")
     ui.out(table)
