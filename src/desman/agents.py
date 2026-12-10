@@ -30,6 +30,7 @@ go back as "Execute subtask (tool results)", served by the same route.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import unicodedata
@@ -63,7 +64,7 @@ from desman.core.effects import archive_result, outcome, short_args, tool_result
 from desman.core.models import MAX_DELEGATED_PARTS, Kind, Subtask, SubtaskSpec, TaskSpec
 from desman.core.retry import FailureKind, Strategy
 from desman.core.store import PreemptedError
-from desman.core.tools import RUN_TOOL, TOOL_RESULTS_DIR, untrusted_file
+from desman.core.tools import RUN_TOOL, SELF_CHECK_TOOL, TOOL_RESULTS_DIR, untrusted_file
 from desman.core.workspace import PathEscapeError
 from desman.llm.base import LLM, Message, ProviderError, Request
 from desman.llm.router import CHARS_PER_TOKEN, estimated_tokens
@@ -491,7 +492,7 @@ def _execute(
                 request,
                 _Result,
                 heading=EXECUTE,
-                plain=_plain_result,
+                plain=functools.partial(_plain_result, verified=history.verified()),
                 keep=lambda r: not is_error_report(r.root) and not _echoes(r.root, prompt),
             )
         except StructuredOutputError as e:
@@ -662,6 +663,19 @@ class _ToolHistory:
         self.read_file_offered = read_file_offered
         self.replies: list[Message] = []
         self.rounds: list[list[_ToolExchange]] = []
+
+    def verified(self) -> bool:
+        """A file was written in this attempt, and the latest run or check after the last
+        write passed."""
+        passed: bool | None = None
+        for entry in reversed([entry for done in self.rounds for entry in done]):
+            if entry.call.tool in ("write_file", "edit_file") and entry.result.get("ok"):
+                return passed is True
+            output = entry.result.get("output")
+            ran = passed is None and entry.call.tool in (RUN_TOOL, SELF_CHECK_TOOL)
+            if ran and isinstance(output, dict):  # the latest one decides
+                passed = output.get("exit_code") == 0
+        return False
 
     def append(self, reply: dict[str, Any], calls: list[ToolCall]) -> list[Message]:
         work = self.work
@@ -1230,12 +1244,19 @@ class _CodeVerdict(_Verdict, Review):
         return data
 
 
-def _plain_result(text: str) -> _Result | None:
+def _plain_result(text: str, verified: bool = False) -> _Result | None:
+    """A reply in plain words as the result, unless it may be a botched tool call. `verified`:
+    the work is written and has passed a run, so a report may quote code (brackets, fences)."""
     stripped = text.strip()
+    unwanted = (
+        ("tool_calls", "<tool_call", '"tool"', '"args"')  # a call botched in prose
+        if verified
+        else ("{", "[", "tool_calls", '"type"')
+    )
     if (
         not stripped
-        or stripped.startswith("```")
-        or any(part in stripped for part in ("{", "[", "tool_calls", '"type"'))
+        or stripped.startswith(("```", "{", "["))
+        or any(part in stripped for part in unwanted)
     ):
         return None
     return _Result({"text": text})
