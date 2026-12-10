@@ -301,8 +301,19 @@ def test_a_database_from_before_self_changes_upgrades(tmp_path: Path) -> None:
 
 # ── The coordinator ─────────────────────────────────────────────────────────
 
-TOOLS = ["read_file", "write_file", "edit_file", "list_files", "search_code", "outline", "probe"]
-ACCESS = Access(Policy(roles={Role.EXECUTOR: RolePolicy(tools=TOOLS)}), Role.EXECUTOR)
+TOOLS = [
+    "read_file",
+    "write_file",
+    "edit_file",
+    "list_files",
+    "search_code",
+    "outline",
+    "probe",
+    "check_desman",
+]
+ACCESS = Access(
+    Policy(roles={Role.EXECUTOR: RolePolicy(tools=TOOLS)}), Role.EXECUTOR, {Permission.SHELL}
+)
 
 
 def accept(subtask: Subtask, artifact: dict[str, Any] | None) -> Review:
@@ -344,6 +355,7 @@ def _run(
     edit: dict[str, str] | None,
     *,
     self_task: bool = True,
+    tools: list[Tool[Any]] | None = None,
 ) -> tuple[str, list[Work]]:
     base = selfcode.head(repo)
     seen: list[Work] = []
@@ -371,7 +383,7 @@ def _run(
         accept,
         workspaces=tmp_path / "ws",
         access=ACCESS,
-        self_changes=SelfChanges(Registry([_probe()]), check),
+        self_changes=SelfChanges(Registry([_probe(), *(tools or [])]), check),
         sleep=clock.sleep,
     ).run(task)
     return task, seen
@@ -401,6 +413,35 @@ def test_a_refused_change_is_a_failed_attempt_with_the_reason(
     [sub] = store.list_subtasks(task)
     assert "the change was refused" in _feedback(store, sub.id)
     assert "policy.toml" in _feedback(store, sub.id)
+
+
+@pytest.mark.parametrize("passed", [True, False])
+def test_code_runs_the_tests_of_the_change(
+    store: Store, clock: FakeClock, tmp_path: Path, repo: Path, passed: bool
+) -> None:
+    ran: list[list[str]] = []
+
+    def run(args: selfcode.CheckArgs, workspace: Workspace) -> dict[str, Any]:
+        ran.append(args.paths)
+        return {"passed": passed, "output": "1 failed: test_greet"}
+
+    check = Tool(
+        name="check_desman",
+        description="checks",
+        args=selfcode.CheckArgs,
+        permission=Permission.SHELL,
+        run=run,
+    )
+    edit = {
+        "repo/src/desman/greet.py": "x = 1\n",
+        "repo/tests/test_greet.py": "def test_greet() -> None: ...\n",
+    }
+    task, _ = _run(store, clock, tmp_path, repo, edit, tools=[check])
+    assert ran == [["tests/test_greet.py"]]  # the executor never called it: code did
+    assert (store.task_status(task) is TaskStatus.DONE) is passed
+    if not passed:
+        [sub] = store.list_subtasks(task)
+        assert "1 failed: test_greet" in _feedback(store, sub.id)
 
 
 def test_a_result_without_a_change_is_not_handed_in(

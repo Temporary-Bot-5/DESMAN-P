@@ -38,6 +38,7 @@ import functools
 import hashlib
 import json
 import math
+import re
 import sqlite3
 import time
 from collections.abc import Callable
@@ -94,7 +95,16 @@ from desman.core.store import (
     StaleStateError,
     Store,
 )
-from desman.core.tools import RUN_TOOL, Registry, Tool, Toolbox, ToolResult, builtin_registry
+from desman.core.tools import (
+    RUN_TOOL,
+    SELF_CHECK_TOOL,
+    Registry,
+    Tool,
+    Toolbox,
+    ToolCall,
+    ToolResult,
+    builtin_registry,
+)
 from desman.core.workspace import PathEscapeError, Workspace, workspace_root_for
 from desman.llm.base import LLM, ProviderError, among, guard_model_calls, noticing_unfit
 
@@ -328,6 +338,11 @@ class Work(BaseModel):
 Executor = Callable[[Work], Outcome]
 SELF_CHANGE_KEY = "desman_change"
 """Where code puts what a self-change task changed in its result (never the model's word)."""
+SELF_FOLDER = "repo"
+"""Where in a self-change task's workspace the copy of DESMAN is."""
+SELF_TEST_FILE = re.compile(r"tests/(?:.+/)?test_\w+\.py")
+SELF_TEST_SECONDS = 240
+"""Less than the lease the check's heartbeat starts."""
 
 
 @dataclass(frozen=True)
@@ -974,6 +989,12 @@ class Coordinator:
             base = self.store.self_base(subtask.task_id)
             if base is not None:
                 outcome = self._self_checked(base, tools.workspace, outcome)
+                if isinstance(outcome, Success):
+                    try:
+                        outcome = self._self_tested(tools, outcome)
+                    except StaleStateError:
+                        self._discard(subtask, "lease lost before the tests", events)
+                        return
         if (
             isinstance(outcome, Failure)
             and outcome.kind is FailureKind.QUALITY
@@ -1034,6 +1055,38 @@ class Coordinator:
                 "in a summary of it",
             )
         return Success(content={**outcome.content, SELF_CHANGE_KEY: found.result})
+
+    def _self_tested(self, tools: Toolbox, outcome: Success) -> Success | Failure:
+        """Code, not the model, runs the tests the change added or touched: a reviewer only
+        reads what the executor says about them. Skipped where `check_desman` may not run (the
+        person's commands switch, no sandbox): the model could not run it either."""
+        tests = [
+            path
+            for path in outcome.content[SELF_CHANGE_KEY]["files"]
+            if SELF_TEST_FILE.fullmatch(path)
+            and (tools.workspace.root / SELF_FOLDER / path).is_file()  # not a deleted one
+        ]
+        if not tests or tools.refusal(SELF_CHECK_TOOL) is not None:
+            return outcome
+        for start in range(0, len(tests), 32):  # check_desman takes 32 paths at most
+            args = {
+                "check": "pytest",
+                "paths": tests[start : start + 32],
+                "timeout": SELF_TEST_SECONDS,
+            }
+            done = tools.call(ToolCall(tool=SELF_CHECK_TOOL, args=args))
+            if not done.ok or not isinstance(done.output, dict):
+                return Failure(
+                    kind=FailureKind.TRANSIENT,
+                    reason=f"the change's tests could not run: {done.error}",
+                )
+            if not done.output.get("passed"):
+                return Failure(
+                    kind=FailureKind.QUALITY,
+                    reason="the tests of the change fail; fix them and run check_desman again:\n"
+                    + str(done.output.get("output", ""))[-1500:],
+                )
+        return outcome
 
     def _toolbox(
         self,

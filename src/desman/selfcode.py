@@ -39,14 +39,14 @@ from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from desman.core.coordinator import SelfChanges, SelfCheck
+from desman.core.coordinator import SELF_FOLDER, SelfChanges, SelfCheck
 from desman.core.models import Kind, Priority, SubtaskSpec, TaskSpec
 from desman.core.policy import Permission
 from desman.core.sandbox import SANDBOX_PATH, Limits, Sandbox, SandboxUnavailable
 from desman.core.tools import OUTLINE, SEARCH_CODE, SELF_CHECK_TOOL, Registry, Tool, ToolError
 from desman.core.workspace import Workspace, check_path
 
-FOLDER: Final = "repo"
+FOLDER: Final = SELF_FOLDER
 """Where the copy is in the task's workspace (`task_files.COPY_FOLDER` leaves it out of lists)."""
 DIFF_FILE: Final = "change.diff"
 """Where the accepted change is written for the person (beside the copy, not in it)."""
