@@ -151,12 +151,40 @@ def _validate(reply: Completion, schema: type[T]) -> tuple[T, str] | tuple[None,
         reply.finish_reason == "length"
     )
     data = json_object(reply.text)
+    if data is None and reply.finish_reason == "stop":  # never a reply cut off by the limit
+        data = json_object(_closed(reply.text))
     if data is None:
         return None, f"The reply is not a JSON object.{cut}"
     try:
         return schema.model_validate(data), ""
     except ValidationError as e:
         return None, f"The JSON object does not match the schema:\n{_problems(e)}{cut}"
+
+
+def _closed(text: str) -> str:
+    """A reply that is one JSON object but for missing closing brackets, with them put in (a
+    live model left out one `}` of a write_file call and had to send the whole file again).
+    Anything else, a string left open included, comes back as it is."""
+    stripped = text.strip()
+    if not stripped.startswith("{"):
+        return text
+    out: list[str] = []
+    stack: list[str] = []
+    quoted = escaped = False
+    for char in stripped:
+        if quoted:
+            escaped, quoted = char == "\\" and not escaped, char != '"' or escaped
+        elif char == '"':
+            quoted = True
+        elif char in "{[":
+            stack.append("}" if char == "{" else "]")
+        elif char in "}]":
+            if char not in stack:
+                return text
+            while (expected := stack.pop()) != char:
+                out.append(expected)
+        out.append(char)
+    return text if quoted else "".join(out) + "".join(reversed(stack))
 
 
 def _problems(error: ValidationError) -> str:
