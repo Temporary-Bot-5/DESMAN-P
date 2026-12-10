@@ -184,3 +184,9 @@ No automatic applying, ever. No change of protected files through this path (the
 `protected approve` after a person's commit). No extension that runs outside the sandbox. No
 packages from PyPI inside the task (L.6, later): the project's own environment is enough to work
 on DESMAN.
+
+**SC.4d (2026-12-10).** The checks being "passed" was only the executor's word: a live
+`self check` ended done with a failing test. Code now runs pytest on the test files the change
+added or touched before the result is submitted (`Coordinator._self_tested`, through
+`check_desman`, so journaled and under `shell_execution`); a failure is a failed attempt. A
+change that touches no test file is not checked this way.
