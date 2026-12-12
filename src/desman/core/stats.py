@@ -84,6 +84,11 @@ class ModeUse:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     subtasks: int = 0
+    strong_calls: int = 0
+    strong_prompt_tokens: int = 0
+    strong_completion_tokens: int = 0
+    """The share of the calls above made by a master subtask's executor (ADR 0028: the strong
+    model's tokens); the rest is the modules'."""
 
 
 @dataclass(frozen=True)
@@ -197,8 +202,14 @@ def _tasks(conn: sqlite3.Connection, w: _Window) -> tuple[dict[str, int], dict[s
                                WHERE a.task_id = t.id AND a.to_status = 'needs_human') AS escalated,
                        COUNT(c.seq) AS calls, SUM(c.error_kind IS NOT NULL) AS failed_calls,
                        COALESCE(SUM(c.prompt_tokens), 0) AS prompt_tokens,
-                       COALESCE(SUM(c.completion_tokens), 0) AS completion_tokens
-                FROM tasks t LEFT JOIN model_calls c ON c.task_id = t.id
+                       COALESCE(SUM(c.completion_tokens), 0) AS completion_tokens,
+                       COALESCE(SUM(strong), 0) AS strong_calls,
+                       COALESCE(SUM(strong * c.prompt_tokens), 0) AS strong_prompt_tokens,
+                       COALESCE(SUM(strong * c.completion_tokens), 0) AS strong_completion_tokens
+                FROM tasks t
+                LEFT JOIN (SELECT c.*, c.role = 'executor' AND EXISTS (
+                               SELECT 1 FROM subtasks s WHERE s.id = c.subtask_id AND s.master
+                           ) AS strong FROM model_calls c) c ON c.task_id = t.id
                 WHERE {where} GROUP BY t.id""",
             args,
         )
@@ -214,7 +225,16 @@ def _tasks(conn: sqlite3.Connection, w: _Window) -> tuple[dict[str, int], dict[s
         group["tasks"] += 1
         group["done"] += status is TaskStatus.DONE
         group["subtasks"] += len(subtasks)
-        for name in ("escalated", "calls", "failed_calls", "prompt_tokens", "completion_tokens"):
+        for name in (
+            "escalated",
+            "calls",
+            "failed_calls",
+            "prompt_tokens",
+            "completion_tokens",
+            "strong_calls",
+            "strong_prompt_tokens",
+            "strong_completion_tokens",
+        ):
             group[name] += usage[task_id][name]
     return (
         {status.value: counts[status.value] for status in TaskStatus if counts[status.value]},

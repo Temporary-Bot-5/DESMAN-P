@@ -382,6 +382,7 @@ MESSAGES: dict[str, Forms] = {
     "needs human": "kullanıcının kararı gerekiyor",
     "tasks": "görevler",
     "tokens per task": "görev başına belirteç",
+    "strong tokens per task": "görev başına güçlü model belirteci",
     "tool rounds per code attempt": "kod alt görevi denemesi başına araç turu",
     "tool rounds per master attempt": "ana modülün deneme başına araç turu",
     "{calls} calls · {tokens} tokens": "{calls} çağrı · {tokens} belirteç",
