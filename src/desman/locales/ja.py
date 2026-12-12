@@ -382,6 +382,7 @@ MESSAGES: dict[str, Forms] = {
     "needs human": "人の判断が必要",
     "tasks": "タスク数",
     "tokens per task": "タスクあたりのトークン数",
+    "strong tokens per task": "タスクあたりの強いモデルのトークン数",
     "tool rounds per code attempt": "コードのサブタスクの試行あたりのツールラウンド数",
     "tool rounds per master attempt": "マスターの試行ごとのツールラウンド数",
     "{calls} calls · {tokens} tokens": "呼び出し {calls} 回 · {tokens} トークン",

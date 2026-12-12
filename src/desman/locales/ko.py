@@ -382,6 +382,7 @@ MESSAGES: dict[str, Forms] = {
     "needs human": "사람의 판단 필요",
     "tasks": "작업 수",
     "tokens per task": "작업당 토큰 수",
+    "strong tokens per task": "작업당 강한 모델 토큰 수",
     "tool rounds per code attempt": "코드 하위 작업 시도당 도구 라운드 수",
     "tool rounds per master attempt": "마스터 시도당 도구 라운드 수",
     "{calls} calls · {tokens} tokens": "호출 {calls}회 · 토큰 {tokens}개",
