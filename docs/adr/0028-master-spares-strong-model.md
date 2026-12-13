@@ -31,6 +31,9 @@ to hand over, or checks what comes back without the master reading it.
 3. **The threshold is code.** `delegation.py` (MB.3) decides from features of the task: size
    of what must be read, number of files, whether a check exists. No model decides whether to
    delegate; the master may delegate below the threshold only if the person set it.
+   Owner, 2026-12-13 (MB.5): the master keeps all its tools and is strongly advised to use
+   free modules; code tells it which models are free and offers no delegation when none is.
+   A master with web tools may delegate whatever the size of the task's files.
 4. **A brief and a short result.** A part has a goal, its inputs, and an acceptance check that
    code can run (MB.2). A module returns a short result (a summary or excerpts); its full trace
    stays in the store. The master sees the summary, never the raw output of modules, and may

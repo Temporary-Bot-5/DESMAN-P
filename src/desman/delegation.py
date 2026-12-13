@@ -16,10 +16,12 @@ OWN_FILES: Final = 5
 """Below both, the brief, the check and reading the results cost more than the work itself.
 shortcut: a first guess that sees only the task's files; MB.6 sets the numbers."""
 
+WEB_TOOLS: Final = frozenset({"web_search", "web_fetch"})
+
 
 def worth_delegating(workspace: Workspace) -> bool:
     """Whether the task's files are too much reading for the master alone. Saved pages and tool
-    results do not count: they are already read."""
+    results do not count: they are already read. A master with `WEB_TOOLS` may delegate anyway."""
     files = [path for path in workspace.files() if not untrusted_file(path)]
     return len(files) > OWN_FILES or sum(map(workspace.size, files)) > READING_BYTES
 
