@@ -697,7 +697,7 @@ def test_a_master_keeps_more_of_what_it_read(store: Store, tmp_path: Path) -> No
             f"source{number}.txt", f"fact{number} " * 1000
         )  # 6 000 chars each, past a module's 24 000 together
     reads = [
-        json.dumps({"type": "tool_call", "tool": "read_file", "args": {"path": f"source{n}.txt"}})
+        json.dumps({"tool_calls": [{"tool": "read_file", "args": {"path": f"source{n}.txt"}}]})
         for n in range(6)
     ]
     llm = FakeLLM().on("Execute", *reads, ANSWER)
