@@ -473,8 +473,10 @@ def test_mode_stats_include_calls_and_past_escalation(tmp_path: Path) -> None:
             reason="test",
         )
         record = calls.recorder(conn)
-        with calls.for_(calls.Purpose(calls.Role.EXECUTOR, task_id=master)):
+        with calls.for_(calls.Purpose(calls.Role.EXECUTOR, task_id=master, subtask_id=subtask.id)):
             record(CallRecord("p", "m", None, "p", None, 7, 4, 0, 429, "limit", None))
+        with calls.for_(calls.Purpose(calls.Role.REVIEWER, task_id=master, subtask_id=subtask.id)):
+            record(CallRecord("p", "m", None, "p", None, 5, 2, 0, 200, None, None))
         spec = TaskSpec.model_validate(
             {
                 "goal": "Housekeeping",
@@ -496,11 +498,15 @@ def test_mode_stats_include_calls_and_past_escalation(tmp_path: Path) -> None:
         "tasks": 1,
         "done": 1,
         "escalated": 1,
-        "calls": 1,
+        "calls": 2,
         "failed_calls": 1,
-        "prompt_tokens": 7,
-        "completion_tokens": 4,
+        "prompt_tokens": 12,
+        "completion_tokens": 6,
         "subtasks": 1,
+        # only the master subtask's executor is the strong model's; its reviewer is a module's
+        "strong_calls": 1,
+        "strong_prompt_tokens": 7,
+        "strong_completion_tokens": 4,
     }
     assert data["cluster"]["tasks"] == data["cluster"]["done"] == 1
     assert "Master vs cluster" in desman("stats").output

@@ -395,6 +395,7 @@ MESSAGES: dict[str, Forms] = {
     "needs human": "потрібне рішення людини",
     "tasks": "завдання",
     "tokens per task": "токенів на завдання",
+    "strong tokens per task": "токенів сильної моделі на завдання",
     "tool rounds per code attempt": "раунди інструментів на спробу підзавдання з коду",
     "tool rounds per master attempt": "раунди інструментів на спробу майстра",
     "{calls} calls · {tokens} tokens": "Виклики: {calls} · Токени: {tokens}",

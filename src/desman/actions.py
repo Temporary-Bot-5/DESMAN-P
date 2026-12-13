@@ -957,6 +957,7 @@ def print_stats(
             t("escalated"),
             t("calls per task"),
             t("tokens per task"),
+            t("strong tokens per task"),
             title=t("Master vs cluster"),
         )
         for label, mode in ((t("Master module"), master), (t("Cluster"), stats.modes["cluster"])):
@@ -967,6 +968,9 @@ def print_stats(
                 str(mode.escalated),
                 f"{mode.calls / mode.tasks:.1f}" if mode.tasks else "—",
                 f"{(mode.prompt_tokens + mode.completion_tokens) / mode.tasks:.1f}"
+                if mode.tasks
+                else "—",
+                f"{(mode.strong_prompt_tokens + mode.strong_completion_tokens) / mode.tasks:.1f}"
                 if mode.tasks
                 else "—",
             )

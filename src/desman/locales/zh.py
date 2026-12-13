@@ -382,6 +382,7 @@ MESSAGES: dict[str, Forms] = {
     "needs human": "需要人工处理",
     "tasks": "任务数",
     "tokens per task": "每任务令牌数",
+    "strong tokens per task": "每任务强模型令牌数",
     "tool rounds per code attempt": "每次代码子任务尝试的工具轮数",
     "tool rounds per master attempt": "每次主控尝试的工具轮数",
     "{calls} calls · {tokens} tokens": "{calls} 次调用 · {tokens} 个令牌",
