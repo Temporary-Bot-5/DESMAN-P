@@ -481,6 +481,8 @@ def _execute(
         can_delegate = bool(free)
         if free:
             prompt["free_modules"] = {"count": len(free), "models": free}
+    if can_delegate and context.free_workers is not None:
+        prompt["free_workers"] = context.free_workers
     rounds = code_rounds if work.subtask.kind is Kind.CODE else MAX_TOOL_ROUNDS
     if work.subtask.master and context.strategy is not Strategy.COMBINE:  # combining is short
         rounds = master_rounds
@@ -491,7 +493,8 @@ def _execute(
     if can_delegate:
         system += (
             " Your tokens are scarce; the modules' are free (free_modules, when given, lists "
-            "the models free now). You are strongly advised to delegate reading: web search, "
+            "the models free now; free_workers: idle workers that take parts at once, with 0 "
+            "they run one after another). You are strongly advised to delegate reading: web search, "
             "reading pages and long files, going through logs; ask for excerpts with quotes. "
             "Also independent pieces a small model can do well (draft one section, write one "
             "simple file). Do small things and the hard, connected work yourself. "

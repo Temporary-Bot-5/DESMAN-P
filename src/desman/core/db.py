@@ -989,6 +989,14 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     CREATE TRIGGER self_checks_no_delete BEFORE DELETE ON self_checks
         BEGIN SELECT RAISE(ABORT, 'self_checks is append-only'); END;
     """,
+    # 61 — the workers alive now, so a master knows how many could take its parts (MB.5). A row
+    # outlives a killed worker only until `seen_until`; nothing but that count reads it
+    """
+    CREATE TABLE workers (
+        owner      TEXT PRIMARY KEY,
+        seen_until TEXT NOT NULL
+    ) STRICT;
+    """,
 )
 
 SCHEMA_VERSION: Final = len(MIGRATIONS)

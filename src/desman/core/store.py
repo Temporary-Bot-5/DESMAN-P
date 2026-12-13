@@ -1072,6 +1072,32 @@ class Store:
             is not None
         )
 
+    def worker_seen(self, owner: str, seconds: float) -> None:
+        """A worker is alive for `seconds` more."""
+        with db.transaction(self.conn):
+            self.conn.execute(
+                "INSERT INTO workers (owner, seen_until) VALUES (?, ?) "
+                "ON CONFLICT (owner) DO UPDATE SET seen_until = excluded.seen_until",
+                (owner, db.to_iso(self.clock() + timedelta(seconds=seconds))),
+            )
+
+    def worker_gone(self, owner: str) -> None:
+        with db.transaction(self.conn):
+            self.conn.execute("DELETE FROM workers WHERE owner = ?", (owner,))
+
+    def free_workers(self) -> int:
+        """Workers alive now that hold no subtask and no review."""
+        now = self._now()
+        return int(
+            self.conn.execute(
+                "SELECT COUNT(*) FROM workers WHERE seen_until > ? AND owner NOT IN ("
+                "SELECT lease_owner FROM subtasks WHERE lease_owner IS NOT NULL AND lease_until > ? "
+                "UNION SELECT review_owner FROM subtasks "
+                "WHERE review_owner IS NOT NULL AND review_until > ?)",
+                (now, now, now),
+            ).fetchone()[0]
+        )
+
     def delegations(self, subtask_id: str) -> int:
         return len(self.delegation_notes(subtask_id))
 

@@ -108,6 +108,8 @@ class Context(BaseModel):
     earlier_lookups: list[dict[str, Any]] = []
     delegations: list[dict[str, Any]] = []
     delegations_left: int = 0
+    free_workers: int | None = None
+    """Idle workers beside this one, for a master that may delegate (MB.5)."""
     feedback: Feedback | None = None
     attempt: int = 1
     """1 for the first try; grows with every quality retry."""
