@@ -102,6 +102,17 @@ def _latest_start(store: Store, subtask: Subtask) -> dict[str, Any]:
     return dict(json.loads(offered[0])) if offered else {}
 
 
+def _once(newest_first: list[sqlite3.Row]) -> Iterator[sqlite3.Row]:
+    """A file read again with the same outcome is shown once, so re-reading it costs no share."""
+    seen: set[str] = set()
+    for row in newest_first:
+        if row["tool"] == "read_file" and row["state"] == "done":
+            if row["result_json"] in seen:
+                continue
+            seen.add(row["result_json"])
+        yield row
+
+
 def _selected_rows(
     store: Store,
     subtask: Subtask,
@@ -172,8 +183,13 @@ def evidence(
     if subtask.inputs and not used_inputs:
         items.append(("inputs", subtask.inputs))
     items += [("dependency", d) for d in dependencies]
-    items += [("call", row) for row in rows]
-    items += [("earlier_call", row) for row in earlier_rows]
+    items += [("call", row) for row in _once(rows[::-1])][::-1]
+    shown = {row["result_json"] for row in rows}
+    items += [
+        ("earlier_call", row)
+        for row in _once(earlier_rows)  # newest first
+        if row["tool"] != "read_file" or row["result_json"] not in shown
+    ]
     files, used_attempt_start = _written_files([*rows, *earlier_rows], workspace, store, subtask)
     if used_attempt_start and files:
         out["written_files_timing"] = (

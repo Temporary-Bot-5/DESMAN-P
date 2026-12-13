@@ -42,6 +42,7 @@ from desman.agents import (
     CODE_TOOL_ROUNDS,
     MASTER_TOOL_ROUNDS,
     MAX_TOOL_ROUNDS,
+    evidence_budget,
     llm_executor,
     llm_reviewer,
 )
@@ -1960,12 +1961,15 @@ def _coordinator(
     # A step may not outlast what holds the subtask while it waits: a slow local model gets a
     # longer lease and review reservation (each only as long as needed, since a longer one
     # delays taking over the work of a run that died elsewhere).
+    reviewer = models.for_(calls.Role.REVIEWER)
     return Coordinator(
         store,
         _executor(models, store, read_tuning or (lambda: tuning), master_check=master_check),
         llm_reviewer(
-            models.for_(calls.Role.REVIEWER),
-            evidence=functools.partial(evidence, store, knowledge=knowledge),
+            reviewer,
+            evidence=lambda subtask: evidence(
+                store, subtask, evidence_budget(reviewer, subtask), knowledge=knowledge
+            ),
             dependencies=store.dependency_results,
             was_decomposed=store.was_decomposed,
             test_context=functools.partial(_review_test_context, store) if review_tests else None,

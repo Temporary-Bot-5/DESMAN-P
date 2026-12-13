@@ -11,7 +11,13 @@ from pydantic import JsonValue
 
 from conftest import FakeClock
 from desman import actions, commands, runs, ui
-from desman.agents import EXECUTE, PART_SUMMARY_CHARS, REVIEW, llm_executor, llm_reviewer
+from desman.agents import (
+    EXECUTE,
+    PART_SUMMARY_CHARS,
+    REVIEW,
+    llm_executor,
+    llm_reviewer,
+)
 from desman.chat import Chat, _commands
 from desman.cli import continued
 from desman.config import open_config
