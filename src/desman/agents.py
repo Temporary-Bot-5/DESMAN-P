@@ -60,7 +60,13 @@ from desman.core.coordinator import (
     review_test_modules_skipped,
     review_tests_enabled,
 )
-from desman.core.effects import archive_result, outcome, short_args, tool_result_file
+from desman.core.effects import (
+    EVIDENCE_TOKENS,
+    archive_result,
+    outcome,
+    short_args,
+    tool_result_file,
+)
 from desman.core.models import CHECK_KEY, MAX_DELEGATED_PARTS, Kind, Subtask, SubtaskSpec, TaskSpec
 from desman.core.retry import FailureKind, Strategy
 from desman.core.store import PreemptedError
@@ -99,6 +105,8 @@ MASTER_RESULT_BUDGET = 120_000
 """A master reads a whole goal's material: with less it re-read its files until it ran out of
 rounds (MB.5 measurement, 2026-12-13)."""
 TOOL_RESULT_PREVIEW = 2_000
+REVIEW_PROMPT_TOKENS: Final = 8_000
+"""Kept free of evidence in a review request: its rules, the goal and the result."""
 LAST_TOOL_ROUND = (
     "\nThis was the last allowed tool round. Your next reply must be the "
     "result (or an error object), with no more tool calls."
@@ -686,6 +694,17 @@ def _history_budget(model: LLM, request: Request, most: int) -> int:
         return TOOL_RESULT_BUDGET
     room = (limit - estimated_tokens(request)) * CHARS_PER_TOKEN
     return max(TOOL_RESULT_FOLD_CHARS, min(most, room))
+
+
+def evidence_budget(model: LLM, subtask: Subtask) -> int:
+    """Tokens of evidence for the review of `subtask`. A master read a whole goal's material:
+    shown scraps of it, the reviewer took right answers for made up (MB.5 measurement)."""
+    largest = getattr(model, "largest_request", None)
+    limit = largest() if subtask.master and callable(largest) else None
+    if not isinstance(limit, int):
+        return EVIDENCE_TOKENS
+    most = MASTER_RESULT_BUDGET // CHARS_PER_TOKEN
+    return max(EVIDENCE_TOKENS, min(most, limit - REVIEW_PROMPT_TOKENS))
 
 
 FILE_TOOLS: Final = frozenset({"read_file", "write_file", "edit_file"})
