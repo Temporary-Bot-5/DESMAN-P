@@ -49,9 +49,9 @@ _TOPICS = (
         "master",
         "the whole goal given to one strong model (master module), not split",
         "`/run --master GOAL` gives the whole goal to one qualified model, with up to "
-        "24 tool rounds per attempt by default (8–48 with `/tuning --master-rounds N`). In chat, ask for one agent or type /master on (see "
-        "`/master`) to enable master mode for this session until the chat ends. The master "
-        "may delegate parts to the cluster and resumes with "
+        "24 tool rounds per attempt by default (8–48 with `/tuning --master-rounds N`). In chat, ask for one agent or type /master on "
+        "to enable master mode for this session until the chat ends. The master "
+        "may delegate parts to the cluster when it has over 5 files or 80 KB, and resumes with "
         "their results (a long one from a file). If it keeps failing, its work may be "
         "split for the cluster (unless it must run code or already delegated). Long attached "
         "documents are read in parts by the cluster. Qualified models: those the catalog "
@@ -62,7 +62,7 @@ _TOPICS = (
         "quota, uses default workflow limits and reports passed, failed or unfinished (try later). "
         "`/master admit PROVIDER/MODEL` needs a current passing check with default limits for a new admission. "
         "`/master revoke PROVIDER/MODEL` excludes even a catalog model. An admitted local "
-        "model needs no tuning preference. All masters need enough context and no per-request cap. "
+        "model needs no tuning preference. All need enough context and no per-request cap. "
         "When the interlocutor proposes a task that must run code or use a master, DESMAN checks "
         "protected files before prompting. The prompt shows the title and full goal. "
         "Tool access warnings appear after confirmation. "
