@@ -382,9 +382,9 @@ def _execute(
                 saved = work.tools.workspace.write(path, d.whole)
             except (OSError, PathEscapeError):
                 continue  # the master keeps what the budget gave it
-            shown.update(
-                result=truncate(d.whole, PART_SUMMARY_CHARS), truncated=True, full_result=saved
-            )
+            # never more than the budget had already given it
+            chars = min(PART_SUMMARY_CHARS, len(d.content) if d.truncated else PART_SUMMARY_CHARS)
+            shown.update(result=truncate(d.whole, chars), truncated=True, full_result=saved)
     prompt = {
         "subtask": context.description,
         "acceptance_criteria": context.acceptance_criteria,
