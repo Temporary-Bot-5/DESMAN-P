@@ -13,11 +13,11 @@
 "core/policy.py" = "c14fa2d33388f06f2eebb2070e12b1dd87504e2f70e274011a543a82e4501a71"
 "core/tools.py" = "70ac5f9886b078ed32187334b87cbf43682bcbb04f1d8ff470023e934bce9147"
 "core/coordinator.py" = "d81f7c94a4ddca56e325cae651e7d949a96bb81cae4d42265ba827251889ea65"
-"runs.py" = "4f12544179ca723ae84ac65c845774ff5b1f583ef3790ef120edf54378c9c3e6"
+"runs.py" = "20db4fc75c15776ee286056e238735829b615ae84bb790f81c7e7aba55a0c115"
 "core/web.py" = "21dc980b5b2122d387a8b72ed28227eedd6db684a2ebb32790c469ff94a30f9c"
 "core/webguard.py" = "ac1ad60cdfb9f9bcd23949c9ec767c34438e4cb4c04840bd6b6afb7e4125474a"
 # The reviewer (and the executor it judges).
-"agents.py" = "d31528d35ac18b768c727941320fba3b1f4d89ad6df726dae01106dda5b53852"
+"agents.py" = "e0556bc5362b50955df0143534fe8a51cdaae23afed017cb0b8eb8718d67ea65"
 # Security rules: the sandbox for generated code, the workspace guard for files.
 "core/sandbox.py" = "0cd0c58501c7ef17f6ebeb461a71921dd88748263cd420fe7b1bd7d0caf5d61c"
 "core/seccomp.py" = "ad8bdca57118b7f2af27ad445525f8182d6ae7918c6e4ed79ec7aa9c0e3ef93a"

@@ -51,7 +51,7 @@ _TOPICS = (
         "`/run --master GOAL` gives the whole goal to one qualified model, with up to "
         "24 tool rounds per attempt by default (8–48 with `/tuning --master-rounds N`). In chat, ask for one agent or type /master on "
         "to enable master mode for this session until the chat ends. The master "
-        "may delegate parts to the cluster when it has over 5 files or 80 KB, and resumes with "
+        "may delegate to free modules (web work, or over 5 files or 80 KB), and resumes with "
         "their results (a long one from a file); code checks asked quotes and fields, a part "
         "gets two attempts. If it keeps failing, its work may be "
         "split for the cluster (unless it must run code or already delegated). Long attached "

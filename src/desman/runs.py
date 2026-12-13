@@ -52,7 +52,7 @@ from desman.config import (
     Tuning,
     open_config,
 )
-from desman.core import calls, holds, protected
+from desman.core import calls, db, holds, protected
 from desman.core import choices as module_choices
 from desman.core.context import DEFAULT_BUDGET_TOKENS, Knowledge
 from desman.core.coordinator import (
@@ -1867,6 +1867,33 @@ NO_MASTER = (
 """Why a master subtask waits for the person when nobody can be its master (audit, English)."""
 
 
+def free_modules(models: Models, store: Store, work: Work) -> list[str] | None:
+    """The executor's models a master's parts could go to now (MB.5): not the master's own, not
+    waiting out a limit, not working on another subtask. None: unknown (a fake).
+    shortcut: models, not worker processes (none are registered); count those once they are."""
+    with calls.for_(calls.Purpose(calls.Role.EXECUTOR, task_id=work.subtask.task_id)):
+        labels: list[str] = []
+        for llm in (models.llm, *(main for main, _ in models.kinds.values())):
+            chain = llm.current() if isinstance(llm, Scoped) else llm
+            choices = getattr(chain, "choices", None)
+            if choices is None:
+                return None
+            labels += [c.label for c in choices]
+    master = models.master_status().choice
+    taken = {master.label} if master else set()
+    taken.update(
+        row[0]
+        for row in store.conn.execute(
+            "SELECT scope FROM rate_buckets WHERE blocked_until > ? UNION "
+            "SELECT m.provider || '/' || m.model FROM subtasks s "
+            "JOIN model_calls m ON m.subtask_id = s.id "
+            "WHERE s.status = 'running' AND s.id != ?",
+            (db.to_iso(store.clock()), work.subtask.id),
+        )
+    )
+    return [label for label in dict.fromkeys(labels) if label not in taken]
+
+
 def _executor(
     models: Models,
     store: Store,
@@ -1898,6 +1925,7 @@ def _executor(
             master_rounds=tuned(tuning, "master_rounds"),
             code_rounds=tuned(tuning, "code_rounds"),
             allow_delegation=not master_check,
+            free_modules=functools.partial(free_modules, models, store),
         )(work)
 
     return execute

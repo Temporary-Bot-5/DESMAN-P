@@ -66,7 +66,7 @@ from desman.core.retry import FailureKind, Strategy
 from desman.core.store import PreemptedError
 from desman.core.tools import RUN_TOOL, SELF_CHECK_TOOL, TOOL_RESULTS_DIR, untrusted_file
 from desman.core.workspace import PathEscapeError
-from desman.delegation import worth_delegating
+from desman.delegation import WEB_TOOLS, worth_delegating
 from desman.llm.base import LLM, Message, ProviderError, Request
 from desman.llm.router import CHARS_PER_TOKEN, estimated_tokens
 from desman.llm.structured import StructuredOutputError, complete_json
@@ -324,6 +324,7 @@ def llm_executor(
     master_rounds: int = MASTER_TOOL_ROUNDS,
     code_rounds: int = CODE_TOOL_ROUNDS,
     allow_delegation: bool = True,
+    free_modules: Callable[[Work], list[str] | None] | None = None,
     by_kind: Mapping[Kind, tuple[LLM, LLM | None]] | None = None,
     format_final: bool = True,
     clock: Callable[[], datetime] | None = None,
@@ -331,9 +332,10 @@ def llm_executor(
 ) -> Executor:
     """`other` serves the attempts whose strategy is another model (if None, `llm` does).
     `by_kind`: the main and other models for subtasks of a kind; a kind not in it asks `llm`
-    and `other`. `format_final=False` preserves the network crew's data contracts. `tz`: the
-    zone of the date models are told (None: this machine's; UTC for desman-global jobs, which
-    other nodes recheck)."""
+    and `other`. `free_modules`: the models a master's parts could go to now (None: unknown,
+    a fake); with none it is not offered delegation. `format_final=False` preserves the network
+    crew's data contracts. `tz`: the zone of the date models are told (None: this machine's; UTC
+    for desman-global jobs, which other nodes recheck)."""
 
     def execute(work: Work) -> Success | Failure | Delegation:
         return _execute(
@@ -343,6 +345,7 @@ def llm_executor(
             master_rounds=master_rounds,
             code_rounds=code_rounds,
             allow_delegation=allow_delegation,
+            free_modules=free_modules,
             format_final=format_final,
             tz=tz,
         )
@@ -358,6 +361,7 @@ def _execute(
     master_rounds: int,
     code_rounds: int,
     allow_delegation: bool,
+    free_modules: Callable[[Work], list[str] | None] | None = None,
     clock: Callable[[], datetime] | None = None,
     format_final: bool = True,
     tz: tzinfo | None = None,
@@ -466,8 +470,17 @@ def _execute(
         and work.subtask.master
         and context.strategy is not Strategy.COMBINE
         and context.delegations_left > 0
-        and worth_delegating(work.tools.workspace)
+        # reading the web costs the master as much as long files do (MB.5)
+        and (
+            any(tool["name"] in WEB_TOOLS for tool in tools)
+            or worth_delegating(work.tools.workspace)
+        )
     )
+    free = free_modules(work) if can_delegate and free_modules is not None else None
+    if free is not None:
+        can_delegate = bool(free)
+        if free:
+            prompt["free_modules"] = {"count": len(free), "models": free}
     rounds = code_rounds if work.subtask.kind is Kind.CODE else MAX_TOOL_ROUNDS
     if work.subtask.master and context.strategy is not Strategy.COMBINE:  # combining is short
         rounds = master_rounds
@@ -477,9 +490,12 @@ def _execute(
         rounds = max(rounds, SELF_TOOL_ROUNDS)
     if can_delegate:
         system += (
-            " You may delegate independent pieces a small model can do well (look up one "
-            "thing, draft one section, write one simple file). Do the hard, connected work "
-            'yourself. To delegate, reply {"type": "delegate", "note": "...", "parts": '
+            " Your tokens are scarce; the modules' are free (free_modules, when given, lists "
+            "the models free now). You are strongly advised to delegate reading: web search, "
+            "reading pages and long files, going through logs; ask for excerpts with quotes. "
+            "Also independent pieces a small model can do well (draft one section, write one "
+            "simple file). Do small things and the hard, connected work yourself. "
+            'To delegate, reply {"type": "delegate", "note": "...", "parts": '
             '[{"description": "...", "acceptance_criteria": "...", "kind"?: "text|code|analysis", '
             '"depends_on"?: [0], "quotes"?: true, "keys"?: ["name"]}]}. Use zero-based indices '
             "for dependencies among parts. Code checks a part before its reviewer: quotes (it "

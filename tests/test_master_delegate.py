@@ -625,3 +625,32 @@ def test_a_part_cannot_quote_what_a_model_wrote_and_zero_fills_a_field(
         assert unmet({"quotes": True}, {"text": invented}, texts)
     assert unmet({"keys": ["count"]}, {"count": 0}, []) is None
     assert unmet({"keys": ["count"]}, {"count": ""}, [])
+
+
+@pytest.mark.parametrize(("free", "offered"), [(["groq/small"], True), ([], False), (None, True)])
+def test_delegation_needs_a_free_module(
+    store: Store, tmp_path: Path, free: list[str] | None, offered: bool
+) -> None:
+    work = work_of(store, tmp_path, master_plan("Read it all"))
+    much_to_read(work.tools.workspace)
+    llm = FakeLLM().on("Execute", ANSWER)
+    context = work.context.model_copy(update={"delegations_left": 1})
+    work = work.model_copy(update={"context": context})
+    llm_executor(llm, free_modules=lambda _work: free)(work)
+    system, prompt = llm.calls[0].messages[0].content, payload(llm.calls[0])
+    assert ("strongly advised to delegate" in system) is offered
+    assert prompt.get("free_modules") == ({"count": len(free), "models": free} if free else None)
+
+
+def test_free_modules_leaves_out_limited_and_master_models(store: Store, tmp_path: Path) -> None:
+    config = make_config(api_keys={"GROQ_API_KEY": GROQ})
+    models = runs.models(config, store.conn)
+    work = work_of(store, tmp_path, master_plan("Read it all"))
+    first, *rest = runs.free_modules(models, store, work) or []
+    assert rest
+    store.conn.execute(
+        "INSERT INTO rate_buckets (scope, tokens, updated_at, blocked_until) "
+        "VALUES (?, 0, '2000-01-01', '9999-01-01')",
+        (first,),
+    )
+    assert runs.free_modules(models, store, work) == rest
