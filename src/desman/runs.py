@@ -629,6 +629,9 @@ class Scoped(router.Fallback):
     def last_call(self) -> router.LastCall:
         return self.last.last_call if self.last is not None else router.LastCall()
 
+    def largest_request(self) -> int | None:
+        return self.current().largest_request()
+
     @property
     def has_untried(self) -> bool:
         return self.last is not None and self.last.has_untried
@@ -1868,7 +1871,7 @@ NO_MASTER = (
 
 
 def free_modules(models: Models, store: Store, work: Work) -> list[str] | None:
-    """The executor's models a master's parts could go to now (MB.5): not the master's own, not
+    """The executor's models a master's parts could go to now (MB.5): not one a master may be, not
     waiting out a limit, not working on another subtask. None: unknown (a fake).
     shortcut: models, not worker processes (none are registered); count those once they are."""
     with calls.for_(calls.Purpose(calls.Role.EXECUTOR, task_id=work.subtask.task_id)):
@@ -1879,8 +1882,13 @@ def free_modules(models: Models, store: Store, work: Work) -> list[str] | None:
             if choices is None:
                 return None
             labels += [c.label for c in choices]
-    master = models.master_status().choice
-    taken = {master.label} if master else set()
+    # whichever of the master-qualified models serves the master, none of them is a module's
+    status = models.master_status()
+    taken = {status.choice.label} if status.choice else set()
+    if status.models:
+        chain = status.models[0]
+        chain = chain.current() if isinstance(chain, Scoped) else chain
+        taken.update(c.label for c in getattr(chain, "choices", ()))
     taken.update(
         row[0]
         for row in store.conn.execute(
