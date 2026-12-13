@@ -578,3 +578,34 @@ def test_only_much_reading_is_worth_delegating(
     for path, text in files.items():
         workspace.write(path, text)
     assert worth_delegating(workspace) is worth
+
+
+@pytest.mark.parametrize("honest", [True, False])
+def test_code_rejects_a_convincing_but_wrong_part_and_never_asks_a_third_time(
+    store: Store, honest: bool
+) -> None:
+    task = store.create_task(master_plan("Read the report"))
+    quoted = "Revenue fell by eleven percent in March"
+    claimed = quoted if honest else "Revenue grew by thirty percent in March"
+    wrong = json.dumps({"text": f'The report says "{claimed}".'})
+    reply = json.dumps(
+        {
+            "type": "delegate",
+            "note": NOTE,
+            "parts": [{**PARTS[0], "quotes": True}, {**PARTS[1], "keys": ["text"]}],
+        }
+    )
+    llm = FakeLLM().on(EXECUTE, reply, wrong, wrong if not honest else ANSWER, ANSWER)
+    reviewer = llm_reviewer(FakeLLM().on(REVIEW, ACCEPT, repeat_last=True))
+    coordinator = Coordinator(store, llm_executor(llm), reviewer)
+    workspace = Workspace(coordinator.workspaces, task)
+    much_to_read(workspace)
+    workspace.write("report.txt", f"{quoted}.")
+    status = coordinator.run(task).status
+    first = store.list_subtasks(task)[1]
+    assert first.inputs["check"] == {"quotes": True, "keys": []}
+    if honest:
+        assert status is TaskStatus.DONE and first.attempts.quality == 0
+    else:
+        assert first.status is S.NEEDS_HUMAN and first.attempts.quality == 2
+        assert len(calls(llm, EXECUTE)) == 3

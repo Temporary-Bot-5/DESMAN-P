@@ -739,7 +739,11 @@ class Store:
             if review_tests is not None:
                 self.note(subtask_id, actor, "review_tests", review_tests)
             current = self.get_subtask(subtask_id)
-            decision = decide(kind, current.attempts, self.policy(current.task_id))
+            policy = self.policy(current.task_id)
+            if current.parent_id is not None and self.delegations(current.parent_id):
+                # ADR 0028: a delegated part that fails twice is not tried a third time
+                policy = policy.model_copy(update={"max_attempts": min(policy.max_attempts, 2)})
+            decision = decide(kind, current.attempts, policy)
             status = decision.status
             if src is S.REVIEW and kind is FailureKind.TRANSIENT and status is S.READY:
                 if paused_until is None:

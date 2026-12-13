@@ -66,7 +66,7 @@ from desman.core.retry import FailureKind, Strategy
 from desman.core.store import PreemptedError
 from desman.core.tools import RUN_TOOL, SELF_CHECK_TOOL, TOOL_RESULTS_DIR, untrusted_file
 from desman.core.workspace import PathEscapeError
-from desman.delegation import worth_delegating
+from desman.delegation import file_texts, unmet, worth_delegating
 from desman.llm.base import LLM, Message, ProviderError, Request
 from desman.llm.router import CHARS_PER_TOKEN, estimated_tokens
 from desman.llm.structured import StructuredOutputError, complete_json
@@ -481,7 +481,10 @@ def _execute(
             "thing, draft one section, write one simple file). Do the hard, connected work "
             'yourself. To delegate, reply {"type": "delegate", "note": "...", "parts": '
             '[{"description": "...", "acceptance_criteria": "...", "kind"?: "text|code|analysis", '
-            '"depends_on"?: [0]}]}. Use zero-based indices for dependencies among parts. '
+            '"depends_on"?: [0], "quotes"?: true, "keys"?: ["name"]}]}. Use zero-based indices '
+            "for dependencies among parts. Code checks a part before its reviewer: quotes (it "
+            "must quote the files word for word) and keys (result fields it must fill); a part "
+            "that fails twice waits for the person. "
             f"Give 2 to {MAX_DELEGATED_PARTS} parts and note what you did and how you will use "
             "their results. This ends the execution; the cluster does the parts, then you "
             "continue with their results among your dependencies. "
@@ -505,6 +508,9 @@ def _execute(
         rounds,
         _history_budget(model, request),
     )
+    check = work.subtask.inputs.get("check") if work.subtask.parent_id else None
+    # read before the tools run: a part must not write the text it then quotes
+    quotable = file_texts(work.tools.workspace) if check and check.get("quotes") else []
     called = False
     for _round in range(rounds + 1):
         work.heartbeat(None)
@@ -565,6 +571,14 @@ def _execute(
                 and not has_prose(content)
             ):
                 content = _final_text(model, context.final_goal, content, request)
+            if check and not is_error_report(content):
+                pages = [
+                    work.tools.workspace.read_text(path)
+                    for path in work.tools.workspace.files()
+                    if path.startswith("web/")
+                ]
+                if problem := unmet(check, content, quotable + pages):
+                    return Failure(kind=FailureKind.QUALITY, reason=problem)
             return Success(content=content)
         if _round == rounds:
             break
@@ -1303,6 +1317,8 @@ class _DelegatedPart(BaseModel):
     acceptance_criteria: str = Field(min_length=1, pattern=r"\S")
     kind: Kind = Kind.TEXT
     depends_on: list[int] = Field(default_factory=list)
+    quotes: bool = False
+    keys: list[str] = Field(default_factory=list, max_length=8)
 
 
 class _Delegate(BaseModel):
@@ -1318,9 +1334,13 @@ class _Delegate(BaseModel):
         return self
 
     def specs(self) -> list[SubtaskSpec]:
-        return [
-            SubtaskSpec.model_validate(part.model_dump(exclude_unset=True)) for part in self.parts
-        ]
+        specs = []
+        for part in self.parts:
+            data = part.model_dump(exclude_unset=True, exclude={"quotes", "keys"})
+            if part.quotes or part.keys:
+                data["inputs"] = {"check": {"quotes": part.quotes, "keys": part.keys}}
+            specs.append(SubtaskSpec.model_validate(data))
+        return specs
 
 
 class _Result(RootModel[dict[str, Any]]):
