@@ -48,7 +48,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -420,6 +420,10 @@ class WorkResult(BaseModel):
     is kept by the counters and the audit log, not here."""
 
 
+WORKER_SECONDS: Final = 60.0
+"""How long a worker counts as alive after it was last seen."""
+
+
 class Coordinator:
     def __init__(
         self,
@@ -582,8 +586,29 @@ class Coordinator:
         when it brought work itself (a job from desman-global): the worker looks again at once,
         and does not stop with it left undone."""
         result = WorkResult()
+        try:
+            self._work(result, until_idle, max_ticks, before_tick, on_tick, on_idle)
+        finally:
+            with suppress(sqlite3.Error):  # the row expires by itself
+                self.store.worker_gone(self.owner)
+        return result
+
+    def _work(
+        self,
+        result: WorkResult,
+        until_idle: bool,
+        max_ticks: int | None,
+        before_tick: Callable[[], None] | None,
+        on_tick: Callable[[WorkResult], None] | None,
+        on_idle: Callable[[], bool | None] | None,
+    ) -> None:
+        lasts = max(WORKER_SECONDS, 3 * self.poll_seconds)
+        renew = self.store.clock()
         while max_ticks is None or result.ticks < max_ticks:
             result.ticks += 1
+            if self.store.clock() >= renew:  # not a write on every poll
+                self.store.worker_seen(self.owner, lasts)
+                renew = self.store.clock() + timedelta(seconds=lasts / 2)
             executed, reviewed, preempted = self.executed, self.reviewed, self.preempted
             events: list[str] = []
             progressed = self.tick(None, events, before_tick=before_tick)
@@ -604,7 +629,6 @@ class Coordinator:
             if pause_until is not None:
                 wait = min(wait, self._seconds_until(pause_until) + 0.001)
             self.sleep(wait)
-        return result
 
     def _diagnostic_temporary(self, task_id: str | None) -> bool:
         if task_id is None or not diag.enabled():
@@ -870,6 +894,7 @@ class Coordinator:
                             {**d, "note": d["note"][:DELEGATION_NOTE_SHOWN]} for d in delegations
                         ],
                         "delegations_left": MAX_DELEGATIONS - len(delegations),
+                        "free_workers": self.store.free_workers(),
                     }
                 )
             previous_starts = self.store.execution_starts(subtask.id, journal.execution)

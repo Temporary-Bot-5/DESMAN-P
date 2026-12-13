@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import json
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 from pydantic import JsonValue
 
+from conftest import FakeClock
 from desman import actions, commands, runs, ui
 from desman.agents import EXECUTE, PART_SUMMARY_CHARS, REVIEW, llm_executor, llm_reviewer
 from desman.chat import Chat, _commands
 from desman.cli import continued
 from desman.config import open_config
-from desman.core import stats
+from desman.core import db, stats
 from desman.core.audit import check_history, history
 from desman.core.context import CHARS_PER_TOKEN
 from desman.core.coordinator import (
@@ -41,6 +43,7 @@ from desman.planner import CONTINUE, MASTER_CRITERIA, master_plan
 from desman.task_files import Given
 from helpers import make_config
 from test_continue import plan_of
+from test_db import _db_at_version
 from test_interlocutor import calls, payload
 from test_master import GROQ, work_of
 
@@ -634,11 +637,12 @@ def test_delegation_needs_a_free_module(
     work = work_of(store, tmp_path, master_plan("Read it all"))
     much_to_read(work.tools.workspace)
     llm = FakeLLM().on("Execute", ANSWER)
-    context = work.context.model_copy(update={"delegations_left": 1})
+    context = work.context.model_copy(update={"delegations_left": 1, "free_workers": 2})
     work = work.model_copy(update={"context": context})
     llm_executor(llm, free_modules=lambda _work: free)(work)
     system, prompt = llm.calls[0].messages[0].content, payload(llm.calls[0])
     assert ("strongly advised to delegate" in system) is offered
+    assert prompt.get("free_workers") == (2 if offered else None)
     assert prompt.get("free_modules") == ({"count": len(free), "models": free} if free else None)
 
 
@@ -654,3 +658,33 @@ def test_free_modules_leaves_out_limited_and_master_models(store: Store, tmp_pat
         (first,),
     )
     assert runs.free_modules(models, store, work) == rest
+
+
+def test_free_workers_are_the_alive_ones_holding_nothing(store: Store, clock: FakeClock) -> None:
+    store.clock = clock
+    store.create_task(master_plan("Read it all"))
+    busy = store.claim("busy")
+    assert busy
+    store.worker_seen("busy", 60)
+    store.worker_seen("idle", 60)
+    assert store.free_workers() == 1
+    store.worker_gone("idle")
+    assert store.free_workers() == 0
+    store.worker_seen("idle", 60)
+    clock.sleep(61)
+    assert store.free_workers() == 0
+
+
+def test_migration_adds_the_workers_table(tmp_path: Path) -> None:
+    path = tmp_path / "old.db"
+    _db_at_version(path, db.SCHEMA_VERSION - 1).close()
+    with closing(db.open_db(path)) as conn:
+        Store(conn).worker_seen("w", 60)
+        assert Store(conn).free_workers() == 1
+
+
+def test_work_registers_the_worker_and_leaves(store: Store) -> None:
+    seen: list[int] = []
+    crew = Coordinator(store, lambda _work: Success(content={}), llm_reviewer(FakeLLM()))
+    crew.work(until_idle=True, on_idle=lambda: seen.append(store.free_workers()))
+    assert seen == [1] and store.free_workers() == 0
