@@ -87,8 +87,8 @@ class ModeUse:
     strong_calls: int = 0
     strong_prompt_tokens: int = 0
     strong_completion_tokens: int = 0
-    """The share of the calls above made by a master subtask's executor (ADR 0028: the strong
-    model's tokens); the rest is the modules'."""
+    """The master's share of the calls above (the strong model's, MB.1): in a master task, all
+    but those on the subtasks delegated to modules."""
 
 
 @dataclass(frozen=True)
@@ -207,9 +207,12 @@ def _tasks(conn: sqlite3.Connection, w: _Window) -> tuple[dict[str, int], dict[s
                        COALESCE(SUM(strong * c.prompt_tokens), 0) AS strong_prompt_tokens,
                        COALESCE(SUM(strong * c.completion_tokens), 0) AS strong_completion_tokens
                 FROM tasks t
-                LEFT JOIN (SELECT c.*, c.role = 'executor' AND EXISTS (
-                               SELECT 1 FROM subtasks s WHERE s.id = c.subtask_id AND s.master
-                           ) AS strong FROM model_calls c) c ON c.task_id = t.id
+                LEFT JOIN (SELECT c.*,
+                               EXISTS (SELECT 1 FROM subtasks s
+                                       WHERE s.task_id = c.task_id AND s.master)
+                               AND NOT EXISTS (SELECT 1 FROM subtasks s
+                                               WHERE s.id = c.subtask_id AND NOT s.master)
+                               AS strong FROM model_calls c) c ON c.task_id = t.id
                 WHERE {where} GROUP BY t.id""",
             args,
         )
