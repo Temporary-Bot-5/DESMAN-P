@@ -678,7 +678,8 @@ class _ToolExchange:
 
 def _history_budget(model: LLM, request: Request, most: int) -> int:
     """Characters of tool history that still let the request reach a model that takes it:
-    whole file reads made requests too large for a small free-tier limit (Groq 413)."""
+    whole file reads made requests too large for a small free-tier limit (Groq 413). At most
+    `most`; an unknown limit keeps the small budget, so a master's is raised only when known."""
     largest = getattr(model, "largest_request", None)
     limit = largest() if callable(largest) else None
     if not isinstance(limit, int):
