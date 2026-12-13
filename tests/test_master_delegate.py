@@ -9,7 +9,7 @@ import pytest
 from pydantic import JsonValue
 
 from desman import actions, commands, runs, ui
-from desman.agents import EXECUTE, REVIEW, llm_executor, llm_reviewer
+from desman.agents import EXECUTE, PART_SUMMARY_CHARS, REVIEW, llm_executor, llm_reviewer
 from desman.chat import Chat, _commands
 from desman.cli import continued
 from desman.config import open_config
@@ -514,3 +514,37 @@ def test_continuations_keep_master_when_ready(
         assert ("continuation is planned for the cluster" in output.out + output.err) == (
             mode == "fallback"
         )
+
+
+@pytest.mark.parametrize("words", [1000, 10])
+def test_master_gets_a_summary_of_a_long_part_result_and_the_file_with_all_of_it(
+    store: Store, tmp_path: Path, words: int
+) -> None:
+    task = store.create_task(master_plan("Write an outline"))
+    long = "Fact " * words + "THE-END"
+    filed = len(long) > PART_SUMMARY_CHARS
+    llm = FakeLLM().on(EXECUTE, ANSWER)
+    ask = llm_executor(llm)
+    shown: list[str] = []
+
+    def execute(work: Work) -> Success | Failure | Delegation:
+        if not work.subtask.master:
+            return Success(content={"text": long})
+        if not work.context.delegations:
+            return Delegation(parts=parts(), note=NOTE)
+        tools = work_of(store, tmp_path, master_plan("x")).tools
+        outcome = ask(work.model_copy(update={"tools": tools}))
+        part = work.context.dependencies[0].subtask_id
+        if filed:
+            shown.append((tools.workspace.root / f".tool-results/part-{part}.json").read_text())
+        return outcome
+
+    reviewer = llm_reviewer(FakeLLM().on(REVIEW, ACCEPT, repeat_last=True))
+    assert Coordinator(store, execute, reviewer).run(task).status is TaskStatus.DONE
+    [call] = calls(llm, EXECUTE)
+    result = payload(call)["results_of_dependencies"][0]
+    assert ("THE-END" in call.prompt) is not filed
+    assert ("full_result" in result) is filed
+    if filed:
+        assert result["truncated"] and len(result["result"]) == PART_SUMMARY_CHARS
+        assert "THE-END" in shown[0]

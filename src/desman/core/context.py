@@ -17,7 +17,7 @@ import json
 from collections.abc import Callable
 from typing import Any, Final
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from desman.core.models import Subtask
 from desman.core.retry import Strategy, strategy_for
@@ -40,6 +40,8 @@ class DependencyResult(BaseModel):
     """The document path when this dependency is a top digest."""
     document_notes: bool = False
     """Whether the dependency read or combined parts of a document."""
+    part: bool = False
+    """A part this subtask split off or delegated."""
 
 
 class DependencyContext(BaseModel):
@@ -51,6 +53,8 @@ class DependencyContext(BaseModel):
     """The result itself, or a text preview of it when `truncated`."""
     truncated: bool = False
     digest: str | None = None
+    whole: str | None = Field(default=None, exclude=True)
+    """A part's full result as text: a master is shown its beginning and reads the rest."""
 
 
 class KnowledgeText(BaseModel):
@@ -238,6 +242,7 @@ def fit(
                 content=result.content if whole else truncate(text, chars),
                 truncated=not whole,
                 digest=result.digest,
+                whole=text if result.part else None,
             )
         )
     return fitted, nodes
