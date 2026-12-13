@@ -21,7 +21,8 @@ src/desman/
 │                  #   for the model, Args (Pydantic, extra forbidden), class per call (read |
 │                  #   change → Proposal shown in a window | input → hidden field / wizard);
 │                  #   config_changes() for the operator's journal
-├── delegation.py  # Whether a master may delegate: decided by the size of the task's files
+├── delegation.py  # Delegation by code: whether a master may (size of the files), and whether
+│                  #   a part's result is accepted (quotes, required fields)
 ├── agents.py      # LLM executor/reviewer behind `desman run`: retry/escalate need feedback,
 │                  #   `{"type": "error"}` = can't do it (never accepted, see coordinator)
 │                  #   executor calls tools via `{"tool_calls": [...]}` (≤8 rounds per ordinary attempt)

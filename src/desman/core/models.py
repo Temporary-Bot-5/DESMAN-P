@@ -61,6 +61,10 @@ MAX_DELEGATIONS = 2
 MAX_DELEGATED_PARTS = 6
 
 
+CHECK_KEY: Final = "delegated_check"
+"""The input holding the code check a master asked of a delegated part (MB.4). Never inherited."""
+
+
 class SubtaskSpec(BaseModel):
     description: str = Field(min_length=1)
     acceptance_criteria: str = Field(min_length=1)

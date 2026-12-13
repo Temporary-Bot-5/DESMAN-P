@@ -52,7 +52,8 @@ _TOPICS = (
         "24 tool rounds per attempt by default (8–48 with `/tuning --master-rounds N`). In chat, ask for one agent or type /master on "
         "to enable master mode for this session until the chat ends. The master "
         "may delegate parts to the cluster when it has over 5 files or 80 KB, and resumes with "
-        "their results (a long one from a file). If it keeps failing, its work may be "
+        "their results (a long one from a file); code checks asked quotes and fields, a part "
+        "gets two attempts. If it keeps failing, its work may be "
         "split for the cluster (unless it must run code or already delegated). Long attached "
         "documents are read in parts by the cluster. Qualified models: those the catalog "
         "marks (now NVIDIA Nemotron 3 Ultra, Gemini 3.8 Flash, Mistral Medium, Cohere Command "
@@ -63,9 +64,9 @@ _TOPICS = (
         "`/master admit PROVIDER/MODEL` needs a current passing check with default limits for a new admission. "
         "`/master revoke PROVIDER/MODEL` excludes even a catalog model. An admitted local "
         "model needs no tuning preference. All need enough context and no per-request cap. "
-        "When the interlocutor proposes a task that must run code or use a master, DESMAN checks "
-        "protected files before prompting. The prompt shows the title and full goal. "
-        "Tool access warnings appear after confirmation. "
+        "Before a chat task that runs code or uses a master, protected files are checked; "
+        "the prompt shows title and goal. "
+        "Access warnings follow confirmation. "
         "A ready master is required; extend and redo otherwise use the cluster with a warning. "
         "`/stats` compares the person’s master and cluster tasks.",
     ),
