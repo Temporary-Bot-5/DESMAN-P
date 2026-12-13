@@ -95,6 +95,9 @@ a large project, editing it and running its checks."""
 MAX_CALLS_PER_ROUND = 10
 TOOL_RESULT_FOLD_CHARS = 1_500
 TOOL_RESULT_BUDGET = 24_000
+MASTER_RESULT_BUDGET = 120_000
+"""A master reads a whole goal's material: with less it re-read its files until it ran out of
+rounds (MB.5 measurement, 2026-12-13)."""
 TOOL_RESULT_PREVIEW = 2_000
 LAST_TOOL_ROUND = (
     "\nThis was the last allowed tool round. Your next reply must be the "
@@ -533,7 +536,9 @@ def _execute(
         request.messages,
         any(tool["name"] == "read_file" for tool in tools),
         rounds,
-        _history_budget(model, request),
+        _history_budget(
+            model, request, MASTER_RESULT_BUDGET if work.subtask.master else TOOL_RESULT_BUDGET
+        ),
     )
     called = False
     for _round in range(rounds + 1):
@@ -671,7 +676,7 @@ class _ToolExchange:
         }
 
 
-def _history_budget(model: LLM, request: Request) -> int:
+def _history_budget(model: LLM, request: Request, most: int) -> int:
     """Characters of tool history that still let the request reach a model that takes it:
     whole file reads made requests too large for a small free-tier limit (Groq 413)."""
     largest = getattr(model, "largest_request", None)
@@ -679,7 +684,7 @@ def _history_budget(model: LLM, request: Request) -> int:
     if not isinstance(limit, int):
         return TOOL_RESULT_BUDGET
     room = (limit - estimated_tokens(request)) * CHARS_PER_TOKEN
-    return max(TOOL_RESULT_FOLD_CHARS, min(TOOL_RESULT_BUDGET, room))
+    return max(TOOL_RESULT_FOLD_CHARS, min(most, room))
 
 
 FILE_TOOLS: Final = frozenset({"read_file", "write_file", "edit_file"})

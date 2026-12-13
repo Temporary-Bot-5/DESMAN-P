@@ -688,3 +688,28 @@ def test_work_registers_the_worker_and_leaves(store: Store) -> None:
     crew = Coordinator(store, lambda _work: Success(content={}), llm_reviewer(FakeLLM()))
     crew.work(until_idle=True, on_idle=lambda: seen.append(store.free_workers()))
     assert seen == [1] and store.free_workers() == 0
+
+
+def test_a_master_keeps_more_of_what_it_read(store: Store, tmp_path: Path) -> None:
+    work = work_of(store, tmp_path, master_plan("Read it all"))
+    for number in range(3):
+        work.tools.workspace.write(f"source{number}.txt", f"fact{number} " * 2500)  # 15 000 chars
+    reads = [
+        json.dumps({"type": "tool_call", "tool": "read_file", "args": {"path": f"source{n}.txt"}})
+        for n in range(3)
+    ]
+    llm = FakeLLM().on("Execute", *reads, ANSWER)
+    llm.largest_request = lambda: 131_072  # type: ignore[attr-defined]
+    llm_executor(llm, format_final=False)(work)
+    last = "".join(message.content for message in llm.calls[-1].messages)
+    assert all(last.count(f"fact{number} ") == 2500 for number in range(3))
+
+
+def test_master_models_are_not_free_modules(store: Store, tmp_path: Path) -> None:
+    config = make_config(api_keys={"NVIDIA_API_KEY": "nvapi-test-0123456789"})
+    models = runs.models(config, store.conn)
+    work = work_of(store, tmp_path, master_plan("Read it all"))
+    assert models.master_choice is not None
+    assert models.master_choice.label not in (runs.free_modules(models, store, work) or [])
+    main = models.executor(Kind.TEXT, master=True)[0]
+    assert (getattr(main, "largest_request")() or 0) > 32_768  # noqa: B009
