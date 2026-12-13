@@ -1142,7 +1142,7 @@ class Store:
         rejected attempt.
         """
         rows = self.conn.execute(
-            """SELECT dep.id, dep.description,
+            """SELECT dep.id, dep.description, dep.parent_id IS d.subtask_id AS part,
                       json_type(dep.inputs_json, '$.document') IS NOT NULL AS document_notes,
                       CASE WHEN json_type(dep.inputs_json, '$.digest') = 'true'
                              AND json_type(dep.inputs_json, '$.document') = 'text'
@@ -1162,6 +1162,7 @@ class Store:
                 content=json.loads(r["content_json"]) if r["content_json"] else None,
                 digest=r["digest"],
                 document_notes=bool(r["document_notes"]),
+                part=bool(r["part"]),
             )
             for r in rows
         ]
