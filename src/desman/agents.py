@@ -66,6 +66,7 @@ from desman.core.retry import FailureKind, Strategy
 from desman.core.store import PreemptedError
 from desman.core.tools import RUN_TOOL, SELF_CHECK_TOOL, TOOL_RESULTS_DIR, untrusted_file
 from desman.core.workspace import PathEscapeError
+from desman.delegation import worth_delegating
 from desman.llm.base import LLM, Message, ProviderError, Request
 from desman.llm.router import CHARS_PER_TOKEN, estimated_tokens
 from desman.llm.structured import StructuredOutputError, complete_json
@@ -465,6 +466,7 @@ def _execute(
         and work.subtask.master
         and context.strategy is not Strategy.COMBINE
         and context.delegations_left > 0
+        and worth_delegating(work.tools.workspace)
     )
     rounds = code_rounds if work.subtask.kind is Kind.CODE else MAX_TOOL_ROUNDS
     if work.subtask.master and context.strategy is not Strategy.COMBINE:  # combining is short

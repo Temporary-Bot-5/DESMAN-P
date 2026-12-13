@@ -32,6 +32,8 @@ from desman.core.sessions import Role, Sessions
 from desman.core.states import SubtaskStatus as S
 from desman.core.states import TaskStatus
 from desman.core.store import StaleStateError, Store
+from desman.core.workspace import Workspace
+from desman.delegation import OWN_FILES, READING_BYTES, worth_delegating
 from desman.interlocutor import CHAT
 from desman.llm.cache import Cached
 from desman.llm.fake import FakeLLM
@@ -59,6 +61,11 @@ ACCEPT = '{"verdict": "accept"}'
 
 def parts() -> list[SubtaskSpec]:
     return [SubtaskSpec.model_validate(p) for p in PARTS]
+
+
+def much_to_read(workspace: Workspace) -> None:
+    for number in range(OWN_FILES + 1):
+        workspace.write(f"source{number}.txt", "read me")
 
 
 def delegation() -> Delegation:
@@ -98,6 +105,7 @@ def test_master_delegates_and_resumes_without_spending_a_quality_attempt(
         .on(REVIEW, ACCEPT, repeat_last=True)
     )
     coordinator = Coordinator(store, llm_executor(llm), llm_reviewer(llm))
+    much_to_read(Workspace(coordinator.workspaces, task))
     events: list[str] = []
     assert coordinator.tick(task, events)  # execute the dependency
     assert coordinator.tick(task, events)  # review the dependency and delegate
@@ -177,12 +185,14 @@ def test_resumed_master_sees_short_notes_and_the_whole_budget(store: Store) -> N
     assert sum(len(dep.content) for dep in dependencies) == budget * CHARS_PER_TOKEN
 
 
-@pytest.mark.parametrize("mode", ["available", "exhausted", "combine", "ordinary"])
+@pytest.mark.parametrize("mode", ["available", "exhausted", "combine", "ordinary", "small"])
 def test_delegate_reply_and_prompt_eligibility(store: Store, tmp_path: Path, mode: str) -> None:
     spec = master_plan("Produce the answer")
     if mode == "ordinary":
         spec.subtasks[0].master = False
     work = work_of(store, tmp_path, spec)
+    if mode != "small":
+        much_to_read(work.tools.workspace)
     context = work.context.model_copy(update={"delegations_left": int(mode != "exhausted")})
     if mode == "combine":
         context = context.model_copy(update={"strategy": Strategy.COMBINE})
@@ -207,6 +217,7 @@ def test_delegate_reply_and_prompt_eligibility(store: Store, tmp_path: Path, mod
 
 def test_delegation_is_never_cached(store: Store, tmp_path: Path) -> None:
     work = work_of(store, tmp_path, master_plan("Produce the answer"))
+    much_to_read(work.tools.workspace)
     context = work.context.model_copy(update={"delegations_left": MAX_DELEGATIONS})
     work = work.model_copy(update={"context": context})
     llm = FakeLLM().on(EXECUTE, REPLY, ANSWER)
@@ -548,3 +559,22 @@ def test_master_gets_a_summary_of_a_long_part_result_and_the_file_with_all_of_it
     if filed:
         assert result["truncated"] and len(result["result"]) == PART_SUMMARY_CHARS
         assert "THE-END" in shown[0]
+
+
+@pytest.mark.parametrize(
+    ("files", "worth"),
+    [
+        ({}, False),
+        ({"a.py": "x" * 1000}, False),
+        ({"big.txt": "x" * (READING_BYTES + 1)}, True),
+        ({f"{n}.py": "x" for n in range(OWN_FILES + 1)}, True),
+        ({f".tool-results/{n}.json": "x" * READING_BYTES for n in range(OWN_FILES + 1)}, False),
+    ],
+)
+def test_only_much_reading_is_worth_delegating(
+    tmp_path: Path, files: dict[str, str], worth: bool
+) -> None:
+    workspace = Workspace(tmp_path, "task")
+    for path, text in files.items():
+        workspace.write(path, text)
+    assert worth_delegating(workspace) is worth
