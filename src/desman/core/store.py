@@ -26,6 +26,7 @@ from desman.core import db
 from desman.core.audit import TASK_HISTORY_SQL
 from desman.core.context import DependencyResult, Feedback
 from desman.core.models import (
+    CHECK_KEY,
     MAX_DELEGATED_PARTS,
     MAX_DELEGATIONS,
     Origin,
@@ -946,7 +947,11 @@ class Store:
                         first_seq + offset,
                         part.description,
                         part.acceptance_criteria,
-                        json.dumps({**parent.inputs, **part.inputs}, ensure_ascii=False),
+                        json.dumps(
+                            {k: v for k, v in parent.inputs.items() if k != CHECK_KEY}
+                            | part.inputs,
+                            ensure_ascii=False,
+                        ),
                         parent.priority if part.priority is None else part.priority,
                         parent.kind.value
                         if note is not None and "kind" not in part.model_fields_set

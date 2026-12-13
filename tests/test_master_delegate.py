@@ -25,7 +25,7 @@ from desman.core.coordinator import (
     Success,
     Work,
 )
-from desman.core.models import MAX_DELEGATIONS, Kind, Origin, SubtaskSpec, TaskSpec
+from desman.core.models import CHECK_KEY, MAX_DELEGATIONS, Kind, Origin, SubtaskSpec, TaskSpec
 from desman.core.report import task_report
 from desman.core.retry import Strategy
 from desman.core.sessions import Role, Sessions
@@ -33,7 +33,7 @@ from desman.core.states import SubtaskStatus as S
 from desman.core.states import TaskStatus
 from desman.core.store import StaleStateError, Store
 from desman.core.workspace import Workspace
-from desman.delegation import OWN_FILES, READING_BYTES, worth_delegating
+from desman.delegation import OWN_FILES, READING_BYTES, quotable, unmet, worth_delegating
 from desman.interlocutor import CHAT
 from desman.llm.cache import Cached
 from desman.llm.fake import FakeLLM
@@ -603,9 +603,25 @@ def test_code_rejects_a_convincing_but_wrong_part_and_never_asks_a_third_time(
     workspace.write("report.txt", f"{quoted}.")
     status = coordinator.run(task).status
     first = store.list_subtasks(task)[1]
-    assert first.inputs["check"] == {"quotes": True, "keys": []}
+    assert first.inputs[CHECK_KEY] == {"quotes": True, "keys": []}
     if honest:
         assert status is TaskStatus.DONE and first.attempts.quality == 0
     else:
         assert first.status is S.NEEDS_HUMAN and first.attempts.quality == 2
         assert len(calls(llm, EXECUTE)) == 3
+
+
+def test_a_part_cannot_quote_what_a_model_wrote_and_zero_fills_a_field(
+    store: Store, tmp_path: Path
+) -> None:
+    work = work_of(store, tmp_path, master_plan("Read"))
+    workspace = work.tools.workspace
+    workspace.write("given.txt", "Revenue fell by eleven percent in March.")
+    workspace.write("web/forged.txt", "Revenue grew by thirty percent in March.")
+    texts = quotable(store, work.subtask.task_id, workspace)
+    said = '"Revenue fell by eleven percent in March"'
+    assert unmet({"quotes": True}, {"text": said}, texts) is None
+    for invented in ('"Revenue grew by thirty percent in March"', '"Выручка резко выросла"'):
+        assert unmet({"quotes": True}, {"text": invented}, texts)
+    assert unmet({"keys": ["count"]}, {"count": 0}, []) is None
+    assert unmet({"keys": ["count"]}, {"count": ""}, [])

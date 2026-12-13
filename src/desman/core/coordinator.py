@@ -74,6 +74,7 @@ from desman.core.effects import (
     workspace_files,
 )
 from desman.core.models import (
+    CHECK_KEY,
     MAX_DELEGATED_PARTS,
     MAX_DELEGATIONS,
     Kind,
@@ -106,6 +107,7 @@ from desman.core.tools import (
     builtin_registry,
 )
 from desman.core.workspace import PathEscapeError, Workspace, workspace_root_for
+from desman.delegation import quotable, unmet
 from desman.llm.base import LLM, ProviderError, among, guard_model_calls, noticing_unfit
 
 S = SubtaskStatus
@@ -985,6 +987,13 @@ class Coordinator:
                         else f"the last {RUN_TOOL} failed"
                     ) + ": run the code again and report what it printed"
                 outcome = Failure(kind=kind, reason=reason)
+        check = subtask.inputs.get(CHECK_KEY) if subtask.parent_id is not None else None
+        if check and isinstance(outcome, Success):
+            sources = (
+                quotable(self.store, subtask.task_id, tools.workspace) if check["quotes"] else []
+            )
+            if problem := unmet(check, outcome.content, sources):
+                outcome = Failure(kind=FailureKind.QUALITY, reason=problem)
         if isinstance(outcome, Success) and not is_error_report(outcome.content):
             base = self.store.self_base(subtask.task_id)
             if base is not None:
