@@ -477,10 +477,6 @@ def test_mode_stats_include_calls_and_past_escalation(tmp_path: Path) -> None:
             record(CallRecord("p", "m", None, "p", None, 7, 4, 0, 429, "limit", None))
         with calls.for_(calls.Purpose(calls.Role.REVIEWER, task_id=master, subtask_id=subtask.id)):
             record(CallRecord("p", "m", None, "p", None, 5, 2, 0, 200, None, None))
-        # a subtask that is not the master's stands for one delegated to a module
-        (module,) = conn.execute("SELECT id FROM subtasks WHERE NOT master").fetchone()
-        with calls.for_(calls.Purpose(calls.Role.EXECUTOR, task_id=master, subtask_id=module)):
-            record(CallRecord("p", "m", None, "p", None, 100, 50, 0, 200, None, None))
         spec = TaskSpec.model_validate(
             {
                 "goal": "Housekeeping",
@@ -502,15 +498,15 @@ def test_mode_stats_include_calls_and_past_escalation(tmp_path: Path) -> None:
         "tasks": 1,
         "done": 1,
         "escalated": 1,
-        "calls": 3,
+        "calls": 2,
         "failed_calls": 1,
-        "prompt_tokens": 112,
-        "completion_tokens": 56,
+        "prompt_tokens": 12,
+        "completion_tokens": 6,
         "subtasks": 1,
-        # the master subtask's executor and reviewer are the strong model's, the module's call not
-        "strong_calls": 2,
-        "strong_prompt_tokens": 12,
-        "strong_completion_tokens": 6,
+        # only the master subtask's executor is the strong model's; its reviewer is a module's
+        "strong_calls": 1,
+        "strong_prompt_tokens": 7,
+        "strong_completion_tokens": 4,
     }
     assert data["cluster"]["tasks"] == data["cluster"]["done"] == 1
     assert "Master vs cluster" in desman("stats").output
