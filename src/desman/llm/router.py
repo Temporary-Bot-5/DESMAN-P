@@ -768,15 +768,18 @@ class Fallback:
     def last_call(self) -> LastCall:
         return self._call
 
-    def largest_request(self) -> int | None:
+    def largest_request(self, *, known_only: bool = False) -> int | None:
         """The largest request, in tokens, one of these models takes (None: one has no known
-        limit). A request up to it finds a model; the executor keeps its tool history within it."""
+        limit). A request up to it finds a model; the executor keeps its tool history within it.
+        `known_only` passes over models of unknown limit (a local one not in the catalog), for a
+        caller that only ever raises its own allowance by the answer."""
         limits = []
         for _, choice in self.members:
             limit = None if choice is None else _request_limit(choice, self.conn)
-            if limit is None:
+            if limit is not None:
+                limits.append(limit)
+            elif not known_only:
                 return None
-            limits.append(limit)
         return max(limits, default=None)
 
     @property

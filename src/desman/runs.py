@@ -630,8 +630,8 @@ class Scoped(router.Fallback):
     def last_call(self) -> router.LastCall:
         return self.last.last_call if self.last is not None else router.LastCall()
 
-    def largest_request(self) -> int | None:
-        return self.current().largest_request()
+    def largest_request(self, *, known_only: bool = False) -> int | None:
+        return self.current().largest_request(known_only=known_only)
 
     @property
     def has_untried(self) -> bool:
