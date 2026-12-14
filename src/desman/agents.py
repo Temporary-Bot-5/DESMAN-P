@@ -700,7 +700,7 @@ def evidence_budget(model: LLM, subtask: Subtask) -> int:
     """Tokens of evidence for the review of `subtask`. A master read a whole goal's material:
     shown scraps of it, the reviewer took right answers for made up (MB.5 measurement)."""
     largest = getattr(model, "largest_request", None)
-    limit = largest() if subtask.master and callable(largest) else None
+    limit = largest(known_only=True) if subtask.master and callable(largest) else None
     if not isinstance(limit, int):
         return EVIDENCE_TOKENS
     most = MASTER_RESULT_BUDGET // CHARS_PER_TOKEN

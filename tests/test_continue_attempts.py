@@ -613,4 +613,6 @@ def test_tool_history_fits_the_largest_request_a_model_takes(
 def test_an_unknown_limit_leaves_the_usual_history_allowance() -> None:
     spec = catalog.Model("test-small", request_tokens=4000)
     choice = router.Choice(providers.find("groq"), spec.id, spec)
-    assert router.Fallback([(FakeLLM(), choice), (FakeLLM(), None)]).largest_request() is None
+    mixed = router.Fallback([(FakeLLM(), choice), (FakeLLM(), None)])
+    assert mixed.largest_request() is None
+    assert mixed.largest_request(known_only=True) == 4000

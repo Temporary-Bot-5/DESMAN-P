@@ -378,13 +378,13 @@ def test_a_master_review_sees_every_file_read_once(
         box.call(ToolCall(tool="read_file", args={"path": f"source{number}.txt"}))
     store.submit(claimed.id, claimed.lease_token, {"done": True})
     reviewer = FakeLLM()
-    reviewer.largest_request = lambda: 131_072  # type: ignore[attr-defined]
+    reviewer.largest_request = lambda **_: 131_072  # type: ignore[attr-defined]
     master = claimed.model_copy(update={"master": True})
     shown = evidence(store, master, evidence_budget(reviewer, master))["tool_results"]
     assert len(shown) == 6 and not any(item["truncated"] for item in shown)
     assert all(f"end{n}" in json.dumps(item) for n, item in enumerate(shown))  # call order
     assert evidence_budget(reviewer, claimed) == EVIDENCE_TOKENS  # not a master
-    reviewer.largest_request = lambda: None  # type: ignore[attr-defined]
+    reviewer.largest_request = lambda **_: None  # type: ignore[attr-defined]
     assert evidence_budget(reviewer, master) == EVIDENCE_TOKENS
 
 
