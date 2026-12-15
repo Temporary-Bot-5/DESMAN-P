@@ -129,6 +129,18 @@ def test_hidden_tests_never_reach_a_model(store: Store, monkeypatch: pytest.Monk
     assert "from_roman" in text  # the goal itself was given
 
 
+def test_master_mode_makes_each_case_one_master_task(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    judge(monkeypatch, lambda workspace, module: ReviewTestRun(ran=True, exit_code=0, passed=1))
+    bench_code.run(
+        store, "fake", ready_sandbox(monkeypatch), cases=bench_code.CASES[:1], master=True
+    )
+    [task] = store.conn.execute("SELECT id FROM tasks").fetchall()
+    [part] = store.list_subtasks(task[0])
+    assert part.master and part.description == bench_code.CASES[0].goal
+
+
 @pytest.mark.parametrize(
     ("run", "tested", "solved", "judged", "reason"),
     [
