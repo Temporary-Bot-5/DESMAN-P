@@ -42,7 +42,7 @@ from desman.core.workspace import Workspace, workspace_root_for
 from desman.llm.base import Request
 from desman.llm.fake import FakeLLM
 from desman.llm.waiting import PROVIDER_WAIT
-from desman.planner import PLAN, SPLIT, plan
+from desman.planner import PLAN, SPLIT, master_plan, plan
 
 VERSION = 1
 """Of the case set; runs of different versions are not counted together."""
@@ -687,6 +687,7 @@ def run(
     on_sandbox_pause: Callable[[float, str], None] | None = None,
     sleep: Callable[[float], None] | None = None,
     cases: tuple[CodeCase, ...] = CASES,
+    master: bool = False,
 ) -> Result:
     """Plan and work each case on `store` (a database of its own), then run its hidden tests.
     Real mode uses the person's models (`config`) and records the calls in `calls_conn`.
@@ -695,7 +696,8 @@ def run(
     per-minute limit, up to `PROVIDER_WAIT`) is waited for, announced by `on_pause` and
     `on_sandbox_pause` (`sleep`: how to wait, the coordinator's own by default); a longer
     one ends the run, as does a provider failing a task or the person turning
-    `shell_execution` off."""
+    `shell_execution` off. `master`: each case is one master task (ADR 0015) instead of a
+    planned one, to measure the master alone or with the modules (MB.6)."""
     config = config if config is not None else Config()
     # A fixed measure: the workflow's limits are the defaults, whatever the person tuned; only
     # which models and keys each role asks first are theirs (as in the master check).
@@ -744,12 +746,17 @@ def run(
         named = None if first is None else (first.provider.id, first.model)
     results: list[CaseResult] = []
     for case in cases:
-        with calls.for_(calls.Purpose(calls.Role.PLANNER)):
-            planned = plan(
-                models.for_(calls.Role.PLANNER), case.goal, limit=runs.tuned(tuning, "max_subtasks")
-            )
-        spec = runs.tuned_spec(planned.spec, tuning)
-        task_id = store.create_task(spec, details=planned.details() | {"code_bench": case.id})
+        if master:
+            spec, details = runs.tuned_spec(master_plan(case.goal), tuning), {}
+        else:
+            with calls.for_(calls.Purpose(calls.Role.PLANNER)):
+                planned = plan(
+                    models.for_(calls.Role.PLANNER),
+                    case.goal,
+                    limit=runs.tuned(tuning, "max_subtasks"),
+                )
+            spec, details = runs.tuned_spec(planned.spec, tuning), planned.details()
+        task_id = store.create_task(spec, details=details | {"code_bench": case.id})
         off[0] = False
         ran = coordinator.run(
             task_id,
