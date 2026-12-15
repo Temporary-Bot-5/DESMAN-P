@@ -28,7 +28,6 @@ from desman.core.context import DependencyResult, Feedback
 from desman.core.models import (
     CHECK_KEY,
     MAX_DELEGATED_PARTS,
-    MAX_DELEGATIONS,
     Origin,
     Priority,
     Subtask,
@@ -741,17 +740,28 @@ class Store:
                 self.note(subtask_id, actor, "review_tests", review_tests)
             current = self.get_subtask(subtask_id)
             policy = self.policy(current.task_id)
-            if current.parent_id is not None and self.delegations(current.parent_id):
-                # ADR 0028: a delegated part that fails twice is not tried a third time
-                policy = policy.model_copy(update={"max_attempts": min(policy.max_attempts, 2)})
+            part = current.parent_id is not None and self.delegations(current.parent_id) > 0
+            if part:
+                # ADR 0028: modules get two attempts, then a master model gets one
+                budget = min(policy.max_attempts, 2) + current.master
+                policy = policy.model_copy(update={"max_attempts": budget})
             decision = decide(kind, current.attempts, policy)
             status = decision.status
+            why = decision.reason
+            if (
+                part
+                and not current.master
+                and kind is FailureKind.QUALITY
+                and status is S.NEEDS_HUMAN
+            ):
+                self.conn.execute("UPDATE subtasks SET master = 1 WHERE id = ?", (subtask_id,))
+                status, why = S.READY, "the modules failed it; a master model takes it"
             if src is S.REVIEW and kind is FailureKind.TRANSIENT and status is S.READY:
                 if paused_until is None:
                     return self._count_review_interruption(
                         current,
                         decision.attempts,
-                        f"{reason}: {decision.reason}" if reason else decision.reason,
+                        f"{reason}: {why}" if reason else why,
                         details,
                         review,
                     )
@@ -763,7 +773,7 @@ class Store:
                 actor,
                 lease=lease,
                 attempts=decision.attempts,
-                reason=f"{reason}: {decision.reason}" if reason else decision.reason,
+                reason=f"{reason}: {why}" if reason else why,
                 paused_until=paused_until,
                 # `cause` is the raw reason (e.g. reviewer feedback), passed to the next attempt.
                 details={
@@ -878,13 +888,16 @@ class Store:
         note: str,
         *,
         effect_position: int | None = None,
+        rounds: int = 1,
     ) -> list[Subtask]:
         """Pause a master while its ordinary subtasks do the work it handed them."""
         if not note.strip() or len(note) > 2000:
             raise ValueError("a delegation note must have 1 to 2000 characters")
         if not 2 <= len(parts) <= MAX_DELEGATED_PARTS:
             raise ValueError(f"a delegation needs 2 to {MAX_DELEGATED_PARTS} parts")
-        return self._add_parts(subtask_id, lease, parts, note=note, effect_position=effect_position)
+        return self._add_parts(
+            subtask_id, lease, parts, note=note, effect_position=effect_position, rounds=rounds
+        )
 
     def _add_parts(
         self,
@@ -894,6 +907,7 @@ class Store:
         *,
         note: str | None = None,
         effect_position: int | None = None,
+        rounds: int = 1,
     ) -> list[Subtask]:
         TaskSpec(goal="parts", subtasks=parts)  # the same graph checks as a task
         if len(parts) < 2:
@@ -910,9 +924,8 @@ class Store:
                 or parent.parent_id is not None
                 or self.origin(parent.task_id) is not Origin.LOCAL
                 or self.was_decomposed(subtask_id)
-                or self.delegations(subtask_id) >= MAX_DELEGATIONS
             ):
-                raise ValueError("only a local, unsplit master with delegations left may delegate")
+                raise ValueError("only a local, unsplit master may delegate")
             inherited = self.dependencies(subtask_id)
             first_seq = (
                 1
@@ -927,7 +940,14 @@ class Store:
                 S.PENDING,
                 Actor.EXECUTOR,
                 lease=lease,
-                details={"parts": ids} if note is None else {"parts": ids, "note": note},
+                details={"parts": ids}
+                if note is None
+                else {
+                    "parts": ids,
+                    "note": note,
+                    "rounds": rounds,
+                    "attempt": parent.attempts.quality,
+                },
                 action="decomposed" if note is None else "delegated",
             )
             if effect_position is not None:
@@ -1109,6 +1129,19 @@ class Store:
         )
         details = (json.loads(row[0]) for row in rows)
         return [{"note": entry["note"], "parts": entry["parts"]} for entry in details]
+
+    def delegated_rounds(self, subtask_id: str, attempt: int) -> int:
+        """Tool rounds the delegations of this attempt cost: they do not come back. A person's
+        retry resets the attempts, and with them this count."""
+        row = self.conn.execute(
+            "SELECT TOTAL(json_extract(details_json, '$.rounds')) FROM audit_log "
+            "WHERE subtask_id = ? AND action = 'delegated' "
+            "AND json_extract(details_json, '$.attempt') = ? AND seq > ("
+            "SELECT COALESCE(MAX(seq), 0) FROM audit_log "
+            "WHERE subtask_id = ? AND actor = ? AND to_status = 'ready')",
+            (subtask_id, attempt, subtask_id, Actor.HUMAN.value),
+        ).fetchone()
+        return int(row[0])
 
     def parts(self, subtask_id: str) -> list[str]:
         """Ids of the parts created by splitting or delegation, in order."""
