@@ -76,7 +76,6 @@ from desman.core.effects import (
 from desman.core.models import (
     CHECK_KEY,
     MAX_DELEGATED_PARTS,
-    MAX_DELEGATIONS,
     Kind,
     Origin,
     Priority,
@@ -167,6 +166,8 @@ class Delegation(BaseModel):
 
     parts: list[SubtaskSpec] = Field(min_length=2, max_length=MAX_DELEGATED_PARTS)
     note: str = Field(min_length=1, max_length=2000, pattern=r"\S")
+    rounds: int = Field(default=1, ge=1)
+    """Tool rounds this costs the master's attempt: those used, plus one for delegating."""
 
 
 Outcome = Success | Failure | Delegation
@@ -178,7 +179,9 @@ ERROR_TYPE = "error"
 """A result `{"type": "error", "reason": ...}` is the executor saying it could not do the work."""
 REASON_EXCERPT = 300
 DELEGATION_NOTE_SHOWN = 600
-"""Characters of each earlier delegation note a resumed master is shown (≤ MAX_DELEGATIONS)."""
+"""Characters of each earlier delegation note a resumed master is shown."""
+DELEGATIONS_SHOWN = 4
+"""The latest ones: notes are outside the context budget."""
 
 
 def is_error_report(content: dict[str, Any] | None) -> bool:
@@ -891,9 +894,12 @@ class Coordinator:
                         # Outside the budget the dependencies are fitted to, so kept short:
                         # the parts' results matter more than the master's notes on them.
                         "delegations": [
-                            {**d, "note": d["note"][:DELEGATION_NOTE_SHOWN]} for d in delegations
+                            {**d, "note": d["note"][:DELEGATION_NOTE_SHOWN]}
+                            for d in delegations[-DELEGATIONS_SHOWN:]
                         ],
-                        "delegations_left": MAX_DELEGATIONS - len(delegations),
+                        "rounds_used": self.store.delegated_rounds(
+                            subtask.id, subtask.attempts.quality
+                        ),
                         "free_workers": self.store.free_workers(),
                     }
                 )
@@ -958,10 +964,13 @@ class Coordinator:
                     raise ValueError("only a local master may delegate")
                 if strategy is Strategy.COMBINE:
                     raise ValueError("this master was already split")
-                if len(delegations) >= MAX_DELEGATIONS:
-                    raise ValueError("this master has reached its delegation limit")
                 created = self.store.delegate(
-                    subtask.id, lease, outcome.parts, outcome.note, effect_position=journal.position
+                    subtask.id,
+                    lease,
+                    outcome.parts,
+                    outcome.note,
+                    effect_position=journal.position,
+                    rounds=outcome.rounds,
                 )
                 events.append(f"delegated {subtask.id} into {len(created)}")
                 return

@@ -33,12 +33,12 @@ from desman.core.coordinator import (
     Success,
     Work,
 )
-from desman.core.models import CHECK_KEY, MAX_DELEGATIONS, Kind, Origin, SubtaskSpec, TaskSpec
+from desman.core.models import CHECK_KEY, Kind, Origin, SubtaskSpec, TaskSpec
 from desman.core.report import task_report
-from desman.core.retry import Strategy
+from desman.core.retry import FailureKind, Strategy
 from desman.core.sessions import Role, Sessions
+from desman.core.states import Actor, TaskStatus
 from desman.core.states import SubtaskStatus as S
-from desman.core.states import TaskStatus
 from desman.core.store import StaleStateError, Store
 from desman.core.workspace import Workspace
 from desman.delegation import OWN_FILES, READING_BYTES, quotable, unmet, worth_delegating
@@ -142,9 +142,9 @@ def test_master_delegates_and_resumes_without_spending_a_quality_attempt(
 
     assert coordinator.run(task).status is TaskStatus.DONE
     _, initial, part_call, _, resumed = calls(llm, EXECUTE)
-    assert "Delegations left: 2" in initial.messages[0].content
-    assert "Delegations left" not in part_call.messages[0].content
-    assert "Delegations left: 1" in resumed.messages[0].content
+    assert "Tool rounds left: 24" in initial.messages[0].content
+    assert "Tool rounds left" not in part_call.messages[0].content
+    assert "Tool rounds left: 23" in resumed.messages[0].content
     resume_context = payload(resumed)
     assert resume_context["your_earlier_delegations"] == store.delegation_notes(master.id)
     assert "Fact A" in resumed.prompt and "Fact B" in resumed.prompt
@@ -194,7 +194,9 @@ def test_resumed_master_sees_short_notes_and_the_whole_budget(store: Store) -> N
     assert sum(len(dep.content) for dep in dependencies) == budget * CHARS_PER_TOKEN
 
 
-@pytest.mark.parametrize("mode", ["available", "exhausted", "combine", "ordinary", "small"])
+@pytest.mark.parametrize(
+    "mode", ["available", "exhausted", "combine", "ordinary", "small", "part", "late"]
+)
 def test_delegate_reply_and_prompt_eligibility(store: Store, tmp_path: Path, mode: str) -> None:
     spec = master_plan("Produce the answer")
     if mode == "ordinary":
@@ -202,7 +204,14 @@ def test_delegate_reply_and_prompt_eligibility(store: Store, tmp_path: Path, mod
     work = work_of(store, tmp_path, spec)
     if mode != "small":
         much_to_read(work.tools.workspace)
-    context = work.context.model_copy(update={"delegations_left": int(mode != "exhausted")})
+    # the default 24 rounds: "exhausted" leaves one, too few to delegate and use the answer
+    context = work.context.model_copy(update={"rounds_used": 23 if mode == "exhausted" else 0})
+    if mode == "part":
+        work = work.model_copy(
+            update={"subtask": work.subtask.model_copy(update={"parent_id": "parent"})}
+        )
+    if mode == "late":  # two rounds left, one spent on a tool call before delegating
+        context = context.model_copy(update={"rounds_used": 22})
     if mode == "combine":
         context = context.model_copy(update={"strategy": Strategy.COMBINE})
     malformed = '{"type":"delegate","parts":[]}'
@@ -215,9 +224,14 @@ def test_delegate_reply_and_prompt_eligibility(store: Store, tmp_path: Path, mod
             }
         )
     llm = FakeLLM().on(EXECUTE, malformed, REPLY)
+    if mode == "late":
+        look = json.dumps({"tool_calls": [{"tool": "list_files", "args": {}}]})
+        llm = FakeLLM().on(EXECUTE, look, REPLY)
     outcome = llm_executor(llm)(work.model_copy(update={"context": context}))
     assert len(llm.calls) == 2
-    assert ("Delegations left: 1" in llm.calls[0].messages[0].content) == (mode == "available")
+    assert ("Tool rounds left: 24" in llm.calls[0].messages[0].content) == (mode == "available")
+    if mode == "late":
+        assert "Tool rounds left: 2." in llm.calls[0].messages[0].content
     if mode == "available":
         assert outcome == delegation()
     else:
@@ -227,8 +241,6 @@ def test_delegate_reply_and_prompt_eligibility(store: Store, tmp_path: Path, mod
 def test_delegation_is_never_cached(store: Store, tmp_path: Path) -> None:
     work = work_of(store, tmp_path, master_plan("Produce the answer"))
     much_to_read(work.tools.workspace)
-    context = work.context.model_copy(update={"delegations_left": MAX_DELEGATIONS})
-    work = work.model_copy(update={"context": context})
     llm = FakeLLM().on(EXECUTE, REPLY, ANSWER)
     execute = llm_executor(Cached(llm, store.conn, "fake"), clock=store.clock)
     assert execute(work) == delegation()
@@ -250,19 +262,20 @@ def test_invalid_delegation_graph_fails_atomically(store: Store) -> None:
     assert check_history(store.conn, task) == []
 
 
-def test_delegation_limit_and_a_delegated_master_cannot_split(store: Store) -> None:
+def test_delegations_cost_rounds_and_a_delegated_master_cannot_split(store: Store) -> None:
     task = store.create_task(master_plan("Big goal"))
     master = store.list_subtasks(task)[0]
 
     def execute(work: Work) -> Delegation | Success:
         if work.subtask.master:
-            if store.delegations(master.id):
+            done = store.delegations(master.id)
+            assert work.context.rounds_used == 3 * done
+            if done:
                 with pytest.raises(ValueError, match="cannot be split"):
                     store.decompose(master.id, work.subtask.lease_token or "", parts())
-            if store.delegations(master.id) == MAX_DELEGATIONS:
-                with pytest.raises(ValueError, match="delegations left"):
-                    store.delegate(master.id, work.subtask.lease_token or "", parts(), NOTE)
-            return delegation()
+            if done == 3:
+                return Success(content={"text": "Done"})
+            return delegation().model_copy(update={"rounds": 3})
         return Success(content={"text": "Fact"})
 
     def no_split(work: Work) -> list[SubtaskSpec]:
@@ -274,17 +287,33 @@ def test_delegation_limit_and_a_delegated_master_cannot_split(store: Store) -> N
         llm_reviewer(FakeLLM().on(REVIEW, ACCEPT, repeat_last=True)),
         decomposer=no_split,
     )
-    assert coordinator.run(task).status is TaskStatus.NEEDS_HUMAN
-    assert len(store.parts(master.id)) == 2 * MAX_DELEGATIONS
+    assert coordinator.run(task).status is TaskStatus.DONE
+    assert len(store.parts(master.id)) == 6
     assert set(store.dependencies(master.id)) == set(store.parts(master.id))
-    first_batch, next_batch = store.delegation_notes(master.id)
+    first_batch, next_batch, _ = store.delegation_notes(master.id)
     for part in next_batch["parts"]:
         assert set(first_batch["parts"]) <= set(store.dependencies(part))
-    assert any(
-        "reached its delegation limit" in e.details.get("reason", "")
-        for e in history(store.conn, task)
-    )
     assert check_history(store.conn, task) == []
+
+
+def test_a_persons_retry_gives_the_delegation_rounds_back(store: Store) -> None:
+    task = store.create_task(master_plan("Big goal"))
+    master = store.list_subtasks(task)[0]
+
+    def execute(work: Work) -> Delegation | Success | Failure:
+        if not work.subtask.master:
+            return Success(content={"text": "Fact"})
+        if work.context.delegations:
+            return Failure(kind=FailureKind.PERMANENT, reason="stuck")
+        return delegation().model_copy(update={"rounds": 5})
+
+    coordinator = Coordinator(
+        store, execute, llm_reviewer(FakeLLM().on(REVIEW, ACCEPT, repeat_last=True))
+    )
+    assert coordinator.run(task).status is TaskStatus.NEEDS_HUMAN
+    assert store.delegated_rounds(master.id, 0) == 5
+    store.transition(master.id, S.NEEDS_HUMAN, S.READY, Actor.HUMAN)
+    assert store.delegated_rounds(master.id, 0) == 0
 
 
 def test_split_master_cannot_delegate(store: Store) -> None:
@@ -296,7 +325,6 @@ def test_split_master_cannot_delegate(store: Store) -> None:
     def execute(work: Work) -> Delegation | Success:
         if work.subtask.master:
             assert work.context.strategy is Strategy.COMBINE
-            assert work.context.delegations_left == MAX_DELEGATIONS
             with pytest.raises(ValueError, match="unsplit master"):
                 store.delegate(master.id, work.subtask.lease_token or "", parts(), NOTE)
             return delegation()
@@ -590,7 +618,7 @@ def test_only_much_reading_is_worth_delegating(
 
 
 @pytest.mark.parametrize("honest", [True, False])
-def test_code_rejects_a_convincing_but_wrong_part_and_never_asks_a_third_time(
+def test_code_rejects_a_wrong_part_and_only_a_master_gets_a_third_try(
     store: Store, honest: bool
 ) -> None:
     task = store.create_task(master_plan("Read the report"))
@@ -604,7 +632,8 @@ def test_code_rejects_a_convincing_but_wrong_part_and_never_asks_a_third_time(
             "parts": [{**PARTS[0], "quotes": True}, {**PARTS[1], "keys": ["text"]}],
         }
     )
-    llm = FakeLLM().on(EXECUTE, reply, wrong, wrong if not honest else ANSWER, ANSWER)
+    parts = (wrong, ANSWER) if honest else (wrong, wrong, wrong)
+    llm = FakeLLM().on(EXECUTE, reply, *parts, ANSWER)
     reviewer = llm_reviewer(FakeLLM().on(REVIEW, ACCEPT, repeat_last=True))
     coordinator = Coordinator(store, llm_executor(llm), reviewer)
     workspace = Workspace(coordinator.workspaces, task)
@@ -616,8 +645,8 @@ def test_code_rejects_a_convincing_but_wrong_part_and_never_asks_a_third_time(
     if honest:
         assert status is TaskStatus.DONE and first.attempts.quality == 0
     else:
-        assert first.status is S.NEEDS_HUMAN and first.attempts.quality == 2
-        assert len(calls(llm, EXECUTE)) == 3
+        assert first.status is S.NEEDS_HUMAN and first.attempts.quality == 3 and first.master
+        assert len(calls(llm, EXECUTE)) == 4
 
 
 def test_a_part_cannot_quote_what_a_model_wrote_and_zero_fills_a_field(
@@ -643,11 +672,11 @@ def test_delegation_needs_a_free_module(
     work = work_of(store, tmp_path, master_plan("Read it all"))
     much_to_read(work.tools.workspace)
     llm = FakeLLM().on("Execute", ANSWER)
-    context = work.context.model_copy(update={"delegations_left": 1, "free_workers": 2})
+    context = work.context.model_copy(update={"free_workers": 2})
     work = work.model_copy(update={"context": context})
     llm_executor(llm, free_modules=lambda _work: free)(work)
     system, prompt = llm.calls[0].messages[0].content, payload(llm.calls[0])
-    assert ("strongly advised to delegate" in system) is offered
+    assert ("You MUST use the modules first" in system) is offered
     assert prompt.get("free_workers") == (2 if offered else None)
     assert prompt.get("free_modules") == ({"count": len(free), "models": free} if free else None)
 

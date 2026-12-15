@@ -57,7 +57,6 @@ MAX_KNOWLEDGE: Final = 3
 """Nodes of the knowledge tree one subtask is given: its context is small (ADR 0009)."""
 
 
-MAX_DELEGATIONS = 2
 MAX_DELEGATED_PARTS = 6
 
 

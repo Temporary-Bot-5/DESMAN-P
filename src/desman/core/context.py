@@ -107,7 +107,8 @@ class Context(BaseModel):
     earlier_results: list[dict[str, Any]] = []
     earlier_lookups: list[dict[str, Any]] = []
     delegations: list[dict[str, Any]] = []
-    delegations_left: int = 0
+    rounds_used: int = 0
+    """Tool rounds of this attempt a master already spent before delegating."""
     free_workers: int | None = None
     """Idle workers beside this one, for a master that may delegate (MB.5)."""
     feedback: Feedback | None = None
