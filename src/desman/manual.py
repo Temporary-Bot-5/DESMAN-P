@@ -111,6 +111,7 @@ _TOPICS = (
         "default a subtask gets 5 attempts and 5 interruptions (network errors, crashes); "
         "tuning may change both. A provider's limit costs no attempt: the subtask is "
         "paused until the limit resets. Run/resume, chat and planning wait ≤15 min when every model is limited; "
+        "`desman worker --automaton` (terminal only, never the chat) retries what would wait for the person twice, then fails it, starts goals of `--queue FILE` and, every `--scout-hours`, a self-change task that ports one new idea (a diff; nothing applies itself, permissions and protected files stay the person's). "
         "after longer task pauses, use `/resume TASK` or `/worker` when the limit resets. A failure retrying cannot help (a refused key, a "
         "denied permission) goes to the person at once. Sandboxed Python review tests verify sealed reports, even for code blocks.\n"
         "DESMAN never gives up by itself: when the attempts run out the subtask waits for the "

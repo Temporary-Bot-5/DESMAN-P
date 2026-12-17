@@ -2686,5 +2686,8 @@ MESSAGES.update(
         "Which models may change DESMAN's own code.": "Qué modelos pueden cambiar el propio código de DESMAN.",
         "{model} did not pass the self-change check.": "{model} no superó la comprobación de cambio de código.",
         "{model} passed the self-change check.": "{model} superó la comprobación de cambio de código.",
+        "Keep going without you: a subtask that needs a human is retried twice, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "Seguir sin ti: una subtarea que necesita a una persona se reintenta dos veces y luego se marca como fallida; cuando no queda trabajo, empieza el siguiente objetivo de --queue y, cada --scout-hours, una tarea que lleva una idea nueva al propio código de DESMAN (un diff para ti, nunca se aplica solo). Los permisos, la red y los archivos protegidos siguen siendo tuyos.",
+        "With --automaton: a text file of goals, one per line, each started once.": "Con --automaton: un archivo de texto con objetivos, uno por línea, cada uno se inicia una vez.",
+        "With --automaton: hours between scouting tasks (0: none).": "Con --automaton: horas entre tareas de exploración (0: ninguna).",
     }
 )

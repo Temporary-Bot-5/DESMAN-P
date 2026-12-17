@@ -2536,5 +2536,8 @@ MESSAGES.update(
         "Which models may change DESMAN's own code.": "DESMAN 自身のコードを変更できるモデル。",
         "{model} did not pass the self-change check.": "{model} はコード変更の検査に不合格でした。",
         "{model} passed the self-change check.": "{model} はコード変更の検査に合格しました。",
+        "Keep going without you: a subtask that needs a human is retried twice, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "あなたなしで動き続けます。人の判断が必要なサブタスクは2回再試行し、その後失敗扱いにします。作業がなくなると --queue の次の目標を開始し、--scout-hours ごとに新しいアイデアを DESMAN 自身のコードに取り込むタスクを開始します（あなた向けの diff で、自動では適用されません）。権限、ネットワーク設定、保護ファイルはあなたの管理下のままです。",
+        "With --automaton: a text file of goals, one per line, each started once.": "--automaton と併用：目標を1行に1つ書いたテキストファイル。各目標は一度だけ開始されます。",
+        "With --automaton: hours between scouting tasks (0: none).": "--automaton と併用：偵察タスクの間隔（時間、0：なし）。",
     }
 )

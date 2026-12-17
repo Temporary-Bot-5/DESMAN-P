@@ -2683,5 +2683,8 @@ MESSAGES.update(
         "Which models may change DESMAN's own code.": "Welche Modelle den eigenen Code von DESMAN ändern dürfen.",
         "{model} did not pass the self-change check.": "{model} hat die Prüfung zur Codeänderung nicht bestanden.",
         "{model} passed the self-change check.": "{model} hat die Prüfung zur Codeänderung bestanden.",
+        "Keep going without you: a subtask that needs a human is retried twice, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "Ohne Sie weiterarbeiten: Eine Teilaufgabe, die einen Menschen braucht, wird zweimal wiederholt und dann als gescheitert markiert; ist keine Arbeit mehr da, startet das nächste Ziel aus --queue, und alle --scout-hours eine Aufgabe, die eine neue Idee in den eigenen Code von DESMAN übernimmt (ein Diff für Sie, nie von selbst angewendet). Berechtigungen, Netzwerkeinstellung und geschützte Dateien bleiben bei Ihnen.",
+        "With --automaton: a text file of goals, one per line, each started once.": "Mit --automaton: eine Textdatei mit Zielen, eines pro Zeile, jedes wird einmal gestartet.",
+        "With --automaton: hours between scouting tasks (0: none).": "Mit --automaton: Stunden zwischen Erkundungsaufgaben (0: keine).",
     }
 )
