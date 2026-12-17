@@ -278,6 +278,23 @@ FREE = (
         ),
     ),
     Provider(
+        "sambanova",
+        "SambaNova Cloud",
+        "https://cloud.sambanova.ai/apis",
+        "SAMBANOVA_API_KEY",
+        base_url="https://api.sambanova.ai/v1",
+        default_model="gpt-oss-120b",
+        limits_url="https://docs.sambanova.ai/docs/en/models/rate-limits",
+        terms=Terms(
+            "https://sambanova.ai/cloud-end-user-license-agreement",
+            "2026-12-17",
+            "unclear",
+            "forbidden",
+            "§1.1 (no resale or sublicensing without written consent), §1.5(c) (no making the "
+            "Service available to a third party or in a service-bureau offering)",
+        ),
+    ),
+    Provider(
         "vercel",
         "Vercel AI Gateway",
         "https://vercel.com/dashboard/ai-gateway",
@@ -437,6 +454,7 @@ PREFERENCE = (
     "aion",
     "cloudflare",
     "vercel",
+    "sambanova",
 )
 
 LOCAL_TIMEOUT = 240.0
