@@ -2508,5 +2508,6 @@ MESSAGES.update(
         "Keep going without you: a subtask that needs a human is retried twice, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "无需你在场继续运行：需要人的子任务会重试两次，然后标记为失败；没有剩余工作时，启动 --queue 中的下一个目标，并每隔 --scout-hours 启动一个把一个新想法移植进 DESMAN 自身代码的任务（给你一份 diff，绝不会自动应用）。权限、网络设置和受保护文件仍由你掌控。",
         "With --automaton: a text file of goals, one per line, each started once.": "与 --automaton 配合：目标文本文件，每行一个，每个只启动一次。",
         "With --automaton: hours between scouting tasks (0: none).": "与 --automaton 配合：侦察任务之间的小时数（0：不启动）。",
+        "Speak (your browser's speech service hears you)": "说话（浏览器的语音服务会听到你）",
     }
 )

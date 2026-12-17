@@ -2730,5 +2730,6 @@ MESSAGES.update(
         "Keep going without you: a subtask that needs a human is retried twice, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "Працювати без вас: підзавдання, якому потрібна людина, повторюється двічі, потім позначається проваленим; коли роботи не лишилось, стартує наступна ціль із --queue, а кожні --scout-hours — завдання, що переносить одну нову ідею у власний код DESMAN (diff для вас, сам не застосовується). Дозволи, налаштування мережі й захищені файли лишаються за вами.",
         "With --automaton: a text file of goals, one per line, each started once.": "З --automaton: текстовий файл із цілями, по одній у рядку, кожна стартує один раз.",
         "With --automaton: hours between scouting tasks (0: none).": "З --automaton: годин між розвідувальними завданнями (0: без них).",
+        "Speak (your browser's speech service hears you)": "Говорити (вас чує мовний сервіс браузера)",
     }
 )

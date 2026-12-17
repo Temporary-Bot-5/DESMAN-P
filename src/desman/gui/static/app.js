@@ -489,6 +489,28 @@ function showPrompt(p, pending = false) {
     if (p.kind === "line") {
       lineSend = send;
       lineInput = input;
+      const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (Recognition) {
+        // Browser speech recognition: nothing is sent to DESMAN until the person presses send.
+        let heard = null;
+        const mic = button(form, "🎤", () => {
+          if (heard) { heard.stop(); return; }
+          heard = new Recognition();
+          heard.lang = words.lang;
+          heard.interimResults = false;
+          heard.onresult = ev => {
+            const said = Array.from(ev.results).map(r => r[0].transcript).join(" ").trim();
+            if (said) input.value = (input.value ? input.value + " " : "") + said;
+            updateSend();
+          };
+          heard.onend = () => { heard = null; mic.classList.remove("on"); };
+          mic.classList.add("on");
+          heard.start();
+        });
+        mic.className = "mic";
+        mic.title = words.voice;
+        mic.setAttribute("aria-label", words.voice);
+      }
       input.addEventListener("input", updateSend);
       updateSend();
       if (Object.hasOwn(p.commands || {}, "/file")) {

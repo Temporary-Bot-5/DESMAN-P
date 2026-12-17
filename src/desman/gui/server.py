@@ -205,6 +205,7 @@ def strings() -> dict[str, str]:
         "role_code": t("Executor (code)"),
         "role_analysis": t("Executor (analysis)"),
         "terminal_input": t("Type a command here"),
+        "voice": t("Speak (your browser's speech service hears you)"),
         "pinned": t("Pinned"),
         "modules": t("Modules"),
         "model_usage": t("This model: {calls} calls · {tokens} tokens"),

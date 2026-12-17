@@ -2684,5 +2684,6 @@ MESSAGES.update(
         "Keep going without you: a subtask that needs a human is retried twice, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "Continuar sem você: uma subtarefa que precisa de uma pessoa é repetida duas vezes e depois marcada como falhada; quando não resta trabalho, começa o próximo objetivo de --queue e, a cada --scout-hours, uma tarefa que leva uma ideia nova ao código do próprio DESMAN (um diff para você, nunca aplicado sozinho). Permissões, rede e arquivos protegidos continuam com você.",
         "With --automaton: a text file of goals, one per line, each started once.": "Com --automaton: um arquivo de texto com objetivos, um por linha, cada um iniciado uma vez.",
         "With --automaton: hours between scouting tasks (0: none).": "Com --automaton: horas entre tarefas de exploração (0: nenhuma).",
+        "Speak (your browser's speech service hears you)": "Falar (o serviço de voz do seu navegador ouve você)",
     }
 )
