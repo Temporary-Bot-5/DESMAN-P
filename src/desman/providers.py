@@ -295,6 +295,22 @@ FREE = (
         ),
     ),
     Provider(
+        "kilo",
+        "Kilo Gateway",
+        "https://app.kilo.ai/profile",
+        "KILO_API_KEY",
+        base_url="https://ai-gateway.kilo.ai/api/v1",
+        default_model="z-ai/glm-5.3:free",
+        limits_url="https://kilo.ai/docs/gateway/models-and-providers",
+        terms=Terms(
+            "https://kilo.ai/terms",
+            None,
+            "unchecked",
+            "unchecked",
+            "terms not read yet; free models may log prompts (kilo.ai docs)",
+        ),
+    ),
+    Provider(
         "vercel",
         "Vercel AI Gateway",
         "https://vercel.com/dashboard/ai-gateway",
@@ -455,6 +471,7 @@ PREFERENCE = (
     "cloudflare",
     "vercel",
     "sambanova",
+    "kilo",
 )
 
 LOCAL_TIMEOUT = 240.0
