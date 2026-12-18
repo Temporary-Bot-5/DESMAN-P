@@ -104,14 +104,13 @@ _TOPICS = (
     ),
     Topic(
         "retries",
-        "what happens after a failed attempt; what waits for the person's decision",
+        "after a failed attempt; what waits for the person",
         "A rejected or unusable attempt is retried differently: with the "
         "reviewer's feedback, then with the instructions reworded, then with another model, "
         "then the subtask is split into 2-4 smaller parts whose results are combined. By "
         "default a subtask gets 5 attempts and 5 interruptions (network errors, crashes); "
         "tuning may change both. A provider's limit costs no attempt: the subtask is "
         "paused until the limit resets. Run/resume, chat and planning wait ≤15 min when every model is limited; "
-        "`desman worker --automaton` (terminal only, never the chat) retries what would wait for the person twice, then fails it, starts goals of `--queue FILE` and, every `--scout-hours`, a self-change task that ports one new idea (a diff; nothing applies itself, permissions and protected files stay the person's). "
         "after longer task pauses, use `/resume TASK` or `/worker` when the limit resets. A failure retrying cannot help (a refused key, a "
         "denied permission) goes to the person at once. Sandboxed Python review tests verify sealed reports, even for code blocks.\n"
         "DESMAN never gives up by itself: when the attempts run out the subtask waits for the "
@@ -167,6 +166,13 @@ _TOPICS = (
         "retaining history. Removing a network module preserves donation and consent; "
         "no active lent module suspends registry contacts until one becomes available again. "
         "The JSON shape of `/modules` remains the task/role list; the page aggregates modules.",
+    ),
+    Topic(
+        "automaton",
+        "unattended worker",
+        "Terminal only: desman worker --automaton retries a subtask that waits for the person "
+        "twice, then fails it; starts goals of --queue FILE and, every --scout-hours, a "
+        "self-change task. Nothing applies itself; permissions and protected files stay the person's.",
     ),
     Topic(
         "localmodels",
@@ -370,7 +376,7 @@ _TOPICS = (
     ),
     Topic(
         "global",
-        "desman-global: the opt-in network of DESMANs, joining, leaving, lending providers",
+        "desman-global network: joining, leaving, lending",
         "`/global join` opts in (--registry URL). `/global leave` withdraws all. "
         "`/global registries` checks the signed catalog, and setup and Settings let you pick. "
         "CLI join picks the sole answer if no address is saved. "
@@ -446,7 +452,7 @@ _TOPICS = (
     ),
     Topic(
         "messenger",
-        "human correspondence through the registry: names, contacts, messages, blocks and complaints",
+        "registry messages: contacts, blocks, complaints",
         "In DESMAN, the messenger and messages mean desman-global's messenger. "
         "After joining, `/global name NAME` shows or sets a unique lowercase "
         "ASCII name (3–32 characters). `/global contacts` lists contacts and requests. "
