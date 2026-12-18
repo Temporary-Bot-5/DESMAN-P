@@ -102,6 +102,17 @@ def _latest_start(store: Store, subtask: Subtask) -> dict[str, Any]:
     return dict(json.loads(offered[0])) if offered else {}
 
 
+def _once(newest_first: list[sqlite3.Row]) -> Iterator[sqlite3.Row]:
+    """A file read again with the same outcome is shown once, so re-reading it costs no share."""
+    seen: set[str] = set()
+    for row in newest_first:
+        if row["tool"] == "read_file" and row["state"] == "done":
+            if row["result_json"] in seen:
+                continue
+            seen.add(row["result_json"])
+        yield row
+
+
 def _selected_rows(
     store: Store,
     subtask: Subtask,
@@ -172,8 +183,13 @@ def evidence(
     if subtask.inputs and not used_inputs:
         items.append(("inputs", subtask.inputs))
     items += [("dependency", d) for d in dependencies]
-    items += [("call", row) for row in rows]
-    items += [("earlier_call", row) for row in earlier_rows]
+    items += [("call", row) for row in _once(rows[::-1])][::-1]
+    shown = {row["result_json"] for row in rows}
+    items += [
+        ("earlier_call", row)
+        for row in _once(earlier_rows)  # newest first
+        if row["tool"] != "read_file" or row["result_json"] not in shown
+    ]
     files, used_attempt_start = _written_files([*rows, *earlier_rows], workspace, store, subtask)
     if used_attempt_start and files:
         out["written_files_timing"] = (
@@ -431,6 +447,47 @@ def has_written_python_files(store: Store, subtask: Subtask, *, root: Path | Non
     )
     windows, _ = _command_windows(store, subtask)
     return next(_workspace_outputs(workspace, windows, python_only=True), None) is not None
+
+
+_PYTEST_PASSED: Final = re.compile(r"\b[1-9]\d* passed\b")
+_PYTEST_BAD: Final = re.compile(r"\b[1-9]\d* (?:failed|errors?)\b")
+
+
+def _is_test_file(path: str) -> bool:
+    name = Path(path).name
+    return name.startswith("test_") or name.endswith("_test.py") or "tests" in Path(path).parts
+
+
+def short_path_passed(store: Store, subtask: Subtask) -> str | None:
+    """ADR 0029: why a simple code task may be accepted by code alone, or None.
+
+    Simple: the last execution wrote exactly one Python source file (plus any test files), and
+    after its last write a `run_command` exited 0 and printed a pytest summary with passed tests
+    and no failed ones. The journal keeps no arguments, so the pytest summary in the output is
+    what tells a test run from any other command. Anything else: None, the reviewer decides."""
+    rows = store.effects(subtask.id, store.executions(subtask.id) - 1)
+    paths = list(_written_paths(rows))
+    sources = [p for p in paths if p.endswith(".py") and not _is_test_file(p)]
+    if len(sources) != 1 or len(sources) != len([p for p in paths if not _is_test_file(p)]):
+        return None
+    last_write = max(
+        (r["ordinal"] for r in rows if r["tool"] in FILE_WRITE_TOOLS and r["state"] == "done"),
+        default=None,
+    )
+    for row in reversed(rows):
+        if last_write is None or row["ordinal"] < last_write:
+            return None
+        if row["tool"] != RUN_TOOL or row["state"] != "done":
+            continue
+        result = ToolResult.model_validate_json(row["result_json"])
+        out = result.output
+        if not (result.ok and isinstance(out, dict) and out.get("exit_code") == 0):
+            return None  # the latest run decides
+        text = f"{out.get('stdout', '')}\n{out.get('stderr', '')}"
+        if _PYTEST_PASSED.search(text) and not _PYTEST_BAD.search(text):
+            return f"{sources[0]}: the executor's tests passed after its last write"
+        return None
+    return None
 
 
 def _untrusted_result(row: sqlite3.Row) -> bool:

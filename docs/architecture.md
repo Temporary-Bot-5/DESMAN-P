@@ -21,6 +21,8 @@ src/desman/
 │                  #   for the model, Args (Pydantic, extra forbidden), class per call (read |
 │                  #   change → Proposal shown in a window | input → hidden field / wizard);
 │                  #   config_changes() for the operator's journal
+├── delegation.py  # Delegation by code: whether a master may (size of the files), and whether
+│                  #   a part's result is accepted (quotes, required fields)
 ├── agents.py      # LLM executor/reviewer behind `desman run`: retry/escalate need feedback,
 │                  #   `{"type": "error"}` = can't do it (never accepted, see coordinator)
 │                  #   executor calls tools via `{"tool_calls": [...]}` (≤8 rounds per ordinary attempt)
@@ -55,6 +57,8 @@ src/desman/
 ├── bench_self.py  # SC.4c-1 (ADR 0027): bugs planted in a copy of HEAD (bench_self.toml, left
 │                  #   out of the copy), worked by one named executor as a self-change task, judged
 │                  #   by hidden tests; outcomes in `self_checks`. Protected, like the .toml
+├── automaton.py   # automaton mode: settles the inbox itself (retry x2, then fail), starts queued
+│                  #   goals and a periodic scouting self-task; `desman worker --automaton` calls it when idle
 ├── self_cli.py    # `self check PROVIDER/MODEL`: runs bench_self on a DB of its own, keeps the
 │                  #   check for `stats`. Protected
 ├── evaluation.py  # `proposals evaluate`: current version and proposed one (diff + settings)

@@ -2580,5 +2580,9 @@ MESSAGES.update(
         "Which models may change DESMAN's own code.": "Hangi modellerin DESMAN’ın kendi kodunu değiştirebileceği.",
         "{model} did not pass the self-change check.": "{model} kod değiştirme denetimini geçemedi.",
         "{model} passed the self-change check.": "{model} kod değiştirme denetimini geçti.",
+        "Keep going without you: a subtask that needs a human is retried twice, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "Siz olmadan devam et: insan gerektiren bir alt görev iki kez yeniden denenir, sonra başarısız sayılır; iş kalmayınca --queue içindeki sıradaki hedef başlar, her --scout-hours saatte bir de yeni bir fikri DESMAN’ın kendi koduna aktaran görev başlar (sizin için bir diff, kendiliğinden uygulanmaz). İzinler, ağ ayarı ve korumalı dosyalar sizde kalır.",
+        "With --automaton: a text file of goals, one per line, each started once.": "--automaton ile: hedeflerden oluşan bir metin dosyası, satır başına bir tane, her biri bir kez başlatılır.",
+        "With --automaton: hours between scouting tasks (0: none).": "--automaton ile: keşif görevleri arasındaki saat (0: yok).",
+        "Speak (your browser's speech service hears you)": "Konuş (tarayıcınızın konuşma hizmeti sizi duyar)",
     }
 )

@@ -57,8 +57,11 @@ MAX_KNOWLEDGE: Final = 3
 """Nodes of the knowledge tree one subtask is given: its context is small (ADR 0009)."""
 
 
-MAX_DELEGATIONS = 2
 MAX_DELEGATED_PARTS = 6
+
+
+CHECK_KEY: Final = "delegated_check"
+"""The input holding the code check a master asked of a delegated part (MB.4). Never inherited."""
 
 
 class SubtaskSpec(BaseModel):

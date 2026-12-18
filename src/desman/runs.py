@@ -42,6 +42,7 @@ from desman.agents import (
     CODE_TOOL_ROUNDS,
     MASTER_TOOL_ROUNDS,
     MAX_TOOL_ROUNDS,
+    evidence_budget,
     llm_executor,
     llm_reviewer,
 )
@@ -52,7 +53,7 @@ from desman.config import (
     Tuning,
     open_config,
 )
-from desman.core import calls, holds, protected
+from desman.core import calls, db, holds, protected
 from desman.core import choices as module_choices
 from desman.core.context import DEFAULT_BUDGET_TOKENS, Knowledge
 from desman.core.coordinator import (
@@ -628,6 +629,9 @@ class Scoped(router.Fallback):
     @property
     def last_call(self) -> router.LastCall:
         return self.last.last_call if self.last is not None else router.LastCall()
+
+    def largest_request(self, *, known_only: bool = False) -> int | None:
+        return self.current().largest_request(known_only=known_only)
 
     @property
     def has_untried(self) -> bool:
@@ -1867,6 +1871,38 @@ NO_MASTER = (
 """Why a master subtask waits for the person when nobody can be its master (audit, English)."""
 
 
+def free_modules(models: Models, store: Store, work: Work) -> list[str] | None:
+    """The executor's models a master's parts could go to now (MB.5): not one a master may be, not
+    waiting out a limit, not working on another subtask. None: unknown (a fake).
+    shortcut: models, not worker processes (none are registered); count those once they are."""
+    with calls.for_(calls.Purpose(calls.Role.EXECUTOR, task_id=work.subtask.task_id)):
+        labels: list[str] = []
+        for llm in (models.llm, *(main for main, _ in models.kinds.values())):
+            chain = llm.current() if isinstance(llm, Scoped) else llm
+            choices = getattr(chain, "choices", None)
+            if choices is None:
+                return None
+            labels += [c.label for c in choices]
+    # whichever of the master-qualified models serves the master, none of them is a module's
+    status = models.master_status()
+    taken = {status.choice.label} if status.choice else set()
+    if status.models:
+        chain = status.models[0]
+        chain = chain.current() if isinstance(chain, Scoped) else chain
+        taken.update(c.label for c in getattr(chain, "choices", ()))
+    taken.update(
+        row[0]
+        for row in store.conn.execute(
+            "SELECT scope FROM rate_buckets WHERE blocked_until > ? UNION "
+            "SELECT m.provider || '/' || m.model FROM subtasks s "
+            "JOIN model_calls m ON m.subtask_id = s.id "
+            "WHERE s.status = 'running' AND s.id != ?",
+            (db.to_iso(store.clock()), work.subtask.id),
+        )
+    )
+    return [label for label in dict.fromkeys(labels) if label not in taken]
+
+
 def _executor(
     models: Models,
     store: Store,
@@ -1898,6 +1934,7 @@ def _executor(
             master_rounds=tuned(tuning, "master_rounds"),
             code_rounds=tuned(tuning, "code_rounds"),
             allow_delegation=not master_check,
+            free_modules=functools.partial(free_modules, models, store),
         )(work)
 
     return execute
@@ -1924,12 +1961,15 @@ def _coordinator(
     # A step may not outlast what holds the subtask while it waits: a slow local model gets a
     # longer lease and review reservation (each only as long as needed, since a longer one
     # delays taking over the work of a run that died elsewhere).
+    reviewer = models.for_(calls.Role.REVIEWER)
     return Coordinator(
         store,
         _executor(models, store, read_tuning or (lambda: tuning), master_check=master_check),
         llm_reviewer(
-            models.for_(calls.Role.REVIEWER),
-            evidence=functools.partial(evidence, store, knowledge=knowledge),
+            reviewer,
+            evidence=lambda subtask: evidence(
+                store, subtask, evidence_budget(reviewer, subtask), knowledge=knowledge
+            ),
             dependencies=store.dependency_results,
             was_decomposed=store.was_decomposed,
             test_context=functools.partial(_review_test_context, store) if review_tests else None,

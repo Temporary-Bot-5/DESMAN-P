@@ -48,7 +48,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -71,11 +71,12 @@ from desman.core.effects import (
     has_written_python_files,
     last_review_tests,
     review_modules,
+    short_path_passed,
     workspace_files,
 )
 from desman.core.models import (
+    CHECK_KEY,
     MAX_DELEGATED_PARTS,
-    MAX_DELEGATIONS,
     Kind,
     Origin,
     Priority,
@@ -106,6 +107,7 @@ from desman.core.tools import (
     builtin_registry,
 )
 from desman.core.workspace import PathEscapeError, Workspace, workspace_root_for
+from desman.delegation import quotable, unmet
 from desman.llm.base import LLM, ProviderError, among, guard_model_calls, noticing_unfit
 
 S = SubtaskStatus
@@ -165,6 +167,8 @@ class Delegation(BaseModel):
 
     parts: list[SubtaskSpec] = Field(min_length=2, max_length=MAX_DELEGATED_PARTS)
     note: str = Field(min_length=1, max_length=2000, pattern=r"\S")
+    rounds: int = Field(default=1, ge=1)
+    """Tool rounds this costs the master's attempt: those used, plus one for delegating."""
 
 
 Outcome = Success | Failure | Delegation
@@ -176,7 +180,9 @@ ERROR_TYPE = "error"
 """A result `{"type": "error", "reason": ...}` is the executor saying it could not do the work."""
 REASON_EXCERPT = 300
 DELEGATION_NOTE_SHOWN = 600
-"""Characters of each earlier delegation note a resumed master is shown (≤ MAX_DELEGATIONS)."""
+"""Characters of each earlier delegation note a resumed master is shown."""
+DELEGATIONS_SHOWN = 4
+"""The latest ones: notes are outside the context budget."""
 
 
 def is_error_report(content: dict[str, Any] | None) -> bool:
@@ -418,6 +424,10 @@ class WorkResult(BaseModel):
     is kept by the counters and the audit log, not here."""
 
 
+WORKER_SECONDS: Final = 60.0
+"""How long a worker counts as alive after it was last seen."""
+
+
 class Coordinator:
     def __init__(
         self,
@@ -444,8 +454,12 @@ class Coordinator:
         knowledge: Knowledge | None = None,
         review_tests: ReviewTests | None = None,
         self_changes: SelfChanges | None = None,
+        short_path: bool = False,
     ) -> None:
         self.store = store
+        self.short_path = short_path
+        """ADR 0029: a simple code task whose executor's own tests passed is accepted by code, no
+        reviewer call. Off until measured; a person sets it."""
         self.self_changes = self_changes
         """Tools and check for tasks on DESMAN's own code; None: such a task's result is never
         accepted here (nothing could check it)."""
@@ -580,8 +594,29 @@ class Coordinator:
         when it brought work itself (a job from desman-global): the worker looks again at once,
         and does not stop with it left undone."""
         result = WorkResult()
+        try:
+            self._work(result, until_idle, max_ticks, before_tick, on_tick, on_idle)
+        finally:
+            with suppress(sqlite3.Error):  # the row expires by itself
+                self.store.worker_gone(self.owner)
+        return result
+
+    def _work(
+        self,
+        result: WorkResult,
+        until_idle: bool,
+        max_ticks: int | None,
+        before_tick: Callable[[], None] | None,
+        on_tick: Callable[[WorkResult], None] | None,
+        on_idle: Callable[[], bool | None] | None,
+    ) -> None:
+        lasts = max(WORKER_SECONDS, 3 * self.poll_seconds)
+        renew = self.store.clock()
         while max_ticks is None or result.ticks < max_ticks:
             result.ticks += 1
+            if self.store.clock() >= renew:  # not a write on every poll
+                self.store.worker_seen(self.owner, lasts)
+                renew = self.store.clock() + timedelta(seconds=lasts / 2)
             executed, reviewed, preempted = self.executed, self.reviewed, self.preempted
             events: list[str] = []
             progressed = self.tick(None, events, before_tick=before_tick)
@@ -602,7 +637,6 @@ class Coordinator:
             if pause_until is not None:
                 wait = min(wait, self._seconds_until(pause_until) + 0.001)
             self.sleep(wait)
-        return result
 
     def _diagnostic_temporary(self, task_id: str | None) -> bool:
         if task_id is None or not diag.enabled():
@@ -865,9 +899,13 @@ class Coordinator:
                         # Outside the budget the dependencies are fitted to, so kept short:
                         # the parts' results matter more than the master's notes on them.
                         "delegations": [
-                            {**d, "note": d["note"][:DELEGATION_NOTE_SHOWN]} for d in delegations
+                            {**d, "note": d["note"][:DELEGATION_NOTE_SHOWN]}
+                            for d in delegations[-DELEGATIONS_SHOWN:]
                         ],
-                        "delegations_left": MAX_DELEGATIONS - len(delegations),
+                        "rounds_used": self.store.delegated_rounds(
+                            subtask.id, subtask.attempts.quality
+                        ),
+                        "free_workers": self.store.free_workers(),
                     }
                 )
             previous_starts = self.store.execution_starts(subtask.id, journal.execution)
@@ -931,10 +969,13 @@ class Coordinator:
                     raise ValueError("only a local master may delegate")
                 if strategy is Strategy.COMBINE:
                     raise ValueError("this master was already split")
-                if len(delegations) >= MAX_DELEGATIONS:
-                    raise ValueError("this master has reached its delegation limit")
                 created = self.store.delegate(
-                    subtask.id, lease, outcome.parts, outcome.note, effect_position=journal.position
+                    subtask.id,
+                    lease,
+                    outcome.parts,
+                    outcome.note,
+                    effect_position=journal.position,
+                    rounds=outcome.rounds,
                 )
                 events.append(f"delegated {subtask.id} into {len(created)}")
                 return
@@ -985,6 +1026,13 @@ class Coordinator:
                         else f"the last {RUN_TOOL} failed"
                     ) + ": run the code again and report what it printed"
                 outcome = Failure(kind=kind, reason=reason)
+        check = subtask.inputs.get(CHECK_KEY) if subtask.parent_id is not None else None
+        if check and isinstance(outcome, Success):
+            sources = (
+                quotable(self.store, subtask.task_id, tools.workspace) if check["quotes"] else []
+            )
+            if problem := unmet(check, outcome.content, sources):
+                outcome = Failure(kind=FailureKind.QUALITY, reason=problem)
         if isinstance(outcome, Success) and not is_error_report(outcome.content):
             base = self.store.self_base(subtask.task_id)
             if base is not None:
@@ -1473,6 +1521,7 @@ class Coordinator:
         only while the reservation is still ours."""
         review: Review | Failure
         needs_tests = False
+        short_reason: str | None = None
         modules: tuple[ReviewModule, ...] = ()
         modules_skipped: list[SkippedReviewModule] = []
         skipped = None
@@ -1503,12 +1552,24 @@ class Coordinator:
                         and has_written_python_files(self.store, subtask, root=self.workspaces)
                     ),
                 )
+            if (
+                needs_tests
+                and self.short_path
+                and subtask.kind is Kind.CODE
+                and not subtask.runs_code
+            ):
+                short_reason = short_path_passed(self.store, subtask)
+                needs_tests = short_reason is None
             if needs_tests:
                 skipped = self._review_disk_skip(subtask, artifact)
                 if skipped is None:
                     skipped = self._review_test_skip(subtask, cover_call)
             if skipped is not None and (subtask.runs_code or skipped.disk_low):
                 review = self._required_review_test_failure(subtask, skipped)
+            elif short_reason is not None:
+                review = Review(
+                    verdict=Verdict.ACCEPT, feedback=f"accepted by code: {short_reason}"
+                )
             else:
                 reviewer = self._crew(subtask).reviewer
                 setting = review_tests_enabled.set(needs_tests and skipped is None)

@@ -140,14 +140,17 @@ TITLE_WORDS = 4
 quote, which is never word for word (L.2 live run: notes quoted Chekhov in English)."""
 
 
-def missing(result_quotes: Iterable[str], sources: Iterable[str]) -> list[str]:
+def missing(
+    result_quotes: Iterable[str], sources: Iterable[str], *, titles: bool = True
+) -> list[str]:
     texts = list(sources)
     normalized = [normalize(source) for source in texts]
     script = _script("".join(texts))
     absent = []
     for quote in result_quotes:
         if (
-            script is not None
+            titles
+            and script is not None
             and _script(quote) not in (script, None)
             and len(re.findall(r"\w+", quote)) <= TITLE_WORDS
         ):

@@ -10,10 +10,10 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 
 from conftest import FakeClock
-from desman.agents import llm_executor
+from desman.agents import evidence_budget, llm_executor
 from desman.core.audit import check_history
 from desman.core.coordinator import Coordinator, Review, Success, Verdict, Work
-from desman.core.effects import INTERRUPTED, Effects, evidence
+from desman.core.effects import EVIDENCE_TOKENS, INTERRUPTED, Effects, evidence
 from desman.core.models import Subtask, SubtaskSpec, TaskSpec
 from desman.core.policy import Policy, Role, RolePolicy
 from desman.core.retry import FailureKind
@@ -365,6 +365,27 @@ def test_the_coordinator_saves_the_journal_position_with_a_checkpoint(
 
 
 # ── Evidence for the reviewer ────────────────────────────────────────────────
+
+
+def test_a_master_review_sees_every_file_read_once(
+    store: Store, claimed: Subtask, tmp_path: Path
+) -> None:
+    assert claimed.lease_token is not None
+    box = toolbox(store, claimed, tmp_path, registry(bump_tool([])))
+    for number in range(6):
+        box.workspace.write(f"source{number}.txt", "filler " * 800 + f"end{number}")
+    for number in [*range(6), *range(6)]:
+        box.call(ToolCall(tool="read_file", args={"path": f"source{number}.txt"}))
+    store.submit(claimed.id, claimed.lease_token, {"done": True})
+    reviewer = FakeLLM()
+    reviewer.largest_request = lambda **_: 131_072  # type: ignore[attr-defined]
+    master = claimed.model_copy(update={"master": True})
+    shown = evidence(store, master, evidence_budget(reviewer, master))["tool_results"]
+    assert len(shown) == 6 and not any(item["truncated"] for item in shown)
+    assert all(f"end{n}" in json.dumps(item) for n, item in enumerate(shown))  # call order
+    assert evidence_budget(reviewer, claimed) == EVIDENCE_TOKENS  # not a master
+    reviewer.largest_request = lambda **_: None  # type: ignore[attr-defined]
+    assert evidence_budget(reviewer, master) == EVIDENCE_TOKENS
 
 
 def test_the_reviewer_sees_what_the_tools_gave_the_attempt_under_review(

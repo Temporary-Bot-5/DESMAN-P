@@ -26,8 +26,8 @@ from desman.core import db
 from desman.core.audit import TASK_HISTORY_SQL
 from desman.core.context import DependencyResult, Feedback
 from desman.core.models import (
+    CHECK_KEY,
     MAX_DELEGATED_PARTS,
-    MAX_DELEGATIONS,
     Origin,
     Priority,
     Subtask,
@@ -739,14 +739,29 @@ class Store:
             if review_tests is not None:
                 self.note(subtask_id, actor, "review_tests", review_tests)
             current = self.get_subtask(subtask_id)
-            decision = decide(kind, current.attempts, self.policy(current.task_id))
+            policy = self.policy(current.task_id)
+            part = current.parent_id is not None and self.delegations(current.parent_id) > 0
+            if part:
+                # ADR 0028: modules get two attempts, then a master model gets one
+                budget = min(policy.max_attempts, 2) + current.master
+                policy = policy.model_copy(update={"max_attempts": budget})
+            decision = decide(kind, current.attempts, policy)
             status = decision.status
+            why = decision.reason
+            if (
+                part
+                and not current.master
+                and kind is FailureKind.QUALITY
+                and status is S.NEEDS_HUMAN
+            ):
+                self.conn.execute("UPDATE subtasks SET master = 1 WHERE id = ?", (subtask_id,))
+                status, why = S.READY, "the modules failed it; a master model takes it"
             if src is S.REVIEW and kind is FailureKind.TRANSIENT and status is S.READY:
                 if paused_until is None:
                     return self._count_review_interruption(
                         current,
                         decision.attempts,
-                        f"{reason}: {decision.reason}" if reason else decision.reason,
+                        f"{reason}: {why}" if reason else why,
                         details,
                         review,
                     )
@@ -758,7 +773,7 @@ class Store:
                 actor,
                 lease=lease,
                 attempts=decision.attempts,
-                reason=f"{reason}: {decision.reason}" if reason else decision.reason,
+                reason=f"{reason}: {why}" if reason else why,
                 paused_until=paused_until,
                 # `cause` is the raw reason (e.g. reviewer feedback), passed to the next attempt.
                 details={
@@ -873,13 +888,16 @@ class Store:
         note: str,
         *,
         effect_position: int | None = None,
+        rounds: int = 1,
     ) -> list[Subtask]:
         """Pause a master while its ordinary subtasks do the work it handed them."""
         if not note.strip() or len(note) > 2000:
             raise ValueError("a delegation note must have 1 to 2000 characters")
         if not 2 <= len(parts) <= MAX_DELEGATED_PARTS:
             raise ValueError(f"a delegation needs 2 to {MAX_DELEGATED_PARTS} parts")
-        return self._add_parts(subtask_id, lease, parts, note=note, effect_position=effect_position)
+        return self._add_parts(
+            subtask_id, lease, parts, note=note, effect_position=effect_position, rounds=rounds
+        )
 
     def _add_parts(
         self,
@@ -889,6 +907,7 @@ class Store:
         *,
         note: str | None = None,
         effect_position: int | None = None,
+        rounds: int = 1,
     ) -> list[Subtask]:
         TaskSpec(goal="parts", subtasks=parts)  # the same graph checks as a task
         if len(parts) < 2:
@@ -905,9 +924,8 @@ class Store:
                 or parent.parent_id is not None
                 or self.origin(parent.task_id) is not Origin.LOCAL
                 or self.was_decomposed(subtask_id)
-                or self.delegations(subtask_id) >= MAX_DELEGATIONS
             ):
-                raise ValueError("only a local, unsplit master with delegations left may delegate")
+                raise ValueError("only a local, unsplit master may delegate")
             inherited = self.dependencies(subtask_id)
             first_seq = (
                 1
@@ -922,7 +940,14 @@ class Store:
                 S.PENDING,
                 Actor.EXECUTOR,
                 lease=lease,
-                details={"parts": ids} if note is None else {"parts": ids, "note": note},
+                details={"parts": ids}
+                if note is None
+                else {
+                    "parts": ids,
+                    "note": note,
+                    "rounds": rounds,
+                    "attempt": parent.attempts.quality,
+                },
                 action="decomposed" if note is None else "delegated",
             )
             if effect_position is not None:
@@ -942,7 +967,11 @@ class Store:
                         first_seq + offset,
                         part.description,
                         part.acceptance_criteria,
-                        json.dumps({**parent.inputs, **part.inputs}, ensure_ascii=False),
+                        json.dumps(
+                            {k: v for k, v in parent.inputs.items() if k != CHECK_KEY}
+                            | part.inputs,
+                            ensure_ascii=False,
+                        ),
                         parent.priority if part.priority is None else part.priority,
                         parent.kind.value
                         if note is not None and "kind" not in part.model_fields_set
@@ -1063,6 +1092,32 @@ class Store:
             is not None
         )
 
+    def worker_seen(self, owner: str, seconds: float) -> None:
+        """A worker is alive for `seconds` more."""
+        with db.transaction(self.conn):
+            self.conn.execute(
+                "INSERT INTO workers (owner, seen_until) VALUES (?, ?) "
+                "ON CONFLICT (owner) DO UPDATE SET seen_until = excluded.seen_until",
+                (owner, db.to_iso(self.clock() + timedelta(seconds=seconds))),
+            )
+
+    def worker_gone(self, owner: str) -> None:
+        with db.transaction(self.conn):
+            self.conn.execute("DELETE FROM workers WHERE owner = ?", (owner,))
+
+    def free_workers(self) -> int:
+        """Workers alive now that hold no subtask and no review."""
+        now = self._now()
+        return int(
+            self.conn.execute(
+                "SELECT COUNT(*) FROM workers WHERE seen_until > ? AND owner NOT IN ("
+                "SELECT lease_owner FROM subtasks WHERE lease_owner IS NOT NULL AND lease_until > ? "
+                "UNION SELECT review_owner FROM subtasks "
+                "WHERE review_owner IS NOT NULL AND review_until > ?)",
+                (now, now, now),
+            ).fetchone()[0]
+        )
+
     def delegations(self, subtask_id: str) -> int:
         return len(self.delegation_notes(subtask_id))
 
@@ -1074,6 +1129,19 @@ class Store:
         )
         details = (json.loads(row[0]) for row in rows)
         return [{"note": entry["note"], "parts": entry["parts"]} for entry in details]
+
+    def delegated_rounds(self, subtask_id: str, attempt: int) -> int:
+        """Tool rounds the delegations of this attempt cost: they do not come back. A person's
+        retry resets the attempts, and with them this count."""
+        row = self.conn.execute(
+            "SELECT TOTAL(json_extract(details_json, '$.rounds')) FROM audit_log "
+            "WHERE subtask_id = ? AND action = 'delegated' "
+            "AND json_extract(details_json, '$.attempt') = ? AND seq > ("
+            "SELECT COALESCE(MAX(seq), 0) FROM audit_log "
+            "WHERE subtask_id = ? AND actor = ? AND to_status = 'ready')",
+            (subtask_id, attempt, subtask_id, Actor.HUMAN.value),
+        ).fetchone()
+        return int(row[0])
 
     def parts(self, subtask_id: str) -> list[str]:
         """Ids of the parts created by splitting or delegation, in order."""
@@ -1142,7 +1210,7 @@ class Store:
         rejected attempt.
         """
         rows = self.conn.execute(
-            """SELECT dep.id, dep.description,
+            """SELECT dep.id, dep.description, dep.parent_id IS d.subtask_id AS part,
                       json_type(dep.inputs_json, '$.document') IS NOT NULL AS document_notes,
                       CASE WHEN json_type(dep.inputs_json, '$.digest') = 'true'
                              AND json_type(dep.inputs_json, '$.document') = 'text'
@@ -1162,6 +1230,7 @@ class Store:
                 content=json.loads(r["content_json"]) if r["content_json"] else None,
                 digest=r["digest"],
                 document_notes=bool(r["document_notes"]),
+                part=bool(r["part"]),
             )
             for r in rows
         ]

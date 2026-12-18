@@ -49,23 +49,23 @@ _TOPICS = (
         "master",
         "the whole goal given to one strong model (master module), not split",
         "`/run --master GOAL` gives the whole goal to one qualified model, with up to "
-        "24 tool rounds per attempt by default (8–48 with `/tuning --master-rounds N`). In chat, ask for one agent or type /master on (see "
-        "`/master`) to enable master mode for this session until the chat ends. The master "
-        "may delegate pieces to the cluster. They appear as its parts, and it resumes with "
-        "their results. If it keeps failing, its work may be "
-        "split for the cluster (unless it must run code or already delegated). Long attached "
-        "documents are still read in parts by the cluster. Qualified models: those the catalog "
+        "24 tool rounds per attempt by default (8–48 with `/tuning --master-rounds N`). In chat, ask for one agent or type /master on "
+        "to enable master mode for this session until the chat ends. The master "
+        "delegates to free modules (web work, or over 5 files or 80 KB; costs a round), resumes with "
+        "their results (a long one from a file); code checks asked quotes and fields, a part "
+        "gets two tries, then a master's. If the master keeps failing, its work may be split for the cluster (unless it must run code or already delegated). Long attached "
+        "documents are read in parts by the cluster. Qualified models: those the catalog "
         "marks (now NVIDIA Nemotron 3 Ultra, Gemini 3.8 Flash, Mistral Medium, Cohere Command "
         "A), or a local model with at least 32768 tokens of "
         "context named with `/tuning --model ROLE=PROVIDER/MODEL` (ROLE master). "
-        "`/master list` shows the latest checks. `/master check PROVIDER/MODEL` spends "
-        "quota, uses default workflow limits and reports passed, failed or unfinished (try later). "
-        "`/master admit PROVIDER/MODEL` needs a current passing check with default limits for a new admission. "
+        "`/master list` shows checks. `/master check PROVIDER/MODEL` spends "
+        "quota at default workflow limits and says passed, failed or unfinished. "
+        "`/master admit PROVIDER/MODEL` needs a passing default-limit check. "
         "`/master revoke PROVIDER/MODEL` excludes even a catalog model. An admitted local "
-        "model needs no tuning preference. All masters need enough context and no per-request cap. "
-        "When the interlocutor proposes a task that must run code or use a master, DESMAN checks "
-        "protected files before prompting. The prompt shows the title and full goal. "
-        "Tool access warnings appear after confirmation. "
+        "model needs no tuning preference. All need enough context and no per-request cap. "
+        "Before a chat task that runs code or uses a master, protected files are checked; "
+        "the prompt shows title and goal. "
+        "Access warnings follow confirmation. "
         "A ready master is required; extend and redo otherwise use the cluster with a warning. "
         "`/stats` compares the person’s master and cluster tasks.",
     ),
@@ -104,7 +104,7 @@ _TOPICS = (
     ),
     Topic(
         "retries",
-        "what happens after a failed attempt; what waits for the person's decision",
+        "after a failed attempt; what waits for the person",
         "A rejected or unusable attempt is retried differently: with the "
         "reviewer's feedback, then with the instructions reworded, then with another model, "
         "then the subtask is split into 2-4 smaller parts whose results are combined. By "
@@ -166,6 +166,13 @@ _TOPICS = (
         "retaining history. Removing a network module preserves donation and consent; "
         "no active lent module suspends registry contacts until one becomes available again. "
         "The JSON shape of `/modules` remains the task/role list; the page aggregates modules.",
+    ),
+    Topic(
+        "automaton",
+        "unattended worker",
+        "Terminal only: desman worker --automaton retries a subtask that waits for the person "
+        "twice, then fails it; starts goals of --queue FILE and, every --scout-hours, a "
+        "self-change task. Nothing applies itself; permissions and protected files stay the person's.",
     ),
     Topic(
         "localmodels",
@@ -369,7 +376,7 @@ _TOPICS = (
     ),
     Topic(
         "global",
-        "desman-global: the opt-in network of DESMANs, joining, leaving, lending providers",
+        "desman-global network: joining, leaving, lending",
         "`/global join` opts in (--registry URL). `/global leave` withdraws all. "
         "`/global registries` checks the signed catalog, and setup and Settings let you pick. "
         "CLI join picks the sole answer if no address is saved. "
@@ -445,7 +452,7 @@ _TOPICS = (
     ),
     Topic(
         "messenger",
-        "human correspondence through the registry: names, contacts, messages, blocks and complaints",
+        "registry messages: contacts, blocks, complaints",
         "In DESMAN, the messenger and messages mean desman-global's messenger. "
         "After joining, `/global name NAME` shows or sets a unique lowercase "
         "ASCII name (3–32 characters). `/global contacts` lists contacts and requests. "

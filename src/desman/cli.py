@@ -23,6 +23,7 @@ from pydantic import ValidationError
 from desman import (
     __version__,
     actions,
+    automaton,
     bench_code,
     bench_self,
     commands,
@@ -814,10 +815,35 @@ def resume(
     show_default=True,
     help="How often a worker with nothing to do looks for work again.",
 )
+@click.option(
+    "--automaton",
+    "automatic",
+    is_flag=True,
+    help="Keep going without you: a subtask that needs a human is retried twice, then failed; "
+    "when no work is left, the next goal of --queue starts, and every --scout-hours a task that "
+    "ports one new idea into DESMAN's own code (a diff for you, never applied by itself). "
+    "Permissions, the network setting and protected files stay yours.",
+)
+@click.option(
+    "--queue",
+    "queue_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="With --automaton: a text file of goals, one per line, each started once.",
+)
+@click.option(
+    "--scout-hours",
+    type=click.FloatRange(min=0),
+    default=24.0,
+    show_default=True,
+    help="With --automaton: hours between scouting tasks (0: none).",
+)
 @model_options
 @db_option
 @json_option
 def worker(
+    automatic: bool,
+    queue_path: Path | None,
+    scout_hours: float,
     until_idle: bool,
     poll_seconds: float,
     fake_script: Path | None,
@@ -920,6 +946,16 @@ def worker(
         def idle() -> bool:
             if progress is not None:
                 progress(None)
+            if automatic:
+                try:
+                    retried, _, started = automaton.cycle(
+                        store, automaton.queue(queue_path), scout_hours
+                    )
+                except Exception as exc:  # one bad cycle must not stop an unattended worker
+                    ui.note(str(exc))
+                else:
+                    if retried or started:
+                        return True
             event = network_poll(idle=True)
             return event is not None and event.change is node.Change.WORK_TAKEN
 
