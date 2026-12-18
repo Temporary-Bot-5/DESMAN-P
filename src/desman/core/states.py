@@ -10,7 +10,8 @@ subtask goes back to READY and keeps its checkpoint; "retry" is the RUNNING/REVI
 Which edge to take after a failure is decided by `desman.core.retry`.
 
 The system works autonomously until it runs out of retries, then hands over to the operator.
-It never gives up on its own: FAILED is a human verdict.
+It never gives up on its own: FAILED is a human verdict (`worker --automaton`, opt-in, speaks
+for the person after its retries are used up).
 
     happy path         PENDING -> READY -> RUNNING -> REVIEW -> DONE
     retry / crash      RUNNING, REVIEW -> READY
@@ -65,6 +66,7 @@ class Actor(StrEnum):
     EXECUTOR = "executor"  # claims and performs the work
     REVIEWER = "reviewer"  # judges submitted results
     HUMAN = "human"  # the operator; final authority
+    AUTOMATON = "automaton"  # `worker --automaton` (ADR 0030): settles the inbox, nothing more
 
 
 S = SubtaskStatus
@@ -103,9 +105,9 @@ TRANSITIONS: Final[Mapping[tuple[SubtaskStatus, SubtaskStatus], frozenset[Actor]
     (S.PAUSED, S.READY): frozenset({A.SCHEDULER}),
     (S.PAUSED, S.REVIEW): frozenset({A.SCHEDULER}),
     # Operator decisions
-    (S.NEEDS_HUMAN, S.READY): frozenset({A.HUMAN}),
-    (S.NEEDS_HUMAN, S.DONE): frozenset({A.HUMAN}),
-    (S.NEEDS_HUMAN, S.FAILED): frozenset({A.HUMAN}),
+    (S.NEEDS_HUMAN, S.READY): frozenset({A.HUMAN, A.AUTOMATON}),
+    (S.NEEDS_HUMAN, S.DONE): frozenset({A.HUMAN}),  # accepting a result is never automatic
+    (S.NEEDS_HUMAN, S.FAILED): frozenset({A.HUMAN, A.AUTOMATON}),
     (S.FAILED, S.READY): frozenset({A.HUMAN}),
     **{(status, S.CANCELLED): frozenset({A.HUMAN}) for status in _NON_TERMINAL},
 }

@@ -1242,7 +1242,7 @@ class Store:
         rows = self.conn.execute(
             """SELECT actor, details_json FROM audit_log
                WHERE subtask_id = ? AND to_status = 'ready'
-                 AND (actor IN ('reviewer', 'human')
+                 AND (actor IN ('reviewer', 'human', 'automaton')
                       OR (actor = 'executor'
                           AND json_extract(details_json, '$.failure') = 'quality'))
                ORDER BY seq DESC LIMIT 1""",
@@ -1867,7 +1867,7 @@ class Store:
         # Waiting starts over in each queue it joins (core/scheduler.py ages it from here).
         sets.append("queued_at = ?")
         params.append(now if dst in (S.READY, S.REVIEW) else None)
-        if actor is Actor.HUMAN and dst is S.READY:
+        if actor in (Actor.HUMAN, Actor.AUTOMATON) and dst is S.READY:
             attempts = Attempts()
         if attempts is not None:
             sets += ["attempts_quality = ?", "attempts_transient = ?"]

@@ -23,13 +23,12 @@ queue is empty. Overnight that means one stuck subtask idles the whole worker.
    apply a diff: a self-change still ends as a diff for the person (ADR 0027).
 5. **Journaled.** Each decision is an `automaton_retry` / `automaton_fail` audit row.
 
-## Known gap (audit 2026-12-18)
+## Actor
 
-The state machine lets only `Actor.HUMAN` move `needs_human` to `ready` / `failed`, so the
-automaton writes `actor = 'human'`. That is wrong in two places: `Store` reads every
-`human -> ready` row as "what the person typed" (the retry note reaches the executor as a
-person's words, `store.py` ~1666) and a human move resets the delegation count (`store.py`
-~1870). Fix, a separate PR with a fault-seed run: an `Actor.AUTOMATON` allowed for those two
-moves only, and the three readers told to ignore it.
+The moves `needs_human -> ready` and `needs_human -> failed` are also open to `Actor.AUTOMATON`
+(never `-> done`: accepting a result is not automatic). Its audit rows are `actor =
+'automaton'`: `last_feedback` shows its note to the next try (as source "automaton"), a retry
+resets the attempt counters like a person's, but it does not count as "what the person typed"
+(`web_seen_texts`, which authorizes URLs) and does not reset `delegated_rounds`.
 
 Not done: web-reading scouting, a lift of `MAX_SUBTASKS`, phone access, offline speech.

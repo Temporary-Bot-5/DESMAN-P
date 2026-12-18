@@ -116,4 +116,10 @@ def test_a_retry_note_says_why_it_got_stuck(store: Store) -> None:
     sub = store.get_subtask(sub_id)
     feedback = store.last_feedback(sub_id)
     assert feedback is not None and "try 2 of" in feedback.text
+    assert feedback.source == "automaton"
+    actors = store.conn.execute(
+        "SELECT actor FROM audit_log WHERE subtask_id = ? AND action = 'automaton_retry'",
+        (sub_id,),
+    ).fetchall()
+    assert [r[0] for r in actors] == ["automaton"]  # never recorded as the person
     assert sub.status is SubtaskStatus.READY

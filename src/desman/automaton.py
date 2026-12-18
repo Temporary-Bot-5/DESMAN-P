@@ -64,7 +64,7 @@ def settle(store: Store, retries: int = RETRIES) -> tuple[int, int]:
                 item.subtask_id,
                 item.status,
                 SubtaskStatus.READY if again else SubtaskStatus.FAILED,
-                Actor.HUMAN,  # the only actor allowed these moves; the action says who really did
+                Actor.AUTOMATON,
                 reason=_note(store, item.subtask_id, done, retries)
                 if again
                 else "automaton: retries used up",
