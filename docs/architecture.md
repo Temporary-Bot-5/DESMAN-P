@@ -57,6 +57,8 @@ src/desman/
 ├── bench_self.py  # SC.4c-1 (ADR 0027): bugs planted in a copy of HEAD (bench_self.toml, left
 │                  #   out of the copy), worked by one named executor as a self-change task, judged
 │                  #   by hidden tests; outcomes in `self_checks`. Protected, like the .toml
+├── automaton.py   # automaton mode: settles the inbox itself (retry x2, then fail), starts queued
+│                  #   goals and a periodic scouting self-task; `desman worker --automaton` calls it when idle
 ├── self_cli.py    # `self check PROVIDER/MODEL`: runs bench_self on a DB of its own, keeps the
 │                  #   check for `stats`. Protected
 ├── evaluation.py  # `proposals evaluate`: current version and proposed one (diff + settings)

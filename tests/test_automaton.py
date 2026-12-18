@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from conftest import FakeClock
+from desman import automaton
+from desman.core.coordinator import Coordinator, Review, Success, Verdict
+from desman.core.models import SubtaskSpec, TaskSpec
+from desman.core.states import Actor, SubtaskStatus
+from desman.core.store import Store
+from desman.planner import template_plan
+
+
+def _waiting(store: Store) -> str:
+    store.create_task(
+        TaskSpec(goal="g", subtasks=[SubtaskSpec(description="d", acceptance_criteria="c")])
+    )
+    sub = store.claim("w")
+    assert sub is not None
+    store.transition(
+        sub.id,
+        SubtaskStatus.RUNNING,
+        SubtaskStatus.NEEDS_HUMAN,
+        Actor.EXECUTOR,
+        lease=sub.lease_token,
+    )
+    return sub.id
+
+
+def _status(store: Store, sub_id: str) -> str:
+    return str(
+        store.conn.execute("SELECT status FROM subtasks WHERE id=?", (sub_id,)).fetchone()[0]
+    )
+
+
+def test_settle_retries_twice_then_fails(store: Store) -> None:
+    sub_id = _waiting(store)
+    for _ in range(automaton.RETRIES):
+        assert automaton.settle(store) == (1, 0)
+        assert _status(store, sub_id) == "ready"
+        sub = store.claim("w")
+        assert sub is not None
+        store.transition(
+            sub.id,
+            SubtaskStatus.RUNNING,
+            SubtaskStatus.NEEDS_HUMAN,
+            Actor.EXECUTOR,
+            lease=sub.lease_token,
+        )
+    assert automaton.settle(store) == (0, 1)
+    assert _status(store, sub_id) == "failed"
+    assert automaton.settle(store) == (0, 0)  # a failed one stays failed, no crash
+
+
+def test_queue_goal_starts_once_and_only_when_idle(store: Store, tmp_path: Path) -> None:
+    file = tmp_path / "q.txt"
+    file.write_text("# c\n\nfix the thing\n", encoding="utf-8")
+    goals = automaton.queue(file)
+    assert goals == ["fix the thing"]
+    assert automaton.next_task(store, goals, 0) is not None
+    assert automaton.next_task(store, goals, 0) is None  # busy
+
+
+def test_scout_waits_for_its_cooldown(store: Store, clock: FakeClock) -> None:
+    assert automaton.scout_due(store, 24)
+    store.create_task(template_plan(automaton.SCOUT_GOAL))
+    assert not automaton.scout_due(store, 24)
+    clock.advance(25 * 3600)
+    assert automaton.scout_due(store, 24)
+
+
+def test_an_idle_worker_starts_the_queue_and_finishes_it(store: Store, clock: FakeClock) -> None:
+    goals = ["one", "two"]
+    worker = Coordinator(
+        store,
+        owner="w",
+        sleep=clock.sleep,
+        executor=lambda work: Success(content={}),
+        reviewer=lambda sub, art: Review(verdict=Verdict.ACCEPT),
+    )
+
+    def idle() -> bool:
+        retried, _, started = automaton.cycle(store, goals, 0)
+        return bool(retried or started)
+
+    worker.work(until_idle=True, on_idle=idle)
+    assert worker.executed == 2
+    assert automaton.next_task(store, goals, 0) is None
