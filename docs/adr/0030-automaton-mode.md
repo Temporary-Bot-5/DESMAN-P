@@ -13,7 +13,9 @@ queue is empty. Overnight that means one stuck subtask idles the whole worker.
 1. **Opt-in, by flag only.** `desman worker --automaton [--queue FILE] [--scout-hours N]
    [--max-starts N]`. Nothing else starts it; a plain worker is unchanged.
 2. **Settle, do not decide for the person.** A `needs_human` subtask is sent back to `ready`
-   with a note, at most twice, then failed (`automaton.settle`). `failed` stays failed.
+   with a note, at most `RETRIES` (4) times, then failed (`automaton.settle`). `failed` stays
+   failed, so in this mode nothing waits for a person. The note says why the earlier tries got
+   stuck (the last three `needs_human` reasons) and asks for a different approach.
 3. **Start, within a budget.** When no subtask is active, the next goal of the queue file
    starts (each once), and every `--scout-hours` a scouting task on DESMAN's own code. At most
    `--max-starts` tasks per run (default 10; 0 = none); the inbox is still settled after that.

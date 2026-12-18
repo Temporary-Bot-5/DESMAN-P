@@ -2548,7 +2548,7 @@ MESSAGES.update(
         "Which models may change DESMAN's own code.": "DESMAN 자체 코드를 바꿀 수 있는 모델.",
         "{model} did not pass the self-change check.": "{model} 모델은 코드 변경 검사를 통과하지 못했습니다.",
         "{model} passed the self-change check.": "{model} 모델은 코드 변경 검사를 통과했습니다.",
-        "Keep going without you: a subtask that needs a human is retried twice, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "당신 없이 계속 진행합니다. 사람이 필요한 하위 작업은 두 번 재시도한 뒤 실패 처리하고, 남은 작업이 없으면 --queue의 다음 목표를 시작하며, --scout-hours마다 새 아이디어 하나를 DESMAN 자체 코드에 옮기는 작업을 시작합니다(당신을 위한 diff이며 자동으로 적용되지 않습니다). 권한, 네트워크 설정, 보호된 파일은 계속 당신 몫입니다.",
+        "Keep going without you: a subtask that needs a human is retried up to 4 times, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "당신 없이 계속 진행합니다. 사람이 필요한 하위 작업은 최대 네 번 재시도한 뒤 실패 처리하고, 남은 작업이 없으면 --queue의 다음 목표를 시작하며, --scout-hours마다 새 아이디어 하나를 DESMAN 자체 코드에 옮기는 작업을 시작합니다(당신을 위한 diff이며 자동으로 적용되지 않습니다). 권한, 네트워크 설정, 보호된 파일은 계속 당신 몫입니다.",
         "With --automaton: a text file of goals, one per line, each started once.": "--automaton과 함께: 목표를 한 줄에 하나씩 적은 텍스트 파일이며 각 목표는 한 번만 시작됩니다.",
         "With --automaton: hours between scouting tasks (0: none).": "--automaton과 함께: 정찰 작업 사이의 시간(0: 없음).",
         "Speak (your browser's speech service hears you)": "말하기(브라우저의 음성 서비스가 듣습니다)",

@@ -171,7 +171,7 @@ _TOPICS = (
         "automaton",
         "unattended worker",
         "Terminal only: desman worker --automaton retries a subtask that waits for the person "
-        "twice, then fails it; starts goals of --queue FILE and, every --scout-hours, a "
+        "up to 4 times, each time telling why the last try got stuck, then fails it; starts goals of --queue FILE and, every --scout-hours, a "
         "self-change task. Nothing applies itself; permissions and protected files stay the person's.",
     ),
     Topic(

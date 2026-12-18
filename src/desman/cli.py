@@ -819,7 +819,7 @@ def resume(
     "--automaton",
     "automatic",
     is_flag=True,
-    help="Keep going without you: a subtask that needs a human is retried twice, then failed; "
+    help="Keep going without you: a subtask that needs a human is retried up to 4 times, then failed; "
     "when no work is left, the next goal of --queue starts, and every --scout-hours a task that "
     "ports one new idea into DESMAN's own code (a diff for you, never applied by itself). "
     "Permissions, the network setting and protected files stay yours.",

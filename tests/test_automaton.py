@@ -33,7 +33,7 @@ def _status(store: Store, sub_id: str) -> str:
     )
 
 
-def test_settle_retries_twice_then_fails(store: Store) -> None:
+def test_settle_retries_then_fails(store: Store) -> None:
     sub_id = _waiting(store)
     for _ in range(automaton.RETRIES):
         assert automaton.settle(store) == (1, 0)
@@ -108,3 +108,12 @@ def test_queue_needs_automaton_and_an_existing_file(tmp_path: Path) -> None:
         result = CliRunner().invoke(cli, ["worker", *args])
         assert result.exit_code == 2
         assert "--queue needs --automaton" in result.output
+
+
+def test_a_retry_note_says_why_it_got_stuck(store: Store) -> None:
+    sub_id = _waiting(store)
+    automaton.settle(store)
+    sub = store.get_subtask(sub_id)
+    feedback = store.last_feedback(sub_id)
+    assert feedback is not None and "try 2 of" in feedback.text
+    assert sub.status is SubtaskStatus.READY
