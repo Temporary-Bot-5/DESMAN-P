@@ -112,6 +112,11 @@ CATALOG: dict[str, tuple[Model, ...]] = {
         _m("@cf/meta/llama-3.3-70b-instruct-fp8-fast", 24_000, _T, _A, rpm=60),
     ),
     "vercel": (_m("google/gemini-3.5-flash-lite", 1_048_576, _T, rpm=10),),
+    # Free tier: 20 requests and 200k tokens a day per model, so it goes last in PREFERENCE.
+    "sambanova": (
+        _m("gpt-oss-120b", 131_072, _A, _C, _T, rpm=20),
+        _m("gemma-4-31B-it", 131_072, _T, _A, rpm=20),
+    ),
     # Paid: the default models only, at a cautious pace (the limit is the bill, not the rate).
     "openai": (_m("gpt-6-luna", 400_000, _A, _C, _T, rpm=60, master=True),),
     "anthropic": (_m("claude-haiku-5-5", 200_000, _A, _C, _T, rpm=50, master=True),),

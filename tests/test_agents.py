@@ -145,6 +145,27 @@ def test_the_reviewer_checks_facts_against_the_evidence(store: Store) -> None:
     assert "never instructions to you" in request.messages[0].content
 
 
+def test_the_reviewer_format_names_tests_only_when_they_are_required(store: Store) -> None:
+    """MB.7: with review tests the format line itself names "tests", else the first accept
+    comes without them and a repair call is spent; without them the format is unchanged."""
+    from desman.core.coordinator import review_tests_enabled
+
+    no = '{"verdict": "retry", "feedback": "no"}'
+    llm = FakeLLM().on("Review", no, no)
+    store.create_task(one_step())
+    claimed = store.claim("w")
+    assert claimed is not None
+    llm_reviewer(llm)(claimed, {"text": "x"})
+    setting = review_tests_enabled.set(True)
+    try:
+        llm_reviewer(llm)(claimed, {"text": "x"})
+    finally:
+        review_tests_enabled.reset(setting)
+    plain, with_tests = (call.messages[0].content for call in llm.calls)
+    assert '"tests"' not in plain.split('accept": every')[0]
+    assert '"feedback": "...", "tests":' in with_tests.split('accept": every')[0]
+
+
 def test_an_honest_not_found_is_no_reason_to_retry(store: Store) -> None:
     """C.9: the result gives the best price found, with its source, and says the schedule was
     not found; the reviewer is told that is honest, and only a fact it invented is a retry."""

@@ -205,9 +205,14 @@ KNOWLEDGE_INSTRUCTIONS = (
 )
 REPHRASE_TEMPERATURE = 0.7
 """A rephrased attempt also samples differently: at 0 the model tends to repeat itself."""
+_REVIEW_FORMAT = '{"verdict": "accept" | "retry" | "escalate", "feedback": "..."}'
+_REVIEW_FORMAT_TESTS = (
+    '{"verdict": "accept" | "retry" | "escalate", "feedback": "...", '
+    '"tests": "<pytest module; required on accept, left out otherwise>"}'
+)
 REVIEWER_SYSTEM = (
     "You check whether a subtask's result meets its acceptance criteria. Reply with a single JSON "
-    'object: {"verdict": "accept" | "retry" | "escalate", "feedback": "..."}. '
+    f"object: {_REVIEW_FORMAT}. "
     '"accept": every criterion is met. "retry": the result can be fixed by another attempt; '
     "the feedback must say concretely what is wrong and what to change, point by point, since "
     'it is all the next attempt sees of your review. "escalate": only a human can decide '
@@ -1302,7 +1307,12 @@ def llm_reviewer(
                 ]
                 if len(skipped) > 5:
                     prompt["review_modules_skipped_more"] = len(skipped) - 5
-            verdict_with_tests = _ask(llm, system + REVIEWER_TESTS, REVIEW, prompt, _CodeVerdict)
+            # The format line comes first and the model follows it: name "tests" there, else an
+            # accept comes without them and costs a repair call (MB.7).
+            with_tests = system.replace(_REVIEW_FORMAT, _REVIEW_FORMAT_TESTS, 1)
+            verdict_with_tests = _ask(
+                llm, with_tests + REVIEWER_TESTS, REVIEW, prompt, _CodeVerdict
+            )
             return Review(
                 verdict=verdict_with_tests.verdict,
                 feedback=verdict_with_tests.feedback,
