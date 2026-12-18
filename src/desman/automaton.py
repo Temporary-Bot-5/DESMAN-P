@@ -1,5 +1,5 @@
 """Automaton mode: DESMAN keeps working without the person (opt-in: the person starts
-`desman automaton`, nothing else ever does).
+`desman worker --automaton`, nothing else ever does).
 
 Each cycle it (1) settles what would wait in the inbox: a subtask is retried with a note up to
 `RETRIES` times, then failed; (2) when no work is left, takes the next goal of the queue file or,
@@ -12,14 +12,14 @@ of protected files stays human. Every decision is journaled as `automaton_retry`
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 from desman import planner, selfcode
 from desman.core import db
 from desman.core.report import inbox
-from desman.core.states import Actor, SubtaskStatus
-from desman.core.store import Store
+from desman.core.states import Actor, InvalidTransitionError, SubtaskStatus
+from desman.core.store import StaleStateError, Store
 from desman.core.workspace import Workspace, workspace_root_for
 
 RETRIES = 2
@@ -36,20 +36,25 @@ def settle(store: Store, retries: int = RETRIES) -> tuple[int, int]:
     """Decide every waiting subtask without the person: (retried, failed)."""
     retried = failed = 0
     for item in inbox(store):
+        if item.status is not SubtaskStatus.NEEDS_HUMAN:
+            continue  # failed (by us or by the person) stays failed
         done = store.conn.execute(
             "SELECT COUNT(*) FROM audit_log WHERE subtask_id = ? AND action = 'automaton_retry'",
             (item.subtask_id,),
         ).fetchone()[0]
         again = done < retries
-        store.transition(
-            item.subtask_id,
-            item.status,
-            SubtaskStatus.READY if again else SubtaskStatus.FAILED,
-            Actor.HUMAN,  # the only actor allowed these moves; the action says who really did
-            reason=_NOTE if again else "automaton: retries used up",
-            action="automaton_retry" if again else "automaton_fail",
-            expected_version=item.version,
-        )
+        try:
+            store.transition(
+                item.subtask_id,
+                item.status,
+                SubtaskStatus.READY if again else SubtaskStatus.FAILED,
+                Actor.HUMAN,  # the only actor allowed these moves; the action says who really did
+                reason=_NOTE if again else "automaton: retries used up",
+                action="automaton_retry" if again else "automaton_fail",
+                expected_version=item.version,
+            )
+        except (StaleStateError, InvalidTransitionError):
+            continue  # someone decided meanwhile: not ours to settle
         retried, failed = retried + again, failed + (not again)
     return retried, failed
 
@@ -112,6 +117,3 @@ def next_task(store: Store, goals: list[str], scout_hours: float) -> str | None:
 def cycle(store: Store, goals: list[str], scout_hours: float = 24.0) -> tuple[int, int, str | None]:
     retried, failed = settle(store)
     return retried, failed, next_task(store, goals, scout_hours)
-
-
-__all__ = ["RETRIES", "SCOUT_GOAL", "cycle", "datetime"]

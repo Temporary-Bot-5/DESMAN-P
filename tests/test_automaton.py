@@ -49,6 +49,7 @@ def test_settle_retries_twice_then_fails(store: Store) -> None:
         )
     assert automaton.settle(store) == (0, 1)
     assert _status(store, sub_id) == "failed"
+    assert automaton.settle(store) == (0, 0)  # a failed one stays failed, no crash
 
 
 def test_queue_goal_starts_once_and_only_when_idle(store: Store, tmp_path: Path) -> None:

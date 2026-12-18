@@ -503,6 +503,7 @@ function showPrompt(p, pending = false) {
             if (said) input.value = (input.value ? input.value + " " : "") + said;
             updateSend();
           };
+          heard.onerror = ev => { mic.title = `${words.voice}: ${ev.error}`; };
           heard.onend = () => { heard = null; mic.classList.remove("on"); };
           mic.classList.add("on");
           heard.start();
