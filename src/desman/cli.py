@@ -877,6 +877,7 @@ def worker(
     store = open_existing(db_path)
     interrupted = False
     starts = 0
+    last_error = ""
     try:
         runs.guard(store)  # before any model is asked
         manager = load_config()
@@ -955,17 +956,31 @@ def worker(
             network_poll()
 
         def idle() -> bool:
-            nonlocal starts
+            nonlocal starts, last_error
             if progress is not None:
                 progress(None)
             if automatic:
                 try:
-                    retried, _, started = automaton.cycle(
+                    retried, failed, started = automaton.cycle(
                         store, automaton.queue(queue_path), scout_hours, starts < max_starts
                     )
-                except Exception as exc:  # one bad cycle must not stop an unattended worker
-                    ui.note(str(exc))
+                except (OSError, UnicodeDecodeError, sqlite3.Error) as exc:
+                    # one bad cycle must not stop an unattended worker; say it once, not per poll
+                    if str(exc) != last_error:
+                        last_error = str(exc)
+                        ui.note(last_error)
                 else:
+                    last_error = ""
+                    if retried or failed:
+                        ui.note(
+                            t(
+                                "Automaton: {retried} sent back to try again, {failed} failed.",
+                                retried=retried,
+                                failed=failed,
+                            )
+                        )
+                    if started:
+                        ui.note(t("Automaton: started task {task}.", task=store.short_id(started)))
                     starts += started is not None
                     if retried or started:
                         return True

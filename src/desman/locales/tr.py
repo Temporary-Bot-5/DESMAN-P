@@ -2586,5 +2586,7 @@ MESSAGES.update(
         "Speak (your browser's speech service hears you)": "Konuş (tarayıcınızın konuşma hizmeti sizi duyar)",
         "--queue needs --automaton and an existing file.": "--queue için --automaton ve var olan bir dosya gerekir.",
         "With --automaton: most tasks it may start in one run (0: none).": "--automaton ile: tek çalıştırmada başlatabileceği en fazla görev sayısı (0: hiç).",
+        "Automaton: {retried} sent back to try again, {failed} failed.": "Otomat: {retried} yeniden denemeye döndü, {failed} başarısız oldu.",
+        "Automaton: started task {task}.": "Otomat: {task} görevi başlatıldı.",
     }
 )

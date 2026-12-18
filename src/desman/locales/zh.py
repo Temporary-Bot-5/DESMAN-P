@@ -2511,5 +2511,7 @@ MESSAGES.update(
         "Speak (your browser's speech service hears you)": "说话（浏览器的语音服务会听到你）",
         "--queue needs --automaton and an existing file.": "--queue 需要 --automaton 和一个已存在的文件。",
         "With --automaton: most tasks it may start in one run (0: none).": "配合 --automaton：一次运行最多可启动的任务数（0：不启动）。",
+        "Automaton: {retried} sent back to try again, {failed} failed.": "自动模式：{retried} 个退回重试，{failed} 个失败。",
+        "Automaton: started task {task}.": "自动模式：已启动任务 {task}。",
     }
 )

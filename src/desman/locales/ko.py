@@ -2554,5 +2554,7 @@ MESSAGES.update(
         "Speak (your browser's speech service hears you)": "말하기(브라우저의 음성 서비스가 듣습니다)",
         "--queue needs --automaton and an existing file.": "--queue 에는 --automaton 과 존재하는 파일이 필요합니다.",
         "With --automaton: most tasks it may start in one run (0: none).": "--automaton 사용 시: 한 번 실행에서 시작할 수 있는 최대 작업 수 (0: 없음).",
+        "Automaton: {retried} sent back to try again, {failed} failed.": "오토마톤: {retried}개를 재시도로 돌려보냈고 {failed}개가 실패했습니다.",
+        "Automaton: started task {task}.": "오토마톤: 작업 {task}을(를) 시작했습니다.",
     }
 )

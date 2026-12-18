@@ -2689,5 +2689,7 @@ MESSAGES.update(
         "Speak (your browser's speech service hears you)": "Sprechen (der Sprachdienst Ihres Browsers hört mit)",
         "--queue needs --automaton and an existing file.": "--queue braucht --automaton und eine vorhandene Datei.",
         "With --automaton: most tasks it may start in one run (0: none).": "Mit --automaton: höchstens so viele Aufgaben darf es in einem Lauf starten (0: keine).",
+        "Automaton: {retried} sent back to try again, {failed} failed.": "Automat: {retried} zum erneuten Versuch zurückgegeben, {failed} gescheitert.",
+        "Automaton: started task {task}.": "Automat: Aufgabe {task} gestartet.",
     }
 )

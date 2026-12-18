@@ -2542,5 +2542,7 @@ MESSAGES.update(
         "Speak (your browser's speech service hears you)": "話す（ブラウザの音声サービスがあなたの声を聞きます）",
         "--queue needs --automaton and an existing file.": "--queue には --automaton と既存のファイルが必要です。",
         "With --automaton: most tasks it may start in one run (0: none).": "--automaton 使用時: 1 回の実行で開始できるタスクの上限 (0: なし)。",
+        "Automaton: {retried} sent back to try again, {failed} failed.": "オートマトン: {retried} 件を再試行へ戻し、{failed} 件が失敗しました。",
+        "Automaton: started task {task}.": "オートマトン: タスク {task} を開始しました。",
     }
 )

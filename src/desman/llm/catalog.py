@@ -113,9 +113,10 @@ CATALOG: dict[str, tuple[Model, ...]] = {
     ),
     "vercel": (_m("google/gemini-3.5-flash-lite", 1_048_576, _T, rpm=10),),
     # Free tier: 20 requests and 200k tokens a day per model, so it goes last in PREFERENCE.
+    # The limiter has no daily count: rpm=1 is the nearest it can say (no burst of 20 at once).
     "sambanova": (
-        _m("gpt-oss-120b", 131_072, _A, _C, _T, rpm=20),
-        _m("gemma-4-31B-it", 131_072, _T, _A, rpm=20),
+        _m("gpt-oss-120b", 131_072, _A, _C, _T, rpm=1),
+        _m("gemma-4-31B-it", 131_072, _T, _A, rpm=1),
     ),
     # Free models (":free") are capped at 200 requests an hour per IP; last in PREFERENCE.
     "kilo": (
