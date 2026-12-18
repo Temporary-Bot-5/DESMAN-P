@@ -117,6 +117,11 @@ CATALOG: dict[str, tuple[Model, ...]] = {
         _m("gpt-oss-120b", 131_072, _A, _C, _T, rpm=20),
         _m("gemma-4-31B-it", 131_072, _T, _A, rpm=20),
     ),
+    # Free models (":free") are capped at 200 requests an hour per IP; last in PREFERENCE.
+    "kilo": (
+        _m("z-ai/glm-5.3:free", 1_048_576, _T, _A, rpm=3),
+        _m("nvidia/nemotron-3-ultra-550b-a55b:free", 1_000_000, _T, _A, rpm=3),
+    ),
     # Paid: the default models only, at a cautious pace (the limit is the bill, not the rate).
     "openai": (_m("gpt-6-luna", 400_000, _A, _C, _T, rpm=60, master=True),),
     "anthropic": (_m("claude-haiku-5-5", 200_000, _A, _C, _T, rpm=50, master=True),),
