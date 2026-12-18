@@ -506,7 +506,7 @@ function showPrompt(p, pending = false) {
           heard.onerror = ev => { mic.title = `${words.voice}: ${ev.error}`; };
           heard.onend = () => { heard = null; mic.classList.remove("on"); };
           mic.classList.add("on");
-          heard.start();
+          try { heard.start(); } catch (err) { heard = null; mic.classList.remove("on"); mic.title = `${words.voice}: ${err.name}`; }
         });
         mic.className = "mic";
         mic.title = words.voice;

@@ -947,11 +947,15 @@ def worker(
             if progress is not None:
                 progress(None)
             if automatic:
-                retried, _, started = automaton.cycle(
-                    store, automaton.queue(queue_path), scout_hours
-                )
-                if retried or started:
-                    return True
+                try:
+                    retried, _, started = automaton.cycle(
+                        store, automaton.queue(queue_path), scout_hours
+                    )
+                except Exception as exc:  # one bad cycle must not stop an unattended worker
+                    ui.note(str(exc))
+                else:
+                    if retried or started:
+                        return True
             event = network_poll(idle=True)
             return event is not None and event.change is node.Change.WORK_TAKEN
 
