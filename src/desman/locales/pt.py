@@ -2685,5 +2685,7 @@ MESSAGES.update(
         "With --automaton: a text file of goals, one per line, each started once.": "Com --automaton: um arquivo de texto com objetivos, um por linha, cada um iniciado uma vez.",
         "With --automaton: hours between scouting tasks (0: none).": "Com --automaton: horas entre tarefas de exploração (0: nenhuma).",
         "Speak (your browser's speech service hears you)": "Falar (o serviço de voz do seu navegador ouve você)",
+        "--queue needs --automaton and an existing file.": "--queue precisa de --automaton e de um arquivo existente.",
+        "With --automaton: most tasks it may start in one run (0: none).": "Com --automaton: máximo de tarefas que pode iniciar em uma execução (0: nenhuma).",
     }
 )

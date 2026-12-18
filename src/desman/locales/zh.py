@@ -2509,5 +2509,7 @@ MESSAGES.update(
         "With --automaton: a text file of goals, one per line, each started once.": "与 --automaton 配合：目标文本文件，每行一个，每个只启动一次。",
         "With --automaton: hours between scouting tasks (0: none).": "与 --automaton 配合：侦察任务之间的小时数（0：不启动）。",
         "Speak (your browser's speech service hears you)": "说话（浏览器的语音服务会听到你）",
+        "--queue needs --automaton and an existing file.": "--queue 需要 --automaton 和一个已存在的文件。",
+        "With --automaton: most tasks it may start in one run (0: none).": "配合 --automaton：一次运行最多可启动的任务数（0：不启动）。",
     }
 )

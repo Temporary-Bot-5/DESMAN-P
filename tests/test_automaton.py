@@ -86,3 +86,25 @@ def test_an_idle_worker_starts_the_queue_and_finishes_it(store: Store, clock: Fa
     worker.work(until_idle=True, on_idle=idle)
     assert worker.executed == 2
     assert automaton.next_task(store, goals, 0) is None
+
+
+def test_no_new_task_once_the_budget_is_used_but_the_inbox_is_still_settled(
+    store: Store,
+) -> None:
+    sub_id = _waiting(store)
+    retried, _, started = automaton.cycle(store, ["a goal"], 0, may_start=False)
+    assert (retried, started) == (1, None)
+    assert _status(store, sub_id) == "ready"
+
+
+def test_queue_needs_automaton_and_an_existing_file(tmp_path: Path) -> None:
+    from click.testing import CliRunner
+
+    from desman.cli import cli
+
+    goals = tmp_path / "goals.txt"
+    goals.write_text("one\n", encoding="utf-8")
+    for args in (["--queue", str(goals)], ["--automaton", "--queue", str(tmp_path / "nope")]):
+        result = CliRunner().invoke(cli, ["worker", *args])
+        assert result.exit_code == 2
+        assert "--queue needs --automaton" in result.output

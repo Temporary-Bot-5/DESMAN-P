@@ -114,6 +114,9 @@ def next_task(store: Store, goals: list[str], scout_hours: float) -> str | None:
     return None
 
 
-def cycle(store: Store, goals: list[str], scout_hours: float = 24.0) -> tuple[int, int, str | None]:
+def cycle(
+    store: Store, goals: list[str], scout_hours: float = 24.0, may_start: bool = True
+) -> tuple[int, int, str | None]:
+    """One pass: settle the inbox, then start a task if `may_start` (the run's budget is left)."""
     retried, failed = settle(store)
-    return retried, failed, next_task(store, goals, scout_hours)
+    return retried, failed, next_task(store, goals, scout_hours) if may_start else None

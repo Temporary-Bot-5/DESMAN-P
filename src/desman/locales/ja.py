@@ -2540,5 +2540,7 @@ MESSAGES.update(
         "With --automaton: a text file of goals, one per line, each started once.": "--automaton と併用：目標を1行に1つ書いたテキストファイル。各目標は一度だけ開始されます。",
         "With --automaton: hours between scouting tasks (0: none).": "--automaton と併用：偵察タスクの間隔（時間、0：なし）。",
         "Speak (your browser's speech service hears you)": "話す（ブラウザの音声サービスがあなたの声を聞きます）",
+        "--queue needs --automaton and an existing file.": "--queue には --automaton と既存のファイルが必要です。",
+        "With --automaton: most tasks it may start in one run (0: none).": "--automaton 使用時: 1 回の実行で開始できるタスクの上限 (0: なし)。",
     }
 )

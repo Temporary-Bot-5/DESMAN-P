@@ -2584,5 +2584,7 @@ MESSAGES.update(
         "With --automaton: a text file of goals, one per line, each started once.": "--automaton ile: hedeflerden oluşan bir metin dosyası, satır başına bir tane, her biri bir kez başlatılır.",
         "With --automaton: hours between scouting tasks (0: none).": "--automaton ile: keşif görevleri arasındaki saat (0: yok).",
         "Speak (your browser's speech service hears you)": "Konuş (tarayıcınızın konuşma hizmeti sizi duyar)",
+        "--queue needs --automaton and an existing file.": "--queue için --automaton ve var olan bir dosya gerekir.",
+        "With --automaton: most tasks it may start in one run (0: none).": "--automaton ile: tek çalıştırmada başlatabileceği en fazla görev sayısı (0: hiç).",
     }
 )

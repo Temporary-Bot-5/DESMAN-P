@@ -2552,5 +2552,7 @@ MESSAGES.update(
         "With --automaton: a text file of goals, one per line, each started once.": "--automaton과 함께: 목표를 한 줄에 하나씩 적은 텍스트 파일이며 각 목표는 한 번만 시작됩니다.",
         "With --automaton: hours between scouting tasks (0: none).": "--automaton과 함께: 정찰 작업 사이의 시간(0: 없음).",
         "Speak (your browser's speech service hears you)": "말하기(브라우저의 음성 서비스가 듣습니다)",
+        "--queue needs --automaton and an existing file.": "--queue 에는 --automaton 과 존재하는 파일이 필요합니다.",
+        "With --automaton: most tasks it may start in one run (0: none).": "--automaton 사용 시: 한 번 실행에서 시작할 수 있는 최대 작업 수 (0: 없음).",
     }
 )

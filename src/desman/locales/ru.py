@@ -2968,5 +2968,7 @@ MESSAGES.update(
         "With --automaton: a text file of goals, one per line, each started once.": "С --automaton: текстовый файл с целями, по одной в строке, каждая стартует один раз.",
         "With --automaton: hours between scouting tasks (0: none).": "С --automaton: часов между разведывательными задачами (0: без них).",
         "Speak (your browser's speech service hears you)": "Говорить (вас слышит речевой сервис браузера)",
+        "--queue needs --automaton and an existing file.": "--queue требует --automaton и существующий файл.",
+        "With --automaton: most tasks it may start in one run (0: none).": "С --automaton: сколько задач можно запустить за один запуск, максимум (0: ни одной).",
     }
 )

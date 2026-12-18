@@ -837,6 +837,13 @@ def resume(
     show_default=True,
     help="With --automaton: hours between scouting tasks (0: none).",
 )
+@click.option(
+    "--max-starts",
+    type=click.IntRange(min=0),
+    default=10,
+    show_default=True,
+    help="With --automaton: most tasks it may start in one run (0: none).",
+)
 @model_options
 @db_option
 @json_option
@@ -844,6 +851,7 @@ def worker(
     automatic: bool,
     queue_path: Path | None,
     scout_hours: float,
+    max_starts: int,
     until_idle: bool,
     poll_seconds: float,
     fake_script: Path | None,
@@ -861,11 +869,14 @@ def worker(
     the same one as another worker. A worker that is stopped or killed leaves nothing behind:
     another worker, or `resume`, takes its subtask back.
     """
+    if queue_path is not None and not (automatic and queue_path.is_file()):
+        raise click.UsageError(t("--queue needs --automaton and an existing file."))
     source = _provider(fake_script, provider_name, model, as_json)
     sandbox = Sandbox()
     access = _executor_access(as_json, sandbox)
     store = open_existing(db_path)
     interrupted = False
+    starts = 0
     try:
         runs.guard(store)  # before any model is asked
         manager = load_config()
@@ -944,16 +955,18 @@ def worker(
             network_poll()
 
         def idle() -> bool:
+            nonlocal starts
             if progress is not None:
                 progress(None)
             if automatic:
                 try:
                     retried, _, started = automaton.cycle(
-                        store, automaton.queue(queue_path), scout_hours
+                        store, automaton.queue(queue_path), scout_hours, starts < max_starts
                     )
                 except Exception as exc:  # one bad cycle must not stop an unattended worker
                     ui.note(str(exc))
                 else:
+                    starts += started is not None
                     if retried or started:
                         return True
             event = network_poll(idle=True)
