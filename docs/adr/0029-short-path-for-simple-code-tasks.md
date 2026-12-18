@@ -56,3 +56,17 @@ check, and for any short-path run that fails the check.
   not the executor's. If the share falls, the short path is dropped.
 - Steps: (a) predicate + tests on FakeLLM; (b) code acceptance + fallback to the reviewer;
   (c) short-report block and no re-read; (d) measurement with new keys; (e) default on or removal.
+
+## Implementation note (2026-12-18, audit + /code-review of PR #254)
+
+Step (b) landed (`effects.short_path_passed`, `Coordinator(short_path=...)`) with two gaps against
+the Decision above. Fix them before step (d), or the measurement means nothing:
+
+- **Not wired (point 5).** Nothing in `src/` passes `short_path=True`: no config key, no CLI flag.
+  Only `tests/test_short_path.py` turns it on. Humans have no way to set it yet.
+- **Journal trusted, not re-run (point 2).** Acceptance reads the journaled `run_command` output
+  for `N passed` and exit 0. The journal keeps no arguments, so `echo "3 passed"` or a test that
+  never imports the written file passes. Point 2 says the coordinator runs the tests itself
+  through `Sandbox`; do that (as `_review_test_skip` does) and require a collected test.
+- The predicate lives in `core/effects.py`, which is not in `protected.toml`; the call site is.
+  Move `short_path_passed` into a protected file or protect `effects.py` before the flag is on.
