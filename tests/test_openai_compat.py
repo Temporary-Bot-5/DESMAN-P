@@ -115,6 +115,7 @@ def test_success_and_what_is_sent() -> None:
         (httpx.Response(200, json={"choices": []}), ProviderUnavailable, FailureKind.TRANSIENT),
         (httpx.Response(200, text="<html>"), ProviderUnavailable, FailureKind.TRANSIENT),
         (httpx.Response(200, json={"choices": [{"message": {"content": None}}]}), ProviderUnavailable, FailureKind.TRANSIENT),
+        (httpx.Response(200, json={"choices": [{"message": {"content": "", "reasoning": "hm"}, "finish_reason": "stop"}]}), ProviderUnavailable, FailureKind.TRANSIENT),
     ],
 )  # fmt: skip
 def test_http_outcomes_become_typed_errors(
