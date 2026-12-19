@@ -2735,5 +2735,7 @@ MESSAGES.update(
         "With --automaton: most tasks it may start in one run (0: none).": "З --automaton: скільки завдань можна запустити за один запуск, максимум (0: жодного).",
         "Automaton: {retried} sent back to try again, {failed} failed.": "Автомат: {retried} повернуто на повтор, {failed} провалено.",
         "Automaton: started task {task}.": "Автомат: запущено завдання {task}.",
+        "With --automaton: once this run used this many tokens, it starts and retries nothing more (0: no limit).": "З --automaton: коли запуск витратить стільки токенів, він більше нічого не починає й не повторює (0: без ліміту).",
+        "Automaton: the token limit of this run is used up.": "Автомат: ліміт токенів цього запуску вичерпано.",
     }
 )

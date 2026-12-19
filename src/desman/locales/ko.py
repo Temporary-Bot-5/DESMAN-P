@@ -2556,5 +2556,7 @@ MESSAGES.update(
         "With --automaton: most tasks it may start in one run (0: none).": "--automaton 사용 시: 한 번 실행에서 시작할 수 있는 최대 작업 수 (0: 없음).",
         "Automaton: {retried} sent back to try again, {failed} failed.": "오토마톤: {retried}개를 재시도로 돌려보냈고 {failed}개가 실패했습니다.",
         "Automaton: started task {task}.": "오토마톤: 작업 {task}을(를) 시작했습니다.",
+        "With --automaton: once this run used this many tokens, it starts and retries nothing more (0: no limit).": "--automaton 사용 시: 이번 실행이 이만큼의 토큰을 쓰면 더 이상 시작하거나 재시도하지 않습니다 (0: 제한 없음).",
+        "Automaton: the token limit of this run is used up.": "오토마톤: 이번 실행의 토큰 한도를 모두 썼습니다.",
     }
 )

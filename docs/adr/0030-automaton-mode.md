@@ -18,7 +18,9 @@ queue is empty. Overnight that means one stuck subtask idles the whole worker.
    stuck (the last three `needs_human` reasons) and asks for a different approach.
 3. **Start, within a budget.** When no subtask is active, the next goal of the queue file
    starts (each once), and every `--scout-hours` a scouting task on DESMAN's own code. At most
-   `--max-starts` tasks per run (default 10; 0 = none); the inbox is still settled after that.
+   `--max-starts` tasks per run (default 10; 0 = none); the inbox is still settled after that. With `--max-tokens N`, once the
+   run's recorded calls reach N, nothing is started or retried (checked when idle, so a task in
+   progress may overshoot).
 4. **Never.** Change `permissions` or `network`, touch `protected.toml` or its approvals, or
    apply a diff: a self-change still ends as a diff for the person (ADR 0027).
 5. **Journaled.** Each decision is an `automaton_retry` / `automaton_fail` audit row.

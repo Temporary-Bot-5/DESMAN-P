@@ -2739,5 +2739,7 @@ MESSAGES.update(
         "With --automaton: most tasks it may start in one run (0: none).": "Z --automaton: najwięcej zadań, które może uruchomić w jednym przebiegu (0: żadnych).",
         "Automaton: {retried} sent back to try again, {failed} failed.": "Automat: {retried} wróconych do ponowienia, {failed} nieudanych.",
         "Automaton: started task {task}.": "Automat: uruchomiono zadanie {task}.",
+        "With --automaton: once this run used this many tokens, it starts and retries nothing more (0: no limit).": "Z --automaton: gdy ten przebieg zużyje tyle tokenów, niczego więcej nie uruchamia ani nie ponawia (0: bez limitu).",
+        "Automaton: the token limit of this run is used up.": "Automat: limit tokenów tego przebiegu został wyczerpany.",
     }
 )

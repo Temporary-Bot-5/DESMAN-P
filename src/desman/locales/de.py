@@ -2691,5 +2691,7 @@ MESSAGES.update(
         "With --automaton: most tasks it may start in one run (0: none).": "Mit --automaton: höchstens so viele Aufgaben darf es in einem Lauf starten (0: keine).",
         "Automaton: {retried} sent back to try again, {failed} failed.": "Automat: {retried} zum erneuten Versuch zurückgegeben, {failed} gescheitert.",
         "Automaton: started task {task}.": "Automat: Aufgabe {task} gestartet.",
+        "With --automaton: once this run used this many tokens, it starts and retries nothing more (0: no limit).": "Mit --automaton: Hat dieser Lauf so viele Token verbraucht, startet und wiederholt er nichts mehr (0: kein Limit).",
+        "Automaton: the token limit of this run is used up.": "Automat: Das Token-Limit dieses Laufs ist aufgebraucht.",
     }
 )

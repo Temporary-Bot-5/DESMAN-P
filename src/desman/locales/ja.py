@@ -2544,5 +2544,7 @@ MESSAGES.update(
         "With --automaton: most tasks it may start in one run (0: none).": "--automaton 使用時: 1 回の実行で開始できるタスクの上限 (0: なし)。",
         "Automaton: {retried} sent back to try again, {failed} failed.": "オートマトン: {retried} 件を再試行へ戻し、{failed} 件が失敗しました。",
         "Automaton: started task {task}.": "オートマトン: タスク {task} を開始しました。",
+        "With --automaton: once this run used this many tokens, it starts and retries nothing more (0: no limit).": "--automaton 使用時: この実行のトークン使用量がこの値に達すると、開始も再試行もしません (0: 無制限)。",
+        "Automaton: the token limit of this run is used up.": "オートマトン: この実行のトークン上限に達しました。",
     }
 )

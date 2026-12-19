@@ -2588,5 +2588,7 @@ MESSAGES.update(
         "With --automaton: most tasks it may start in one run (0: none).": "--automaton ile: tek çalıştırmada başlatabileceği en fazla görev sayısı (0: hiç).",
         "Automaton: {retried} sent back to try again, {failed} failed.": "Otomat: {retried} yeniden denemeye döndü, {failed} başarısız oldu.",
         "Automaton: started task {task}.": "Otomat: {task} görevi başlatıldı.",
+        "With --automaton: once this run used this many tokens, it starts and retries nothing more (0: no limit).": "--automaton ile: bu çalıştırma bu kadar token kullanınca artık hiçbir şey başlatmaz ve yeniden denemez (0: sınır yok).",
+        "Automaton: the token limit of this run is used up.": "Otomat: bu çalıştırmanın token sınırı doldu.",
     }
 )

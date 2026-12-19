@@ -2679,5 +2679,7 @@ MESSAGES.update(
         "With --automaton: most tasks it may start in one run (0: none).": "--automaton के साथ: एक रन में अधिकतम कितने कार्य शुरू कर सकता है (0: कोई नहीं)।",
         "Automaton: {retried} sent back to try again, {failed} failed.": "ऑटोमैटन: {retried} दोबारा कोशिश के लिए लौटाए गए, {failed} विफल।",
         "Automaton: started task {task}.": "ऑटोमैटन: कार्य {task} शुरू किया गया।",
+        "With --automaton: once this run used this many tokens, it starts and retries nothing more (0: no limit).": "--automaton के साथ: इस रन के इतने टोकन खर्च होने पर यह कुछ भी नया शुरू या दोबारा नहीं करता (0: कोई सीमा नहीं)।",
+        "Automaton: the token limit of this run is used up.": "ऑटोमैटन: इस रन की टोकन सीमा खत्म हो गई।",
     }
 )

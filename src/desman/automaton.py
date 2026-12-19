@@ -85,6 +85,18 @@ def busy(store: Store) -> bool:
     return row is not None
 
 
+def last_call(store: Store) -> int:
+    return int(store.conn.execute("SELECT coalesce(MAX(seq), 0) FROM model_calls").fetchone()[0])
+
+
+def tokens_since(store: Store, seq: int) -> int:
+    """Tokens of every model call recorded after `seq` (other workers on this DB count too)."""
+    row = store.conn.execute(
+        "SELECT TOTAL(prompt_tokens + completion_tokens) FROM model_calls WHERE seq > ?", (seq,)
+    ).fetchone()
+    return int(row[0])
+
+
 def queue(path: Path | None) -> list[str]:
     """Goals of the queue file: one per line, `#` comments and blanks skipped."""
     if path is None or not path.exists():

@@ -844,6 +844,14 @@ def resume(
     show_default=True,
     help="With --automaton: most tasks it may start in one run (0: none).",
 )
+@click.option(
+    "--max-tokens",
+    type=click.IntRange(min=0),
+    default=0,
+    show_default=True,
+    help="With --automaton: once this run used this many tokens, it starts and retries nothing "
+    "more (0: no limit).",
+)
 @model_options
 @db_option
 @json_option
@@ -852,6 +860,7 @@ def worker(
     queue_path: Path | None,
     scout_hours: float,
     max_starts: int,
+    max_tokens: int,
     until_idle: bool,
     poll_seconds: float,
     fake_script: Path | None,
@@ -878,8 +887,11 @@ def worker(
     interrupted = False
     starts = 0
     last_error = ""
+    first_call: int | None = None
+    spent_out = False
     try:
         runs.guard(store)  # before any model is asked
+        first_call = automaton.last_call(store)
         manager = load_config()
         config = manager.load()
         diag.configure(config.diagnostics, config)
@@ -956,10 +968,14 @@ def worker(
             network_poll()
 
         def idle() -> bool:
-            nonlocal starts, last_error
+            nonlocal starts, last_error, spent_out
             if progress is not None:
                 progress(None)
-            if automatic:
+            if automatic and max_tokens and not spent_out and first_call is not None:
+                spent_out = automaton.tokens_since(store, first_call) >= max_tokens
+                if spent_out:
+                    ui.note(t("Automaton: the token limit of this run is used up."))
+            if automatic and not spent_out:
                 try:
                     retried, failed, started = automaton.cycle(
                         store, automaton.queue(queue_path), scout_hours, starts < max_starts

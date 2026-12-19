@@ -123,3 +123,18 @@ def test_a_retry_note_says_why_it_got_stuck(store: Store) -> None:
     ).fetchall()
     assert [r[0] for r in actors] == ["automaton"]  # never recorded as the person
     assert sub.status is SubtaskStatus.READY
+
+
+def test_the_token_budget_counts_only_this_runs_calls(store: Store) -> None:
+    def call(tokens: int) -> None:
+        store.conn.execute(
+            "INSERT INTO model_calls (provider, model, prompt_hash, prompt_tokens, "
+            "completion_tokens, latency_ms) VALUES ('p', 'm', 'h', ?, 1, 0)",
+            (tokens,),
+        )
+
+    call(100)
+    mark = automaton.last_call(store)
+    call(10)
+    call(20)
+    assert automaton.tokens_since(store, mark) == 32

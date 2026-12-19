@@ -2513,5 +2513,7 @@ MESSAGES.update(
         "With --automaton: most tasks it may start in one run (0: none).": "配合 --automaton：一次运行最多可启动的任务数（0：不启动）。",
         "Automaton: {retried} sent back to try again, {failed} failed.": "自动模式：{retried} 个退回重试，{failed} 个失败。",
         "Automaton: started task {task}.": "自动模式：已启动任务 {task}。",
+        "With --automaton: once this run used this many tokens, it starts and retries nothing more (0: no limit).": "配合 --automaton：本次运行用掉这么多 token 后，不再启动或重试任何任务（0：不限制）。",
+        "Automaton: the token limit of this run is used up.": "自动模式：本次运行的 token 额度已用完。",
     }
 )

@@ -2689,5 +2689,7 @@ MESSAGES.update(
         "With --automaton: most tasks it may start in one run (0: none).": "Com --automaton: máximo de tarefas que pode iniciar em uma execução (0: nenhuma).",
         "Automaton: {retried} sent back to try again, {failed} failed.": "Automaton: {retried} devolvidas para nova tentativa, {failed} falharam.",
         "Automaton: started task {task}.": "Automaton: tarefa {task} iniciada.",
+        "With --automaton: once this run used this many tokens, it starts and retries nothing more (0: no limit).": "Com --automaton: quando esta execução usar esta quantidade de tokens, não inicia nem repete mais nada (0: sem limite).",
+        "Automaton: the token limit of this run is used up.": "Automaton: o limite de tokens desta execução acabou.",
     }
 )
