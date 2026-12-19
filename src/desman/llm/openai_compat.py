@@ -382,6 +382,9 @@ class OpenAICompatible:
                 text = recovered
             elif "MALFORMED_FUNCTION_CALL" in str(choice.get("finish_reason", "")).upper():
                 raise GenerationFailed(self.name, "reply without text: MALFORMED_FUNCTION_CALL")
+        thought = message.get("reasoning") or message.get("reasoning_content")
+        if thought and text == "" and choice.get("finish_reason") != "length":
+            text = None  # gpt-oss on Groq: the whole answer stayed in its reasoning
         if not isinstance(text, str):  # reasoning or tools without text
             reason = (
                 "a native tool call instead of text"
