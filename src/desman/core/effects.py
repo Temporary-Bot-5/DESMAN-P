@@ -1131,6 +1131,27 @@ def outcome(tool: str, result: dict[str, Any], size: int) -> str:
     return f"ok ({size} JSON chars)"
 
 
+def current_read(workspace: Workspace, result: dict[str, Any]) -> str | None:
+    """What a successful `read_file` returned, if the file still says exactly that.
+
+    Saved web pages stay behind `read_file`: their text is not put into the prompt unasked.
+    """
+    output = result.get("output")
+    if not isinstance(output, dict) or "untrusted" in output:
+        return None
+    path, content, start = output.get("path"), output.get("content"), output.get("offset", 0)
+    if not (isinstance(path, str) and isinstance(content, str) and isinstance(start, int)):
+        return None
+    try:
+        text = workspace.read_text(path)
+    except (OSError, PathEscapeError, UnicodeDecodeError):
+        return None
+    end = start + len(content)
+    # A read that reached the end must still reach it: an appended file is a changed file.
+    same = text[start:end] == content and ("next_offset" in output or end == len(text))
+    return content if same else None
+
+
 def earlier_results(
     journal: Effects,
     subtask: Subtask,
@@ -1146,6 +1167,7 @@ def earlier_results(
     if chars < 2:
         return items
     chars -= 2  # JSON list brackets
+    shown: set[tuple[object, str]] = set()
     for row in _continuation_rows(journal.store, subtask.id):
         tool = row["tool"]
         if subtask.runs_code and tool == "run_command":
@@ -1182,6 +1204,14 @@ def earlier_results(
             "file": existing or archive,
             **({"untrusted": True} if untrusted_file(existing or archive) else {}),
         }
+        content = current_read(workspace, payload) if tool == "read_file" else None
+        key = (result.output["path"], content) if content is not None else None
+        if key is not None and key not in shown:
+            full = {**item, "content": content}
+            # Half of what is left at most, so one long file does not push the other calls out.
+            if len(json.dumps(full, ensure_ascii=False)) + 2 <= chars // 2:
+                item = full
+                shown.add(key)
         cost = len(json.dumps(item, ensure_ascii=False)) + 2
         if cost > chars:
             continue
