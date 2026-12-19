@@ -313,7 +313,12 @@ def _artifact_digest(artifact: dict[str, Any] | None) -> str:
 
 
 def needs_review_tests(subtask: Subtask, *, written_python_files: bool) -> bool:
-    return subtask.runs_code or (subtask.kind is Kind.CODE and written_python_files)
+    return subtask.runs_code or (_may_hold_code(subtask) and written_python_files)
+
+
+def _may_hold_code(subtask: Subtask) -> bool:
+    # A master subtask is `text` whatever its goal asks for: the files it wrote decide.
+    return subtask.kind is Kind.CODE or subtask.master
 
 
 class Work(BaseModel):
@@ -1538,7 +1543,7 @@ class Coordinator:
                 # A change to DESMAN is judged by its own checks and tests (ADR 0025).
                 and self.store.self_base(subtask.task_id) is None
             ):
-                if subtask.kind is Kind.CODE and not subtask.runs_code:
+                if _may_hold_code(subtask) and not subtask.runs_code:
                     workspace = Workspace(self.workspaces, subtask.task_id)
                     modules = review_modules(
                         self.store, subtask, workspace, artifact, skipped=modules_skipped
@@ -1547,7 +1552,7 @@ class Coordinator:
                     subtask,
                     written_python_files=bool(modules or modules_skipped)
                     or (
-                        subtask.kind is Kind.CODE
+                        _may_hold_code(subtask)
                         and not subtask.runs_code
                         and has_written_python_files(self.store, subtask, root=self.workspaces)
                     ),

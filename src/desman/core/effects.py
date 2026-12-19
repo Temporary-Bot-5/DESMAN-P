@@ -791,7 +791,9 @@ def _written_files(
 ) -> tuple[list[dict[str, str]], bool]:
     paths = list(_written_paths(rows))
     used_attempt_start = False
-    from_workspace = not paths and (subtask.kind is Kind.CODE or subtask.runs_code)
+    from_workspace = not paths and (
+        subtask.kind is Kind.CODE or subtask.runs_code or subtask.master
+    )
     if from_workspace:
         windows, used_attempt_start = _command_windows(store, subtask)
         output_workspace = workspace or Workspace(workspace_root_for(store.conn), subtask.task_id)

@@ -631,16 +631,22 @@ def test_copy_refreshes_review_reservation(
     assert covered == pytest.approx([30, 55.05, 30.05, 60])
 
 
+@pytest.mark.parametrize("master", [False, True])
 @pytest.mark.parametrize(("path", "content"), [("code.py", "answer = 4"), ("code.sh", "echo 4")])
 def test_code_written_with_tools_gets_reviews_and_feedback(
-    store: Store, clock: FakeClock, path: str, content: str
+    store: Store, clock: FakeClock, path: str, content: str, master: bool
 ) -> None:
     python_output = path.endswith(".py")
     task_id = store.create_task(
         TaskSpec(
             goal="Produce a module",
             subtasks=[
-                SubtaskSpec(description="write code", acceptance_criteria="works", kind=Kind.CODE)
+                SubtaskSpec(
+                    description="write code",
+                    acceptance_criteria="works",
+                    kind=Kind.TEXT if master else Kind.CODE,
+                    master=master,
+                )
             ],
         )
     )
@@ -949,15 +955,21 @@ def test_error_artifact_overrules_accept_before_tests(store: Store, clock: FakeC
     assert "gave up" in json.loads(verdict["details_json"])["feedback"]
 
 
+@pytest.mark.parametrize("master", [False, True])
 @pytest.mark.parametrize("mode", ["pass", "missing", "outage"])
 def test_code_with_command_outputs_is_reviewed(
-    store: Store, tmp_path: Path, clock: FakeClock, mode: str
+    store: Store, tmp_path: Path, clock: FakeClock, mode: str, master: bool
 ) -> None:
     task_id = store.create_task(
         TaskSpec(
             goal="Produce a module",
             subtasks=[
-                SubtaskSpec(description="write code", acceptance_criteria="works", kind=Kind.CODE)
+                SubtaskSpec(
+                    description="write code",
+                    acceptance_criteria="works",
+                    kind=Kind.TEXT if master else Kind.CODE,
+                    master=master,
+                )
             ],
         )
     )
