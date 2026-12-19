@@ -1131,15 +1131,15 @@ class Store:
         return [{"note": entry["note"], "parts": entry["parts"]} for entry in details]
 
     def delegated_rounds(self, subtask_id: str, attempt: int) -> int:
-        """Tool rounds the delegations of this attempt cost: they do not come back. A person's
-        retry resets the attempts, and with them this count."""
+        """Tool rounds the delegations of this attempt cost: they do not come back. A retry by
+        the person or the automaton resets the attempts, and with them this count."""
         row = self.conn.execute(
             "SELECT TOTAL(json_extract(details_json, '$.rounds')) FROM audit_log "
             "WHERE subtask_id = ? AND action = 'delegated' "
             "AND json_extract(details_json, '$.attempt') = ? AND seq > ("
             "SELECT COALESCE(MAX(seq), 0) FROM audit_log "
-            "WHERE subtask_id = ? AND actor = ? AND to_status = 'ready')",
-            (subtask_id, attempt, subtask_id, Actor.HUMAN.value),
+            "WHERE subtask_id = ? AND actor IN (?, ?) AND to_status = 'ready')",
+            (subtask_id, attempt, subtask_id, Actor.HUMAN.value, Actor.AUTOMATON.value),
         ).fetchone()
         return int(row[0])
 
@@ -1242,7 +1242,7 @@ class Store:
         rows = self.conn.execute(
             """SELECT actor, details_json FROM audit_log
                WHERE subtask_id = ? AND to_status = 'ready'
-                 AND (actor IN ('reviewer', 'human')
+                 AND (actor IN ('reviewer', 'human', 'automaton')
                       OR (actor = 'executor'
                           AND json_extract(details_json, '$.failure') = 'quality'))
                ORDER BY seq DESC LIMIT 1""",
@@ -1264,8 +1264,8 @@ class Store:
                 source="executor",
                 text=(
                     f"Execution {self.executions(subtask_id)} stopped because whole-web search "
-                    "had no engine. The person retried: check search again with the current setup."
-                    + (f" Operator feedback: {text}" if text else "")
+                    "had no engine. It was retried: check search again with the current setup."
+                    + (f" Feedback: {text}" if text else "")
                 ),
             )
         return Feedback(source=rows[0]["actor"], text=text) if text else None
@@ -1867,7 +1867,7 @@ class Store:
         # Waiting starts over in each queue it joins (core/scheduler.py ages it from here).
         sets.append("queued_at = ?")
         params.append(now if dst in (S.READY, S.REVIEW) else None)
-        if actor is Actor.HUMAN and dst is S.READY:
+        if actor in (Actor.HUMAN, Actor.AUTOMATON) and dst is S.READY:
             attempts = Attempts()
         if attempts is not None:
             sets += ["attempts_quality = ?", "attempts_transient = ?"]

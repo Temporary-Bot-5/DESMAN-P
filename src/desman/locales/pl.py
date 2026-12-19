@@ -2731,9 +2731,15 @@ MESSAGES.update(
         "Which models may change DESMAN's own code.": "Które modele mogą zmieniać własny kod DESMAN.",
         "{model} did not pass the self-change check.": "{model} nie zaliczył sprawdzenia zmiany kodu.",
         "{model} passed the self-change check.": "{model} zaliczył sprawdzenie zmiany kodu.",
-        "Keep going without you: a subtask that needs a human is retried twice, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "Działać bez Ciebie: podzadanie wymagające człowieka jest ponawiane dwa razy, potem oznaczane jako nieudane; gdy nie ma pracy, startuje następny cel z --queue, a co --scout-hours zadanie przenoszące jeden nowy pomysł do własnego kodu DESMAN (diff dla Ciebie, nigdy nie stosowany sam). Uprawnienia, sieć i chronione pliki pozostają Twoje.",
+        "Keep going without you: a subtask that needs a human is retried up to 4 times, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "Działać bez Ciebie: podzadanie wymagające człowieka jest ponawiane do czterech razy, potem oznaczane jako nieudane; gdy nie ma pracy, startuje następny cel z --queue, a co --scout-hours zadanie przenoszące jeden nowy pomysł do własnego kodu DESMAN (diff dla Ciebie, nigdy nie stosowany sam). Uprawnienia, sieć i chronione pliki pozostają Twoje.",
         "With --automaton: a text file of goals, one per line, each started once.": "Z --automaton: plik tekstowy z celami, jeden w wierszu, każdy startuje raz.",
         "With --automaton: hours between scouting tasks (0: none).": "Z --automaton: godziny między zadaniami zwiadowczymi (0: brak).",
         "Speak (your browser's speech service hears you)": "Mów (usługa mowy przeglądarki Cię słyszy)",
+        "--queue needs --automaton and an existing file.": "--queue wymaga --automaton i istniejącego pliku.",
+        "With --automaton: most tasks it may start in one run (0: none).": "Z --automaton: najwięcej zadań, które może uruchomić w jednym przebiegu (0: żadnych).",
+        "Automaton: {retried} sent back to try again, {failed} failed.": "Automat: {retried} wróconych do ponowienia, {failed} nieudanych.",
+        "Automaton: started task {task}.": "Automat: uruchomiono zadanie {task}.",
+        "With --automaton: once this run used this many tokens, it starts and retries nothing more (0: no limit).": "Z --automaton: gdy ten przebieg zużyje tyle tokenów, niczego więcej nie uruchamia ani nie ponawia (0: bez limitu).",
+        "Automaton: the token limit of this run is used up.": "Automat: limit tokenów tego przebiegu został wyczerpany.",
     }
 )

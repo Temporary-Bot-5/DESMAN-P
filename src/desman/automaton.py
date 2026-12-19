@@ -22,14 +22,30 @@ from desman.core.states import Actor, InvalidTransitionError, SubtaskStatus
 from desman.core.store import StaleStateError, Store
 from desman.core.workspace import Workspace, workspace_root_for
 
-RETRIES = 2
+RETRIES = 4
 SCOUT_GOAL = (
     "Scout recent work on AI coding agents (their releases and changelogs, e.g. aider, "
     "opencode, letta, OpenHands) and port ONE small, useful idea into DESMAN's own code, with "
     "a test. Prefer ideas that spend fewer tokens or fail less."
 )
-_NOTE = "automaton: the person is away; try a different, simpler approach to the same goal"
+_WHY_LIMIT = 400
 _ACTIVE = ("pending", "ready", "running", "review", "paused")
+
+
+def _note(store: Store, subtask_id: str, attempt: int, retries: int) -> str:
+    """What the next try is told: why the earlier ones got stuck, so it changes its approach."""
+    rows = store.conn.execute(
+        """SELECT json_extract(details_json, '$.reason') FROM audit_log
+           WHERE subtask_id = ? AND to_status = 'needs_human' ORDER BY seq DESC LIMIT 3""",
+        (subtask_id,),
+    ).fetchall()
+    why = [" ".join(r[0].split())[:_WHY_LIMIT] for r in reversed(rows) if isinstance(r[0], str)]
+    stuck = "; then ".join(why) or "no reason was recorded"
+    return (
+        f"automaton: the person is away; this is try {attempt + 2} of {retries + 1}. It got "
+        f"stuck: {stuck}. Do not repeat that approach: change it so that exactly this no "
+        "longer happens, and keep to the same goal."
+    )
 
 
 def settle(store: Store, retries: int = RETRIES) -> tuple[int, int]:
@@ -48,8 +64,10 @@ def settle(store: Store, retries: int = RETRIES) -> tuple[int, int]:
                 item.subtask_id,
                 item.status,
                 SubtaskStatus.READY if again else SubtaskStatus.FAILED,
-                Actor.HUMAN,  # the only actor allowed these moves; the action says who really did
-                reason=_NOTE if again else "automaton: retries used up",
+                Actor.AUTOMATON,
+                reason=_note(store, item.subtask_id, done, retries)
+                if again
+                else "automaton: retries used up",
                 action="automaton_retry" if again else "automaton_fail",
                 expected_version=item.version,
             )
@@ -65,6 +83,18 @@ def busy(store: Store) -> bool:
         f"SELECT 1 FROM subtasks WHERE status IN ({marks}) LIMIT 1", _ACTIVE
     ).fetchone()
     return row is not None
+
+
+def last_call(store: Store) -> int:
+    return int(store.conn.execute("SELECT coalesce(MAX(seq), 0) FROM model_calls").fetchone()[0])
+
+
+def tokens_since(store: Store, seq: int) -> int:
+    """Tokens of every model call recorded after `seq` (other workers on this DB count too)."""
+    row = store.conn.execute(
+        "SELECT TOTAL(prompt_tokens + completion_tokens) FROM model_calls WHERE seq > ?", (seq,)
+    ).fetchone()
+    return int(row[0])
 
 
 def queue(path: Path | None) -> list[str]:
@@ -114,6 +144,9 @@ def next_task(store: Store, goals: list[str], scout_hours: float) -> str | None:
     return None
 
 
-def cycle(store: Store, goals: list[str], scout_hours: float = 24.0) -> tuple[int, int, str | None]:
+def cycle(
+    store: Store, goals: list[str], scout_hours: float = 24.0, may_start: bool = True
+) -> tuple[int, int, str | None]:
+    """One pass: settle the inbox, then start a task if `may_start` (the run's budget is left)."""
     retried, failed = settle(store)
-    return retried, failed, next_task(store, goals, scout_hours)
+    return retried, failed, next_task(store, goals, scout_hours) if may_start else None

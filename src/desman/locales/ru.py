@@ -2964,9 +2964,15 @@ MESSAGES.update(
         "Which models may change DESMAN's own code.": "Каким моделям можно менять собственный код DESMAN.",
         "{model} did not pass the self-change check.": "{model} не прошла проверку на изменение своего кода.",
         "{model} passed the self-change check.": "{model} прошла проверку на изменение своего кода.",
-        "Keep going without you: a subtask that needs a human is retried twice, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "Работать без вас: подзадача, которой нужен человек, повторяется дважды, затем помечается проваленной; когда работы не осталось, стартует следующая цель из --queue, а раз в --scout-hours — задача, переносящая одну новую идею в собственный код DESMAN (diff для вас, сам не применяется). Разрешения, настройка сети и защищённые файлы остаются за вами.",
+        "Keep going without you: a subtask that needs a human is retried up to 4 times, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "Работать без вас: подзадача, которой нужен человек, повторяется до четырёх раз, затем помечается проваленной; когда работы не осталось, стартует следующая цель из --queue, а раз в --scout-hours — задача, переносящая одну новую идею в собственный код DESMAN (diff для вас, сам не применяется). Разрешения, настройка сети и защищённые файлы остаются за вами.",
         "With --automaton: a text file of goals, one per line, each started once.": "С --automaton: текстовый файл с целями, по одной в строке, каждая стартует один раз.",
         "With --automaton: hours between scouting tasks (0: none).": "С --automaton: часов между разведывательными задачами (0: без них).",
         "Speak (your browser's speech service hears you)": "Говорить (вас слышит речевой сервис браузера)",
+        "--queue needs --automaton and an existing file.": "--queue требует --automaton и существующий файл.",
+        "With --automaton: most tasks it may start in one run (0: none).": "С --automaton: сколько задач можно запустить за один запуск, максимум (0: ни одной).",
+        "Automaton: {retried} sent back to try again, {failed} failed.": "Автомат: {retried} возвращено на повтор, {failed} провалено.",
+        "Automaton: started task {task}.": "Автомат: запущена задача {task}.",
+        "With --automaton: once this run used this many tokens, it starts and retries nothing more (0: no limit).": "С --automaton: когда запуск израсходует столько токенов, он больше ничего не начинает и не повторяет (0: без лимита).",
+        "Automaton: the token limit of this run is used up.": "Автомат: лимит токенов этого запуска израсходован.",
     }
 )

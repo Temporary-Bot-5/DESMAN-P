@@ -2683,9 +2683,15 @@ MESSAGES.update(
         "Which models may change DESMAN's own code.": "Welche Modelle den eigenen Code von DESMAN ändern dürfen.",
         "{model} did not pass the self-change check.": "{model} hat die Prüfung zur Codeänderung nicht bestanden.",
         "{model} passed the self-change check.": "{model} hat die Prüfung zur Codeänderung bestanden.",
-        "Keep going without you: a subtask that needs a human is retried twice, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "Ohne Sie weiterarbeiten: Eine Teilaufgabe, die einen Menschen braucht, wird zweimal wiederholt und dann als gescheitert markiert; ist keine Arbeit mehr da, startet das nächste Ziel aus --queue, und alle --scout-hours eine Aufgabe, die eine neue Idee in den eigenen Code von DESMAN übernimmt (ein Diff für Sie, nie von selbst angewendet). Berechtigungen, Netzwerkeinstellung und geschützte Dateien bleiben bei Ihnen.",
+        "Keep going without you: a subtask that needs a human is retried up to 4 times, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "Ohne Sie weiterarbeiten: Eine Teilaufgabe, die einen Menschen braucht, wird bis zu viermal wiederholt und dann als gescheitert markiert; ist keine Arbeit mehr da, startet das nächste Ziel aus --queue, und alle --scout-hours eine Aufgabe, die eine neue Idee in den eigenen Code von DESMAN übernimmt (ein Diff für Sie, nie von selbst angewendet). Berechtigungen, Netzwerkeinstellung und geschützte Dateien bleiben bei Ihnen.",
         "With --automaton: a text file of goals, one per line, each started once.": "Mit --automaton: eine Textdatei mit Zielen, eines pro Zeile, jedes wird einmal gestartet.",
         "With --automaton: hours between scouting tasks (0: none).": "Mit --automaton: Stunden zwischen Erkundungsaufgaben (0: keine).",
         "Speak (your browser's speech service hears you)": "Sprechen (der Sprachdienst Ihres Browsers hört mit)",
+        "--queue needs --automaton and an existing file.": "--queue braucht --automaton und eine vorhandene Datei.",
+        "With --automaton: most tasks it may start in one run (0: none).": "Mit --automaton: höchstens so viele Aufgaben darf es in einem Lauf starten (0: keine).",
+        "Automaton: {retried} sent back to try again, {failed} failed.": "Automat: {retried} zum erneuten Versuch zurückgegeben, {failed} gescheitert.",
+        "Automaton: started task {task}.": "Automat: Aufgabe {task} gestartet.",
+        "With --automaton: once this run used this many tokens, it starts and retries nothing more (0: no limit).": "Mit --automaton: Hat dieser Lauf so viele Token verbraucht, startet und wiederholt er nichts mehr (0: kein Limit).",
+        "Automaton: the token limit of this run is used up.": "Automat: Das Token-Limit dieses Laufs ist aufgebraucht.",
     }
 )

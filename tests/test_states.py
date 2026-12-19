@@ -172,7 +172,12 @@ def test_only_human_marks_failed() -> None:
     actors = {
         actor for (_, dst), allowed in TRANSITIONS.items() if dst == S.FAILED for actor in allowed
     }
-    assert actors == {A.HUMAN}
+    assert actors == {A.HUMAN, A.AUTOMATON}  # the automaton only after its retries (ADR 0030)
+
+
+def test_the_automaton_only_settles_the_inbox() -> None:
+    moves = {edge for edge, allowed in TRANSITIONS.items() if A.AUTOMATON in allowed}
+    assert moves == {(S.NEEDS_HUMAN, S.READY), (S.NEEDS_HUMAN, S.FAILED)}
 
 
 def test_only_reviewer_or_human_marks_done() -> None:

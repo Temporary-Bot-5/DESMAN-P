@@ -97,16 +97,18 @@ function rich(target, html) {
 }
 
 // A line icon in the text colour, so it matches the other buttons (an emoji has its own colours).
-function clipIcon() {
+function lineIcon(d) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
   const path = document.createElementNS(ns, "path");
-  path.setAttribute("d", "M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9");
+  path.setAttribute("d", d);
   svg.append(path);
   return svg;
 }
+const clipIcon = () => lineIcon("M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9");
+const micIcon = () => lineIcon("M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3");
 
 function button(parent, label, action) {
   const b = text("button", label, parent);
@@ -493,12 +495,13 @@ function showPrompt(p, pending = false) {
       if (Recognition) {
         // Browser speech recognition: nothing is sent to DESMAN until the person presses send.
         let heard = null;
-        const mic = button(form, "🎤", () => {
+        const mic = button(form, "", () => {
           if (heard) { heard.stop(); return; }
           heard = new Recognition();
           heard.lang = words.lang;
           heard.interimResults = false;
           heard.onresult = ev => {
+            if (!input.isConnected) { heard.abort(); return; }  // the prompt was replaced
             const said = Array.from(ev.results).map(r => r[0].transcript).join(" ").trim();
             if (said) input.value = (input.value ? input.value + " " : "") + said;
             updateSend();
@@ -509,6 +512,8 @@ function showPrompt(p, pending = false) {
           try { heard.start(); } catch (err) { heard = null; mic.classList.remove("on"); mic.title = `${words.voice}: ${err.name}`; }
         });
         mic.className = "mic";
+        mic.append(micIcon());
+        send.before(mic);
         mic.title = words.voice;
         mic.setAttribute("aria-label", words.voice);
       }

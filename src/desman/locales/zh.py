@@ -2505,9 +2505,15 @@ MESSAGES.update(
         "Which models may change DESMAN's own code.": "哪些模型可以修改 DESMAN 自身的代码。",
         "{model} did not pass the self-change check.": "{model} 未通过代码修改检查。",
         "{model} passed the self-change check.": "{model} 通过了代码修改检查。",
-        "Keep going without you: a subtask that needs a human is retried twice, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "无需你在场继续运行：需要人的子任务会重试两次，然后标记为失败；没有剩余工作时，启动 --queue 中的下一个目标，并每隔 --scout-hours 启动一个把一个新想法移植进 DESMAN 自身代码的任务（给你一份 diff，绝不会自动应用）。权限、网络设置和受保护文件仍由你掌控。",
+        "Keep going without you: a subtask that needs a human is retried up to 4 times, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "无需你在场继续运行：需要人的子任务最多重试四次，然后标记为失败；没有剩余工作时，启动 --queue 中的下一个目标，并每隔 --scout-hours 启动一个把一个新想法移植进 DESMAN 自身代码的任务（给你一份 diff，绝不会自动应用）。权限、网络设置和受保护文件仍由你掌控。",
         "With --automaton: a text file of goals, one per line, each started once.": "与 --automaton 配合：目标文本文件，每行一个，每个只启动一次。",
         "With --automaton: hours between scouting tasks (0: none).": "与 --automaton 配合：侦察任务之间的小时数（0：不启动）。",
         "Speak (your browser's speech service hears you)": "说话（浏览器的语音服务会听到你）",
+        "--queue needs --automaton and an existing file.": "--queue 需要 --automaton 和一个已存在的文件。",
+        "With --automaton: most tasks it may start in one run (0: none).": "配合 --automaton：一次运行最多可启动的任务数（0：不启动）。",
+        "Automaton: {retried} sent back to try again, {failed} failed.": "自动模式：{retried} 个退回重试，{failed} 个失败。",
+        "Automaton: started task {task}.": "自动模式：已启动任务 {task}。",
+        "With --automaton: once this run used this many tokens, it starts and retries nothing more (0: no limit).": "配合 --automaton：本次运行用掉这么多 token 后，不再启动或重试任何任务（0：不限制）。",
+        "Automaton: the token limit of this run is used up.": "自动模式：本次运行的 token 额度已用完。",
     }
 )

@@ -819,7 +819,7 @@ def resume(
     "--automaton",
     "automatic",
     is_flag=True,
-    help="Keep going without you: a subtask that needs a human is retried twice, then failed; "
+    help="Keep going without you: a subtask that needs a human is retried up to 4 times, then failed; "
     "when no work is left, the next goal of --queue starts, and every --scout-hours a task that "
     "ports one new idea into DESMAN's own code (a diff for you, never applied by itself). "
     "Permissions, the network setting and protected files stay yours.",
@@ -837,6 +837,21 @@ def resume(
     show_default=True,
     help="With --automaton: hours between scouting tasks (0: none).",
 )
+@click.option(
+    "--max-starts",
+    type=click.IntRange(min=0),
+    default=10,
+    show_default=True,
+    help="With --automaton: most tasks it may start in one run (0: none).",
+)
+@click.option(
+    "--max-tokens",
+    type=click.IntRange(min=0),
+    default=0,
+    show_default=True,
+    help="With --automaton: once this run used this many tokens, it starts and retries nothing "
+    "more (0: no limit).",
+)
 @model_options
 @db_option
 @json_option
@@ -844,6 +859,8 @@ def worker(
     automatic: bool,
     queue_path: Path | None,
     scout_hours: float,
+    max_starts: int,
+    max_tokens: int,
     until_idle: bool,
     poll_seconds: float,
     fake_script: Path | None,
@@ -861,13 +878,20 @@ def worker(
     the same one as another worker. A worker that is stopped or killed leaves nothing behind:
     another worker, or `resume`, takes its subtask back.
     """
+    if queue_path is not None and not (automatic and queue_path.is_file()):
+        raise click.UsageError(t("--queue needs --automaton and an existing file."))
     source = _provider(fake_script, provider_name, model, as_json)
     sandbox = Sandbox()
     access = _executor_access(as_json, sandbox)
     store = open_existing(db_path)
     interrupted = False
+    starts = 0
+    last_error = ""
+    first_call: int | None = None
+    spent_out = False
     try:
         runs.guard(store)  # before any model is asked
+        first_call = automaton.last_call(store)
         manager = load_config()
         config = manager.load()
         diag.configure(config.diagnostics, config)
@@ -943,17 +967,41 @@ def worker(
         def called() -> None:
             network_poll()
 
+        def say(text: str) -> None:
+            if not as_json:  # stdout is the JSON report's alone
+                ui.note(text)
+
         def idle() -> bool:
+            nonlocal starts, last_error, spent_out
             if progress is not None:
                 progress(None)
-            if automatic:
+            if automatic and max_tokens and not spent_out and first_call is not None:
+                spent_out = automaton.tokens_since(store, first_call) >= max_tokens
+                if spent_out:
+                    say(t("Automaton: the token limit of this run is used up."))
+            if automatic and not spent_out:
                 try:
-                    retried, _, started = automaton.cycle(
-                        store, automaton.queue(queue_path), scout_hours
+                    retried, failed, started = automaton.cycle(
+                        store, automaton.queue(queue_path), scout_hours, starts < max_starts
                     )
-                except Exception as exc:  # one bad cycle must not stop an unattended worker
-                    ui.note(str(exc))
+                except (OSError, UnicodeDecodeError, sqlite3.Error) as exc:
+                    # one bad cycle must not stop an unattended worker; say it once, not per poll
+                    if str(exc) != last_error:
+                        last_error = str(exc)
+                        say(last_error)
                 else:
+                    last_error = ""
+                    if retried or failed:
+                        say(
+                            t(
+                                "Automaton: {retried} sent back to try again, {failed} failed.",
+                                retried=retried,
+                                failed=failed,
+                            )
+                        )
+                    if started:
+                        say(t("Automaton: started task {task}.", task=store.short_id(started)))
+                    starts += started is not None
                     if retried or started:
                         return True
             event = network_poll(idle=True)

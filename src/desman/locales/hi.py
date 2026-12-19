@@ -2671,9 +2671,15 @@ MESSAGES.update(
         "Which models may change DESMAN's own code.": "कौन-से मॉडल DESMAN का अपना कोड बदल सकते हैं।",
         "{model} did not pass the self-change check.": "{model} कोड बदलने की जाँच में पास नहीं हुआ।",
         "{model} passed the self-change check.": "{model} कोड बदलने की जाँच में पास हुआ।",
-        "Keep going without you: a subtask that needs a human is retried twice, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "आपके बिना चलते रहें: जिस उप-कार्य को इंसान चाहिए उसे दो बार दोबारा आज़माया जाता है, फिर विफल चिह्नित किया जाता है; काम न बचने पर --queue का अगला लक्ष्य शुरू होता है, और हर --scout-hours पर एक कार्य जो एक नया विचार DESMAN के अपने कोड में लाता है (आपके लिए एक diff, अपने आप कभी लागू नहीं होता)। अनुमतियाँ, नेटवर्क सेटिंग और संरक्षित फ़ाइलें आपके पास ही रहती हैं।",
+        "Keep going without you: a subtask that needs a human is retried up to 4 times, then failed; when no work is left, the next goal of --queue starts, and every --scout-hours a task that ports one new idea into DESMAN's own code (a diff for you, never applied by itself). Permissions, the network setting and protected files stay yours.": "आपके बिना चलते रहें: जिस उप-कार्य को इंसान चाहिए उसे चार बार तक दोबारा आज़माया जाता है, फिर विफल चिह्नित किया जाता है; काम न बचने पर --queue का अगला लक्ष्य शुरू होता है, और हर --scout-hours पर एक कार्य जो एक नया विचार DESMAN के अपने कोड में लाता है (आपके लिए एक diff, अपने आप कभी लागू नहीं होता)। अनुमतियाँ, नेटवर्क सेटिंग और संरक्षित फ़ाइलें आपके पास ही रहती हैं।",
         "With --automaton: a text file of goals, one per line, each started once.": "--automaton के साथ: लक्ष्यों की टेक्स्ट फ़ाइल, प्रति पंक्ति एक, हर एक बार शुरू होता है।",
         "With --automaton: hours between scouting tasks (0: none).": "--automaton के साथ: खोज कार्यों के बीच घंटे (0: नहीं)।",
         "Speak (your browser's speech service hears you)": "बोलें (आपके ब्राउज़र की वाक् सेवा आपको सुनती है)",
+        "--queue needs --automaton and an existing file.": "--queue के लिए --automaton और मौजूद फ़ाइल चाहिए।",
+        "With --automaton: most tasks it may start in one run (0: none).": "--automaton के साथ: एक रन में अधिकतम कितने कार्य शुरू कर सकता है (0: कोई नहीं)।",
+        "Automaton: {retried} sent back to try again, {failed} failed.": "ऑटोमैटन: {retried} दोबारा कोशिश के लिए लौटाए गए, {failed} विफल।",
+        "Automaton: started task {task}.": "ऑटोमैटन: कार्य {task} शुरू किया गया।",
+        "With --automaton: once this run used this many tokens, it starts and retries nothing more (0: no limit).": "--automaton के साथ: इस रन के इतने टोकन खर्च होने पर यह कुछ भी नया शुरू या दोबारा नहीं करता (0: कोई सीमा नहीं)।",
+        "Automaton: the token limit of this run is used up.": "ऑटोमैटन: इस रन की टोकन सीमा खत्म हो गई।",
     }
 )
