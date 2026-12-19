@@ -631,16 +631,22 @@ def test_copy_refreshes_review_reservation(
     assert covered == pytest.approx([30, 55.05, 30.05, 60])
 
 
+@pytest.mark.parametrize("master", [False, True])
 @pytest.mark.parametrize(("path", "content"), [("code.py", "answer = 4"), ("code.sh", "echo 4")])
 def test_code_written_with_tools_gets_reviews_and_feedback(
-    store: Store, clock: FakeClock, path: str, content: str
+    store: Store, clock: FakeClock, path: str, content: str, master: bool
 ) -> None:
     python_output = path.endswith(".py")
     task_id = store.create_task(
         TaskSpec(
             goal="Produce a module",
             subtasks=[
-                SubtaskSpec(description="write code", acceptance_criteria="works", kind=Kind.CODE)
+                SubtaskSpec(
+                    description="write code",
+                    acceptance_criteria="works",
+                    kind=Kind.TEXT if master else Kind.CODE,
+                    master=master,
+                )
             ],
         )
     )

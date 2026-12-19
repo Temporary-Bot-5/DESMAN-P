@@ -17,7 +17,7 @@ permissions. The reviewer has no tools.
 ## Decision
 
 1. **The reviewer writes tests, code runs them.** For a subtask that must run code
-   (`runs_code`) or a code subtask that wrote a .py file or produced Python with a top-level function or class,
+   (`runs_code`), or a code or master subtask (ADR 0015) that wrote a .py file or produced Python with a top-level function or class,
    the reviewer's accept must carry a
    pytest module (validated: parses, has collectable tests, ≤20 000 chars). The coordinator, not
    the model, runs it and decides.
