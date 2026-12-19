@@ -955,15 +955,21 @@ def test_error_artifact_overrules_accept_before_tests(store: Store, clock: FakeC
     assert "gave up" in json.loads(verdict["details_json"])["feedback"]
 
 
+@pytest.mark.parametrize("master", [False, True])
 @pytest.mark.parametrize("mode", ["pass", "missing", "outage"])
 def test_code_with_command_outputs_is_reviewed(
-    store: Store, tmp_path: Path, clock: FakeClock, mode: str
+    store: Store, tmp_path: Path, clock: FakeClock, mode: str, master: bool
 ) -> None:
     task_id = store.create_task(
         TaskSpec(
             goal="Produce a module",
             subtasks=[
-                SubtaskSpec(description="write code", acceptance_criteria="works", kind=Kind.CODE)
+                SubtaskSpec(
+                    description="write code",
+                    acceptance_criteria="works",
+                    kind=Kind.TEXT if master else Kind.CODE,
+                    master=master,
+                )
             ],
         )
     )
