@@ -172,7 +172,8 @@ _TOPICS = (
         "unattended worker",
         "Terminal only: desman worker --automaton retries a subtask that waits for the person "
         "up to 4 times, each time telling why the last try got stuck, then fails it; starts goals of --queue FILE and, every --scout-hours, a "
-        "self-change task. Nothing applies itself; permissions and protected files stay the person's.",
+        "self-change task, at most --max-starts (10) per run; --max-tokens N stops it after N "
+        "tokens. Nothing applies itself; permissions and protected files stay the person's.",
     ),
     Topic(
         "localmodels",

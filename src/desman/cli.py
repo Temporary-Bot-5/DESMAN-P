@@ -967,6 +967,10 @@ def worker(
         def called() -> None:
             network_poll()
 
+        def say(text: str) -> None:
+            if not as_json:  # stdout is the JSON report's alone
+                ui.note(text)
+
         def idle() -> bool:
             nonlocal starts, last_error, spent_out
             if progress is not None:
@@ -974,7 +978,7 @@ def worker(
             if automatic and max_tokens and not spent_out and first_call is not None:
                 spent_out = automaton.tokens_since(store, first_call) >= max_tokens
                 if spent_out:
-                    ui.note(t("Automaton: the token limit of this run is used up."))
+                    say(t("Automaton: the token limit of this run is used up."))
             if automatic and not spent_out:
                 try:
                     retried, failed, started = automaton.cycle(
@@ -984,11 +988,11 @@ def worker(
                     # one bad cycle must not stop an unattended worker; say it once, not per poll
                     if str(exc) != last_error:
                         last_error = str(exc)
-                        ui.note(last_error)
+                        say(last_error)
                 else:
                     last_error = ""
                     if retried or failed:
-                        ui.note(
+                        say(
                             t(
                                 "Automaton: {retried} sent back to try again, {failed} failed.",
                                 retried=retried,
@@ -996,7 +1000,7 @@ def worker(
                             )
                         )
                     if started:
-                        ui.note(t("Automaton: started task {task}.", task=store.short_id(started)))
+                        say(t("Automaton: started task {task}.", task=store.short_id(started)))
                     starts += started is not None
                     if retried or started:
                         return True

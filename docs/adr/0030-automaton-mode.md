@@ -31,6 +31,6 @@ The moves `needs_human -> ready` and `needs_human -> failed` are also open to `A
 (never `-> done`: accepting a result is not automatic). Its audit rows are `actor =
 'automaton'`: `last_feedback` shows its note to the next try (as source "automaton"), a retry
 resets the attempt counters like a person's, but it does not count as "what the person typed"
-(`web_seen_texts`, which authorizes URLs) and does not reset `delegated_rounds`.
+(`web_seen_texts`, which authorizes URLs). Since attempts restart, `delegated_rounds` restarts too.
 
 Not done: web-reading scouting, a lift of `MAX_SUBTASKS`, phone access, offline speech.
