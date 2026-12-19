@@ -461,7 +461,8 @@ def _execute(
         )
         if any("content" in item for item in context.earlier_results):
             continuation_note += (
-                " An entry with content shows that file as it is now: do not read it again."
+                " An entry's content is the part named in its outcome (else the whole file), "
+                "as the file says it now: do not read that part again."
             )
         if work.subtask.runs_code:
             continuation_note += (
