@@ -12,7 +12,7 @@ import pytest
 from conftest import FakeClock
 from desman import agents, providers, runs
 from desman.agents import MAX_TOOL_ROUNDS, TOOL_RESULT_BUDGET, TOOL_RESULTS, llm_executor
-from desman.core import db
+from desman.core import db, effects
 from desman.core.coordinator import MODEL_CALL_MARGIN, Coordinator, Review, Success, Verdict, Work
 from desman.core.effects import archive_result, evidence, quote_sources
 from desman.core.models import SubtaskSpec, TaskSpec
@@ -616,3 +616,17 @@ def test_an_unknown_limit_leaves_the_usual_history_allowance() -> None:
     mixed = router.Fallback([(FakeLLM(), choice), (FakeLLM(), None)])
     assert mixed.largest_request() is None
     assert mixed.largest_request(known_only=True) == 4000
+
+
+def test_an_earlier_read_is_shown_only_while_the_file_still_says_it(tmp_path: Path) -> None:
+    workspace = Workspace(tmp_path, "a" * 32)
+    workspace.write("a.py", "one")
+    output = {"path": "a.py", "content": "one"}
+    result = {"ok": True, "output": output}
+    assert effects.current_read(workspace, result) == "one"
+    untrusted = {"ok": True, "output": {**output, "untrusted": "data"}}
+    assert effects.current_read(workspace, untrusted) is None
+    workspace.write("a.py", "one two")
+    assert effects.current_read(workspace, result) is None
+    part = {"ok": True, "output": {**output, "next_offset": 3}}
+    assert effects.current_read(workspace, part) == "one"
