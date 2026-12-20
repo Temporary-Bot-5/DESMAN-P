@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from desman.llm.base import Message, RateLimited, Request
 from desman.llm.fake import FakeLLM, RateLimit, garbage
-from desman.llm.structured import MAX_PROBLEMS, StructuredOutputError, complete_json
+from desman.llm.structured import MAX_PROBLEMS, StructuredOutputError, complete_json, json_object
 
 
 class Answer(BaseModel):
@@ -79,3 +79,14 @@ def test_provider_errors_during_repair_propagate() -> None:
     llm = FakeLLM(garbage("prose"), RateLimit(retry_after=30))
     with pytest.raises(RateLimited):
         ask(llm)
+
+
+def test_a_python_triple_quoted_string_is_read_as_a_json_string() -> None:
+    reply = '```json\n{"verdict": "retry", "tests": """\nassert f("a\\n") == 1\nx = "q"\n"""}\n```'
+    assert json_object(reply) == {"verdict": "retry", "tests": '\nassert f("a\\n") == 1\nx = "q"\n'}
+    assert json_object('{"a": """x""", "b": 1') is None  # still not JSON
+    assert json_object('{"a": "x"}') == {"a": "x"}
+
+
+def test_a_raw_newline_inside_a_json_string_is_accepted() -> None:
+    assert json_object('{"tests": "a\nb"}') == {"tests": "a\nb"}
