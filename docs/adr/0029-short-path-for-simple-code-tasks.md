@@ -1,7 +1,8 @@
 # 0029. A short path for a simple code task: code checks, not a reviewer with tests
 
-Status: proposed (Claude, 2026-12-17, ROADMAP MB.8 lever 2 = SC.4f item 3). Becomes accepted
-when the owner has read it.
+Status: rejected (2026-12-20), code removed. The check almost never fired (it wanted pytest's
+`N passed`, executors test with plain scripts or `unittest`), it trusted the journal instead of
+re-running tests, and skipping the reviewer goes against the stricter review of PR #259.
 
 ## Context
 

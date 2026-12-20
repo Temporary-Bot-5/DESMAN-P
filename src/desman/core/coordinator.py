@@ -71,7 +71,6 @@ from desman.core.effects import (
     has_written_python_files,
     last_review_tests,
     review_modules,
-    short_path_passed,
     workspace_files,
 )
 from desman.core.models import (
@@ -459,12 +458,8 @@ class Coordinator:
         knowledge: Knowledge | None = None,
         review_tests: ReviewTests | None = None,
         self_changes: SelfChanges | None = None,
-        short_path: bool = False,
     ) -> None:
         self.store = store
-        self.short_path = short_path
-        """ADR 0029: a simple code task whose executor's own tests passed is accepted by code, no
-        reviewer call. Off until measured; a person sets it."""
         self.self_changes = self_changes
         """Tools and check for tasks on DESMAN's own code; None: such a task's result is never
         accepted here (nothing could check it)."""
@@ -1526,7 +1521,6 @@ class Coordinator:
         only while the reservation is still ours."""
         review: Review | Failure
         needs_tests = False
-        short_reason: str | None = None
         modules: tuple[ReviewModule, ...] = ()
         modules_skipped: list[SkippedReviewModule] = []
         skipped = None
@@ -1557,24 +1551,12 @@ class Coordinator:
                         and has_written_python_files(self.store, subtask, root=self.workspaces)
                     ),
                 )
-            if (
-                needs_tests
-                and self.short_path
-                and subtask.kind is Kind.CODE
-                and not subtask.runs_code
-            ):
-                short_reason = short_path_passed(self.store, subtask)
-                needs_tests = short_reason is None
             if needs_tests:
                 skipped = self._review_disk_skip(subtask, artifact)
                 if skipped is None:
                     skipped = self._review_test_skip(subtask, cover_call)
             if skipped is not None and (subtask.runs_code or skipped.disk_low):
                 review = self._required_review_test_failure(subtask, skipped)
-            elif short_reason is not None:
-                review = Review(
-                    verdict=Verdict.ACCEPT, feedback=f"accepted by code: {short_reason}"
-                )
             else:
                 reviewer = self._crew(subtask).reviewer
                 setting = review_tests_enabled.set(needs_tests and skipped is None)
