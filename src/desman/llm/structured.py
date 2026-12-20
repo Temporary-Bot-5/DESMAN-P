@@ -132,7 +132,8 @@ def _copied(value: Any, bad: str) -> bool:
 
 
 def _bare(text: str) -> str:
-    return re.sub(r'[\s\\"]', "", text)  # escapes and quoting differ between a reply and a value
+    # JSON escapes (\n, \t) in a reply are real whitespace in a value; quoting differs too.
+    return re.sub(r'[\s\\"]', "", re.sub(r"\\[nrt]", "", text))
 
 
 def _complete(llm: LLM, request: Request) -> Completion:

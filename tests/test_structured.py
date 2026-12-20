@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from pydantic import BaseModel, Field
 
@@ -144,3 +146,12 @@ def test_a_cut_or_huge_reply_is_not_translated() -> None:
     with translating(small), pytest.raises(StructuredOutputError):
         ask(FakeLLM(huge, huge))
     assert small.calls == []
+
+
+def test_a_translation_of_escaped_multiline_text_counts_as_copied() -> None:
+    code = "def f(x):\n    return x + 1\n\nprint(f(2))"
+    escaped = code.replace("\n", "\\n")
+    reply = f'answer is 42 and unit is "{escaped}" (python)'
+    answer = json.dumps({"answer": 42, "unit": code})
+    with translating(FakeLLM(answer)):
+        assert ask(FakeLLM(reply, reply)) == Answer(answer=42, unit=code)
