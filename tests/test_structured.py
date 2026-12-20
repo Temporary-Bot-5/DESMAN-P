@@ -122,3 +122,25 @@ def test_a_translator_that_fails_leaves_the_usual_error() -> None:
             ask(FakeLLM(garbage("prose"), garbage("prose")))
     with pytest.raises(StructuredOutputError):  # and no translator: as before
         ask(FakeLLM(garbage("prose"), garbage("prose")))
+
+
+def test_a_translator_may_not_write_what_the_reply_did_not_say() -> None:
+    invented = '{"answer": 42, "unit": "metres, as the long text never said anywhere"}'
+    with translating(FakeLLM(invented)), pytest.raises(StructuredOutputError):
+        ask(FakeLLM(garbage("prose"), garbage("prose")))
+
+
+def test_a_cut_or_huge_reply_is_not_translated() -> None:
+    small = FakeLLM('{"answer": 42, "unit": "m"}')
+    cut = FakeLLM(garbage("prose"), garbage("prose"))
+    with translating(small), pytest.raises(StructuredOutputError):
+        complete_json(
+            cut,
+            Request(messages=[Message(role="user", content="Ask:\n{}")], max_tokens=4),
+            Answer,
+            heading="Ask",
+        )
+    huge = "x" * 30_000
+    with translating(small), pytest.raises(StructuredOutputError):
+        ask(FakeLLM(huge, huge))
+    assert small.calls == []

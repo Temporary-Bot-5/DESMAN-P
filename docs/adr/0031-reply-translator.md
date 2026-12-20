@@ -22,9 +22,13 @@ model that fails once in a format often fails again.
    no migration). It is set for the executor and reviewer of the coordinator only
    (`runs._translated`), not for planner, interlocutor or desman-global jobs.
 3. Not asked: when the reply fits, when the repair fits, when the reply was cut by the token
-   limit, or when the reply is over 20 000 characters. The result is not cached (a different
+   limit (either one), or when the reply is over 20 000 characters. The result is not cached (a different
    model wrote it).
-4. Safety: the bad reply is untrusted data and the prompt says so; the translator has no tools,
+4. Copied, not written: a string of 20+ characters in the translation must occur in the bad reply
+   (ignoring spaces, quotes and backslashes), else the translation is dropped. A short value, such
+   as a verdict, cannot be checked this way: the translator may read prose as `accept`; the
+   measurement below must look for that.
+5. Safety: the bad reply is untrusted data and the prompt says so; the translator has no tools,
    and its output only counts if it fits the schema, which is all the original reply had to do.
 
 ## Consequences
