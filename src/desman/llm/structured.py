@@ -215,15 +215,30 @@ def json_object(text: str) -> dict[str, Any] | None:
     if 0 <= start < end:
         candidates.append(text[start : end + 1])
     for candidate in candidates:
-        try:
-            value = json.loads(
-                candidate, parse_constant=_reject_constant, parse_float=_finite_float
-            )
-        except ValueError:  # JSONDecodeError is one
-            continue
-        if isinstance(value, dict):
-            return value
+        for attempt in (candidate, _TRIPLE.sub(_as_json_string, candidate)):
+            # Then also with raw newlines inside strings, which weak models write as they are.
+            for strict in (True, False):
+                try:
+                    value = json.loads(
+                        attempt,
+                        strict=strict,
+                        parse_constant=_reject_constant,
+                        parse_float=_finite_float,
+                    )
+                except ValueError:  # JSONDecodeError is one
+                    continue
+                if isinstance(value, dict):
+                    return value
     return None
+
+
+# Weak models write a Python string, """code""", where JSON wants "code\n..." (live: command-a
+# as reviewer, every `tests` field). Tried only after the strict parse failed.
+_TRIPLE = re.compile(r'"""(.*?)"""', re.S)
+
+
+def _as_json_string(match: re.Match[str]) -> str:
+    return json.dumps(match.group(1), ensure_ascii=False)
 
 
 def _reject_constant(name: str) -> NoReturn:
