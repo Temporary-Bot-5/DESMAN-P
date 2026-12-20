@@ -98,6 +98,7 @@ from desman.llm.base import LLM, Completion, RateLimited, Request
 from desman.llm.cache import Cached
 from desman.llm.limiter import Buckets, Limited, Local
 from desman.llm.openai_compat import key_id
+from desman.llm.structured import translating
 from desman.net import jobs, protocol
 from desman.net.node import EXTEND_WHEN, capabilities
 from desman.net.search_lend import Lent, borrower_identity
@@ -1903,6 +1904,17 @@ def free_modules(models: Models, store: Store, work: Work) -> list[str] | None:
     return [label for label in dict.fromkeys(labels) if label not in taken]
 
 
+def _translated(call: Callable[..., Any], translator: LLM) -> Callable[..., Any]:
+    """`call` (an executor or a reviewer), with a bad reply handed to `translator` before it
+    fails (ADR 0031)."""
+
+    def translated(*args: Any, **kwargs: Any) -> Any:
+        with translating(translator):
+            return call(*args, **kwargs)
+
+    return translated
+
+
 def _executor(
     models: Models,
     store: Store,
@@ -1962,24 +1974,33 @@ def _coordinator(
     # longer lease and review reservation (each only as long as needed, since a longer one
     # delays taking over the work of a run that died elsewhere).
     reviewer = models.for_(calls.Role.REVIEWER)
+    translator = models.for_(calls.Role.DECOMPOSER)  # the cheap lineup (ADR 0031)
     return Coordinator(
         store,
-        _executor(models, store, read_tuning or (lambda: tuning), master_check=master_check),
-        llm_reviewer(
-            reviewer,
-            evidence=lambda subtask: evidence(
-                store, subtask, evidence_budget(reviewer, subtask), knowledge=knowledge
+        _translated(
+            _executor(models, store, read_tuning or (lambda: tuning), master_check=master_check),
+            translator,
+        ),
+        _translated(
+            llm_reviewer(
+                reviewer,
+                evidence=lambda subtask: evidence(
+                    store, subtask, evidence_budget(reviewer, subtask), knowledge=knowledge
+                ),
+                dependencies=store.dependency_results,
+                was_decomposed=store.was_decomposed,
+                test_context=functools.partial(_review_test_context, store)
+                if review_tests
+                else None,
+                quote_evidence=functools.partial(
+                    quote_sources,
+                    store,
+                    knowledge=knowledge,
+                    context_budget_tokens=tuned(tuning, "context_tokens"),
+                ),
+                clock=store.clock,
             ),
-            dependencies=store.dependency_results,
-            was_decomposed=store.was_decomposed,
-            test_context=functools.partial(_review_test_context, store) if review_tests else None,
-            quote_evidence=functools.partial(
-                quote_sources,
-                store,
-                knowledge=knowledge,
-                context_budget_tokens=tuned(tuning, "context_tokens"),
-            ),
-            clock=store.clock,
+            translator,
         ),
         owner=current_owner(),
         lease_seconds=max(lease_seconds, models.step_seconds),

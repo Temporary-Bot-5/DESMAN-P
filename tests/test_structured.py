@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from pydantic import BaseModel, Field
 
 from desman.llm.base import Message, RateLimited, Request
-from desman.llm.fake import FakeLLM, RateLimit, garbage
-from desman.llm.structured import MAX_PROBLEMS, StructuredOutputError, complete_json, json_object
+from desman.llm.fake import FakeLLM, Quota, RateLimit, garbage
+from desman.llm.structured import (
+    MAX_PROBLEMS,
+    StructuredOutputError,
+    complete_json,
+    json_object,
+    translating,
+)
 
 
 class Answer(BaseModel):
@@ -90,3 +98,60 @@ def test_a_python_triple_quoted_string_is_read_as_a_json_string() -> None:
 
 def test_a_raw_newline_inside_a_json_string_is_accepted() -> None:
     assert json_object('{"tests": "a\nb"}') == {"tests": "a\nb"}
+
+
+def test_a_translator_gets_a_reply_that_failed_twice() -> None:
+    llm = FakeLLM(garbage("prose"), garbage("prose"))
+    small = FakeLLM('{"answer": 42, "unit": "m"}')
+    with translating(small):
+        assert ask(llm) == Answer(answer=42, unit="m")
+    assert len(llm.calls) == 2  # one repair, no more calls to the model that failed
+    assert small.calls[0].prompt.startswith("Translate:\n")
+    assert garbage("prose").text in small.calls[0].prompt
+
+
+def test_a_translator_is_not_asked_when_the_reply_fits_or_is_repaired() -> None:
+    small = FakeLLM('{"answer": 1, "unit": "x"}')
+    with translating(small):
+        assert ask(FakeLLM('{"answer": 42, "unit": "m"}')).answer == 42
+        assert ask(FakeLLM('{"answer": "many"}', '{"answer": 42, "unit": "m"}')).answer == 42
+    assert small.calls == []
+
+
+def test_a_translator_that_fails_leaves_the_usual_error() -> None:
+    for small in (FakeLLM(garbage("prose")), FakeLLM(Quota())):
+        with translating(small), pytest.raises(StructuredOutputError):
+            ask(FakeLLM(garbage("prose"), garbage("prose")))
+    with pytest.raises(StructuredOutputError):  # and no translator: as before
+        ask(FakeLLM(garbage("prose"), garbage("prose")))
+
+
+def test_a_translator_may_not_write_what_the_reply_did_not_say() -> None:
+    invented = '{"answer": 42, "unit": "metres, as the long text never said anywhere"}'
+    with translating(FakeLLM(invented)), pytest.raises(StructuredOutputError):
+        ask(FakeLLM(garbage("prose"), garbage("prose")))
+
+
+def test_a_cut_or_huge_reply_is_not_translated() -> None:
+    small = FakeLLM('{"answer": 42, "unit": "m"}')
+    cut = FakeLLM(garbage("prose"), garbage("prose"))
+    with translating(small), pytest.raises(StructuredOutputError):
+        complete_json(
+            cut,
+            Request(messages=[Message(role="user", content="Ask:\n{}")], max_tokens=4),
+            Answer,
+            heading="Ask",
+        )
+    huge = "x" * 30_000
+    with translating(small), pytest.raises(StructuredOutputError):
+        ask(FakeLLM(huge, huge))
+    assert small.calls == []
+
+
+def test_a_translation_of_escaped_multiline_text_counts_as_copied() -> None:
+    code = "def f(x):\n    return x + 1\n\nprint(f(2))"
+    escaped = code.replace("\n", "\\n")
+    reply = f'answer is 42 and unit is "{escaped}" (python)'
+    answer = json.dumps({"answer": 42, "unit": code})
+    with translating(FakeLLM(answer)):
+        assert ask(FakeLLM(reply, reply)) == Answer(answer=42, unit=code)
