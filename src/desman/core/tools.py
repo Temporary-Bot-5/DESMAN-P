@@ -841,14 +841,29 @@ SANDBOX_NOTE: Final = (
 )
 
 
+def _run_hint(exit_code: int | None, stdout: str, stderr: str) -> str | None:
+    """Two failures models misread as a fault of their file, and then edit good code."""
+    # No "Traceback" header above <string>: Python could not compile the -c code itself.
+    if stderr.lstrip().startswith('File "<string>"') and (
+        "SyntaxError:" in stderr or "IndentationError:" in stderr
+    ):
+        return (
+            "The -c code itself did not compile; no file was run. Do not edit files for this: "
+            "fix the command (no def/class/try after ';'), or write a test file and run it."
+        )
+    if exit_code == 5 and ("NO TESTS RAN" in stderr or "no tests ran" in stdout):
+        return "No tests were collected, so nothing was checked: run a file that holds tests."
+    return None
+
+
 def run_command_tool(sandbox: Sandbox) -> Tool[RunCommandArgs]:
     def run(args: RunCommandArgs, workspace: Workspace) -> dict[str, Any]:
         outcome = sandbox.run(args.command, workspace.root, stdin=args.stdin, timeout=args.timeout)
-        result: dict[str, Any] = {
-            "exit_code": outcome.exit_code,
-            "stdout": outcome.stdout,
-            "stderr": outcome.stderr,
-        }
+        result: dict[str, Any] = {"exit_code": outcome.exit_code}
+        # Before the output, so a cut result keeps it.
+        if hint := _run_hint(outcome.exit_code, outcome.stdout, outcome.stderr):
+            result["hint"] = hint
+        result.update(stdout=outcome.stdout, stderr=outcome.stderr)
         for flag in ("timed_out", "stdout_cut", "stderr_cut"):
             if getattr(outcome, flag):
                 result[flag] = True
