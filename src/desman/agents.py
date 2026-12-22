@@ -42,6 +42,7 @@ from typing import Annotated, Any, ClassVar, Final, Literal, Self, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, StringConstraints, model_validator
 
+from desman import handover
 from desman.core.context import DependencyResult, is_document_combine, truncate
 from desman.core.coordinator import (
     REVIEW_TEST_TIMEOUT,
@@ -115,7 +116,8 @@ LAST_TOOL_ROUND = (
 PERSON_FILES = (
     " The person's own files and folders are reachable only through make_folder and place_file "
     "when offered. Without the required tool, reply "
-    '{"type":"error","reason":"..."} naming what is missing. '
+    '{"type":"error","reason":"..."} naming what is missing (for these two, the '
+    "fs_outside_access permission). "
     "Never report as done what happened only in the sandbox. Report successful handover requests "
     "as waiting for the person's confirmation. Handover requests from earlier attempts are void. "
     "Call the handover tools again in this attempt."
@@ -1242,6 +1244,15 @@ def llm_reviewer(
         if evidence is not None:
             prompt["evidence"] = dict(shown)
             system += REVIEWER_EVIDENCE
+            if any(
+                row.get("tool") in handover.TOOLS and row.get("result", {}).get("ok")
+                for row in shown.get("tool_results", [])
+            ):
+                prompt["handover_note"] = (
+                    "The handover requests in the tool results are carried out after this review, "
+                    "when the person confirms them. That the files or folders are not on the "
+                    "person's computer yet is expected and no reason to retry."
+                )
             if is_document_combine(subtask):
                 system += " Check each quote against the dependency notes."
             elif any(

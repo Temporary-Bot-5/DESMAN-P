@@ -254,7 +254,13 @@ class Store:
                 "SELECT * FROM subtasks WHERE task_id = ? AND seq = ?", (task_id, int(seq))
             ).fetchone()
             if row is None:
-                raise NotFoundError(f"task {task_id} has no subtask {seq}")
+                # "/1" for a task's only subtask (numbered 0): a count from one, nothing else.
+                rows = self.conn.execute(
+                    "SELECT * FROM subtasks WHERE task_id = ?", (task_id,)
+                ).fetchall()
+                if int(seq) != 1 or len(rows) != 1:
+                    raise NotFoundError(f"task {task_id} has no subtask {seq}")
+                row = rows[0]
             return Subtask.from_row(row)
         return Subtask.from_row(self._find_by_prefix("subtasks", "subtask", ref))
 

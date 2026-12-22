@@ -83,7 +83,14 @@ from desman.core.models import (
     SubtaskSpec,
     Tools,
 )
-from desman.core.policy import Access, Policy, PolicyError, default_policy, executor_access
+from desman.core.policy import (
+    Access,
+    Permission,
+    Policy,
+    PolicyError,
+    default_policy,
+    executor_access,
+)
 from desman.core.policy import Role as PolicyRole
 from desman.core.retry import FailureKind, Strategies, Strategy, strategy_for
 from desman.core.sandbox import SANDBOX_RETRY_SECONDS, SandboxUnavailable, disk_still_low
@@ -988,7 +995,11 @@ class Coordinator:
         if isinstance(outcome, Success) and is_error_report(outcome.content):
             # Not a result: a failed attempt, never something a reviewer could accept.
             outcome = Failure(kind=FailureKind.QUALITY, reason=_error_reason(outcome.content))
-        elif isinstance(outcome, Success) and subtask.runs_code:
+        elif (
+            isinstance(outcome, Success)
+            and subtask.runs_code
+            and not self._only_folders(subtask, journal.execution)
+        ):
             run = tools.last_run
             if run is None:
                 run = self._journal_run(journal)
@@ -1026,6 +1037,18 @@ class Coordinator:
                         else f"the last {RUN_TOOL} failed"
                     ) + ": run the code again and report what it printed"
                 outcome = Failure(kind=kind, reason=reason)
+        if (
+            isinstance(outcome, Failure)
+            and outcome.kind is FailureKind.QUALITY
+            and Permission.FS_OUTSIDE.value in outcome.reason
+            and tools.refusal("make_folder") is not None
+        ):
+            # No attempt can get the tool: ask the person at once.
+            outcome = Failure(
+                kind=FailureKind.PERMANENT,
+                reason=f"the permission {Permission.FS_OUTSIDE.value} is off: turn it on with "
+                f"`desman permissions --grant {Permission.FS_OUTSIDE.value}`, then retry",
+            )
         check = subtask.inputs.get(CHECK_KEY) if subtask.parent_id is not None else None
         if check and isinstance(outcome, Success):
             sources = (
@@ -1184,6 +1207,35 @@ class Coordinator:
             for row in self.store.effects(journal.subtask_id, journal.execution)
             if row["state"] == "done"
         ]
+
+    def _only_folders(self, subtask: Subtask, execution: int) -> bool:
+        """The execution only asked for folders on the person's computer (ADR 0023): they appear
+        after the task, when the person confirms the paths, so there is nothing to run or review.
+
+        Every request must have succeeded. A sandbox command is allowed only if it passed and
+        printed nothing (a stray mkdir): output means there is an answer to check.
+        """
+        if (
+            self.store.origin(subtask.task_id) is Origin.NETWORK
+            or self.store.self_base(subtask.task_id) is not None
+        ):
+            return False
+        asked = False
+        for row in self.store.effects(subtask.id, execution):
+            if row["tool"] not in ("make_folder", RUN_TOOL) or row["state"] != "done":
+                return False
+            result = ToolResult.model_validate_json(row["result_json"])
+            if not result.ok:
+                return False
+            if row["tool"] == RUN_TOOL:
+                output = result.output
+                if not isinstance(output, dict) or output.get("exit_code") != 0:
+                    return False
+                if output.get("stdout"):
+                    return False
+            else:
+                asked = True
+        return asked
 
     def _journal_run(self, journal: Effects) -> ToolResult | None:
         """The most recent run in this execution, including calls after a checkpoint."""
@@ -1530,8 +1582,12 @@ class Coordinator:
             self.store.extend_review(subtask.id, token, math.ceil(timeout) + MODEL_CALL_MARGIN)
 
         try:
+            folders = not is_error_report(artifact) and self._only_folders(
+                subtask, self.store.executions(subtask.id) - 1
+            )
             if (
-                self.review_tests is not None
+                not folders
+                and self.review_tests is not None
                 and self.store.origin(subtask.task_id) is not Origin.NETWORK
                 and not is_error_report(artifact)
                 # A change to DESMAN is judged by its own checks and tests (ADR 0025).
@@ -1557,6 +1613,10 @@ class Coordinator:
                     skipped = self._review_test_skip(subtask, cover_call)
             if skipped is not None and (subtask.runs_code or skipped.disk_low):
                 review = self._required_review_test_failure(subtask, skipped)
+            elif folders:
+                review = Review(
+                    verdict=Verdict.ACCEPT, feedback="folder requests: the person confirms them"
+                )
             else:
                 reviewer = self._crew(subtask).reviewer
                 setting = review_tests_enabled.set(needs_tests and skipped is None)
