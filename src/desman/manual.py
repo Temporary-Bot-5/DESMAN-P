@@ -187,7 +187,7 @@ _TOPICS = (
         "putting a task's files or folders on the person's computer",
         "Tasks normally work in their own folder. With fs_outside_access on, make_folder and "
         "place_file can request a folder or a copy of a workspace file on your computer. "
-        "A sandbox run cannot do that. After an accepted task, the chat shows a window with "
+        "A sandbox run cannot do that. A step that only asks for folders needs no run or review. After an accepted task, the chat shows a window with "
         "each destination and warnings for programs and scripts. The requests wait for your "
         "confirmation. Use `/handover list`, `/handover apply TASK` or `/handover decline TASK` "
         "in chat. In the CLI, desman handover apply TASK shows a preview. Add --yes to apply. "

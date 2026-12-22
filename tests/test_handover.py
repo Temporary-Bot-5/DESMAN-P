@@ -24,7 +24,7 @@ from desman.chat import Chat
 from desman.cli import cli
 from desman.config import ConfigError, Permissions, open_config
 from desman.core import db, diag, effects, operator, protected, sessions
-from desman.core.coordinator import Coordinator, Review, Success, Verdict, Work
+from desman.core.coordinator import Coordinator, Failure, Review, Success, Verdict, Work
 from desman.core.models import Subtask, SubtaskSpec, TaskSpec
 from desman.core.policy import (
     Access,
@@ -1853,3 +1853,42 @@ def test_yes_looks_again_after_the_person_fixed_what_the_window_warned_of(
     [decision] = handover.decide(store, [shown], apply=True, allowed=True)
     assert decision.state == "applied"
     assert target.read_text() == "new"
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_folder_task_reaches_confirmation(store: Store, home: Path, allowed: bool) -> None:
+    task = store.create_task(
+        TaskSpec(
+            goal="Make a folder",
+            subtasks=[
+                SubtaskSpec(
+                    description="Make a folder",
+                    acceptance_criteria="It exists on the desktop",
+                    runs_code=allowed,
+                )
+            ],
+        )
+    )
+
+    def execute(work: Work) -> Success | Failure:
+        if not allowed:
+            return Failure(
+                kind=FailureKind.QUALITY, reason="needs the fs_outside_access permission"
+            )
+        assert work.tools is not None
+        assert work.tools.call(ToolCall(tool="make_folder", args={"path": "Desktop/x"})).ok
+        return Success(content={"summary": "Waiting for confirmation"})
+
+    def review(submitted: Subtask, result: dict[str, Any] | None) -> Review:
+        raise AssertionError("a folder request needs no model review")
+
+    granted = {Permission.FS_OUTSIDE} if allowed else set()
+    access = executor_access(frozenset(granted | {Permission.SHELL}))
+    Coordinator(store, execute, review, access=access).run(task)
+    [sub] = store.list_subtasks(task)
+    if allowed:
+        assert sub.status is S.DONE
+        assert [r.path for r in handover.pending(store, task)] == ["Desktop/x"]
+    else:
+        assert sub.status is S.NEEDS_HUMAN and sub.attempts.quality == 0
+    assert store.find_subtask(f"{task}/1").id == sub.id
