@@ -1212,21 +1212,30 @@ class Coordinator:
         """The execution only asked for folders on the person's computer (ADR 0023): they appear
         after the task, when the person confirms the paths, so there is nothing to run or review.
 
-        shortcut: sandbox commands are ignored, so a text answer next to make_folder is not
-        reviewed; require a review when such a mixed goal shows up.
+        Every request must have succeeded. A sandbox command is allowed only if it passed and
+        printed nothing (a stray mkdir): output means there is an answer to check.
         """
         if (
             self.store.origin(subtask.task_id) is Origin.NETWORK
             or self.store.self_base(subtask.task_id) is not None
         ):
             return False
-        rows = self.store.effects(subtask.id, execution)
-        return all(row["tool"] in ("make_folder", RUN_TOOL) for row in rows) and any(
-            row["tool"] == "make_folder"
-            and row["state"] == "done"
-            and ToolResult.model_validate_json(row["result_json"]).ok
-            for row in rows
-        )
+        asked = False
+        for row in self.store.effects(subtask.id, execution):
+            if row["tool"] not in ("make_folder", RUN_TOOL) or row["state"] != "done":
+                return False
+            result = ToolResult.model_validate_json(row["result_json"])
+            if not result.ok:
+                return False
+            if row["tool"] == RUN_TOOL:
+                output = result.output
+                if not isinstance(output, dict) or output.get("exit_code") != 0:
+                    return False
+                if output.get("stdout"):
+                    return False
+            else:
+                asked = True
+        return asked
 
     def _journal_run(self, journal: Effects) -> ToolResult | None:
         """The most recent run in this execution, including calls after a checkpoint."""

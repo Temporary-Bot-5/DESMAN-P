@@ -1892,3 +1892,27 @@ def test_folder_task_reaches_confirmation(store: Store, home: Path, allowed: boo
     else:
         assert sub.status is S.NEEDS_HUMAN and sub.attempts.quality == 0
     assert store.find_subtask(f"{task}/1").id == sub.id
+
+
+@pytest.mark.parametrize("extra", ["bad_folder", "file"])
+def test_folder_with_other_work_is_reviewed(store: Store, home: Path, extra: str) -> None:
+    task = _task(store)
+    reviewed: list[str] = []
+
+    def execute(work: Work) -> Success:
+        assert work.tools is not None
+        assert work.tools.call(ToolCall(tool="make_folder", args={"path": "Desktop/x"})).ok
+        if extra == "file":
+            call = ToolCall(tool="write_file", args={"path": "n", "content": "1"})
+        else:
+            call = ToolCall(tool="make_folder", args={"path": "Desktop/.hidden"})
+        work.tools.call(call)
+        return Success(content={"summary": "Waiting for confirmation"})
+
+    def review(submitted: Subtask, result: dict[str, Any] | None) -> Review:
+        reviewed.append(submitted.id)
+        return Review(verdict=Verdict.ACCEPT)
+
+    access = executor_access(frozenset({Permission.FS_OUTSIDE}))
+    Coordinator(store, execute, review, access=access).run(task)
+    assert reviewed
